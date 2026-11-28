@@ -83,7 +83,10 @@ static void save_qua(Complex* c, const std::string& path) {
     std::cout << "Saved " << path << " (" << buf.size() << " bytes)\n";
 }
 
-int main() {
+int main(int argc, char** argv) {
+    bool use_palette4 = (argc > 1 && std::string(argv[1]) == "4");
+    std::string prefix = use_palette4 ? "public/presets/stress4_" : "public/presets/stress_";
+
     srand(42);
     Root::init_mpzs();
     view = new Camera();
@@ -108,14 +111,27 @@ int main() {
         }
         com->delaunay(*n);
     }
-    com->randomize();
+
+    if (use_palette4) {
+        const Col palette[4] = {
+            Col(0.90, 0.25, 0.30), // crimson
+            Col(0.18, 0.72, 0.78), // teal
+            Col(0.95, 0.78, 0.22), // amber
+            Col(0.14, 0.16, 0.22)  // charcoal
+        };
+        for (auto t : com->ts) {
+            t->color = palette[rand() % 4];
+        }
+    } else {
+        com->randomize();
+    }
     com->waste();
     com->color_to_line();
 
     // Export initial triangulation into memory + file
     std::vector<uint8_t> init_buf;
     State::export_to_memory(*com, init_buf);
-    save_qua(com, "public/presets/stress_init.qua");
+    save_qua(com, prefix + "init.qua");
 
     MeshReport r_init = analyze(com);
     std::cout << "\n=== INITIAL TRIANGULATION ===\n"
@@ -162,7 +178,7 @@ int main() {
     auto t1 = std::chrono::steady_clock::now();
     double ms_concur = std::chrono::duration<double, std::milli>(t1 - t0).count();
 
-    save_qua(com, "public/presets/stress_concur.qua");
+    save_qua(com, prefix + "concur.qua");
     MeshReport r_concur = analyze(com);
     int concur_col_flips = com->total_collinear_flips;
     std::cout << "\n=== RUN A: CONCUR + DELAUNIFY() ===\n"
@@ -188,7 +204,7 @@ int main() {
     auto t3 = std::chrono::steady_clock::now();
     double ms_hybrid = std::chrono::duration<double, std::milli>(t3 - t2).count();
 
-    save_qua(com, "public/presets/stress_hybrid.qua");
+    save_qua(com, prefix + "hybrid.qua");
     MeshReport r_hybrid = analyze(com);
     int hybrid_del_flips = com->total_delaunay_flips;
     int hybrid_col_flips = com->total_collinear_flips;
