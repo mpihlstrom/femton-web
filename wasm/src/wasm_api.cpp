@@ -1,0 +1,460 @@
+#include <emscripten/emscripten.h>
+#include <vector>
+#include <cstdint>
+#include <cstdlib>
+#include <cmath>
+
+#include "globals.h"
+#include "state.h"
+
+// 4-byte aligned vertex structures matching WebGL2 attribute layouts
+struct SurfaceVertex {
+    uint32_t tri_id;      // offset 0
+    uint32_t node_id;     // offset 4
+    float pos[3];         // offset 8
+    float nc[4];          // offset 20
+    float weight;         // offset 36
+    float contrast;       // offset 40
+    uint32_t label;       // offset 44
+    float tc[4];          // offset 48
+    float g[2];           // offset 64
+}; // 72 bytes
+
+struct EdgeVertex {
+    uint32_t tri_id;      // offset 0
+    float pos[3];         // offset 4
+    float color[4];       // offset 16
+    uint32_t label;       // offset 32
+    float v0[3];          // offset 36
+    float v1[3];          // offset 48
+    float v2[3];          // offset 60
+    float ew[3];          // offset 72
+    float nw[3];          // offset 84
+}; // 96 bytes
+
+static_assert(sizeof(SurfaceVertex) == 72, "SurfaceVertex must be 72 bytes");
+static_assert(sizeof(EdgeVertex) == 96, "EdgeVertex must be 96 bytes");
+
+static std::vector<SurfaceVertex> g_surface_buf;
+static std::vector<EdgeVertex> g_edges_buf;
+static std::vector<uint8_t> g_export_buf;
+static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
+
+static void init_default_canvas() {
+    if (com) delete com;
+    com = new Complex(true);
+    selecttool.reset();
+
+    std::vector<Tri*> tris;
+    for (auto t : com->ts) tris.push_back(t);
+
+    if (!tris.empty()) {
+        com->split_edge(&tris[0]->b, 0.5);
+        std::vector<Tri*> ts;
+        for (auto t : com->ts) ts.push_back(t);
+        if (ts.size() >= 4) {
+            ts[0]->color = ts[3]->color = Col(0.01, 0.01, 0.01);
+            ts[2]->color = ts[1]->color = Col(0.99, 0.99, 0.99);
+            com->cola = ts[0]->color;
+            com->colb = ts[1]->color;
+        }
+        com->color_to_line();
+        com->refract(5);
+        com->delaunify();
+        com->color_to_line();
+    }
+    com->purge();
+    request_redraw();
+}
+
+static void rebuild_selectables() {
+    selectable.clear();
+    selectable[void_selection.id] = &void_selection;
+    for (auto t0 : com->ts) {
+        Tri const& t = *t0;
+        selectable[t.id] = &t;
+        selectable[t.na().id] = &t.na();
+        selectable[t.nb().id] = &t.nb();
+        selectable[t.nc().id] = &t.nc();
+    }
+}
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE
+void femton_init() {
+    srand(0);
+    Root::init_mpzs();
+    if (!view) view = new Camera();
+    view->reset();
+    view->zrotzoom = Vec2(0.99, 0.0);
+
+    brush_color = Col::White;
+    brush.set_actions(Brush::Push | Brush::Timer);
+    brush.blend_dist_th = 0.0;
+    g_tool_id = 0;
+    mousetool = &brush;
+
+    init_default_canvas();
+    com->move_mode = Complex::Concur;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_new_canvas() {
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    init_default_canvas();
+    com->move_mode = prev_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_screen_size(int w, int h) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    scr_sz = Size(w, h);
+    init_scr_sz = Size(w, h);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_reset_view() {
+    if (view) {
+        view->reset();
+        view->zrotzoom = Vec2(0.99, 0.0);
+    }
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_get_camera(float* out6) {
+    out6[0] = (float)view->pos.x;
+    out6[1] = (float)view->pos.y;
+    out6[2] = (float)view->rotz();
+    out6[3] = (float)view->zoom();
+    out6[4] = (float)com->canvas().x;
+    out6[5] = (float)com->canvas().y;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_move_mode(int mode) {
+    if (!com) return;
+    com->move_mode = (mode == 2) ? Complex::Consec : Complex::Concur;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_move_mode() {
+    return com ? (int)com->move_mode : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_tool(int tool_id) {
+    g_tool_id = tool_id;
+    switch (tool_id) {
+        case 0: set_tool(&brush); break;
+        case 1: set_tool(&selecttool); break;
+        case 2: set_tool(&cameratool); break;
+        case 3: set_tool(&colorpicker); break;
+        default: set_tool(&brush); g_tool_id = 0; break;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_tool() {
+    return g_tool_id;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_toggle_brush_action(int bit) {
+    brush.toggle((Brush::Actions)bit);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_brush_actions() {
+    return (int)brush.get_actions();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_blend_dist_th(double v) {
+    brush.blend_dist_th = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_cursor_radius() {
+    return mousetool ? mousetool->radius : 0.15;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_cursor_radius(double r) {
+    if (mousetool) mousetool->radius = r;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_brush_color(float r, float g, float b, float a) {
+    brush_color = Col(r, g, b, a);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_random_brush_color() {
+    brush_color = Col::random();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_get_brush_color(float* out4) {
+    out4[0] = (float)brush_color.r;
+    out4[1] = (float)brush_color.g;
+    out4[2] = (float)brush_color.b;
+    out4[3] = (float)brush_color.a;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_needs_blend_buffer() {
+    if (mousetool != &brush) return 0;
+    if (!Tool::left && !Tool::right) return 0;
+    return (brush.get_actions() & Brush::Blend) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+uint8_t* femton_alloc_blend_buffer(int w, int h) {
+    g_blend_w = w;
+    g_blend_h = h;
+    size_t sz = (size_t)w * (size_t)h * 4;
+    if (g_blend_rgba.size() != sz) {
+        g_blend_rgba.resize(sz);
+    }
+    return g_blend_rgba.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_pick_color(float r, float g, float b, float a) {
+    g_pick_color = Col(r, g, b, a);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_pointer_move(double x, double y, double dx, double dy) {
+    cursor = Vec2(x, y);
+    if (mousetool) {
+        mousetool->motion(Vec2(dx, dy));
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_pointer_down(int button, double x, double y, uint32_t picked_id, double coord_u, double coord_v) {
+    cursor = Vec2(x, y);
+    g_pick_id = picked_id;
+    g_pick_coord = Vec2(coord_u, coord_v);
+    if (!mousetool) return;
+    if (button == 0) {
+        Tool::left = true;
+        mousetool->left_down(cursor);
+    } else if (button == 2) {
+        Tool::right = true;
+        mousetool->right_down(cursor);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_pointer_up(int button, double x, double y) {
+    cursor = Vec2(x, y);
+    if (!mousetool) return;
+    if (button == 0) {
+        Tool::left = false;
+        mousetool->left_up(cursor);
+    } else if (button == 2) {
+        Tool::right = false;
+        mousetool->right_up(cursor);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_wheel(double delta) {
+    if (mousetool) {
+        mousetool->wheel_rot(delta);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_timer_tick() {
+    if (mousetool) {
+        mousetool->timer_update();
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_get_cursor_uni(float* out2) {
+    Vec2 u = view->scr_uni_p(cursor);
+    out2[0] = (float)u.x;
+    out2[1] = (float)u.y;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_mouse_buttons() {
+    return (Tool::left ? 1 : 0) | (Tool::right ? 2 : 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_selected_id() {
+    return selecttool.id();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_delaunify(int constrained) {
+    if (!com) return;
+    com->delaunify(constrained != 0);
+    com->color_to_line();
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_randomize() {
+    if (!com) return;
+    com->randomize();
+    com->color_to_line();
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_automata() {
+    if (!com) return;
+    com->automata();
+    com->waste();
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_purge() {
+    if (!com) return;
+    com->purge();
+    com->waste();
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_prepare_frame() {
+    if (!com) return;
+    com->waste();
+    rebuild_selectables();
+
+    g_surface_buf.clear();
+    g_edges_buf.clear();
+
+    double curt = interpolate_move ? com->curt : manual_curt;
+
+    for (auto t0 : com->ts) {
+        Tri const& t = *t0;
+        Node const& na = t.na();
+        Node const& nb = t.nb();
+        Node const& nc = t.nc();
+
+        Vec2 pa = na.ppcp(curt);
+        Vec2 pb = nb.ppcp(curt);
+        Vec2 pc = nc.ppcp(curt);
+
+        Col tc = t.color;
+        Col nca = na.entry()->t->color;
+        Col ncb = nb.entry()->t->color;
+        Col ncc = nc.entry()->t->color;
+
+        Vec2 ga = na.g();
+        Vec2 gb = nb.g();
+        Vec2 gc = nc.g();
+
+        auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
+            SurfaceVertex sv;
+            sv.tri_id = t.id;
+            sv.node_id = nid;
+            sv.pos[0] = (float)p.x; sv.pos[1] = (float)p.y; sv.pos[2] = 0.0f;
+            sv.nc[0] = (float)nccol.r; sv.nc[1] = (float)nccol.g; sv.nc[2] = (float)nccol.b; sv.nc[3] = (float)nccol.a;
+            sv.weight = (float)w;
+            sv.contrast = (float)ctrst;
+            sv.label = lbl;
+            sv.tc[0] = (float)tc.r; sv.tc[1] = (float)tc.g; sv.tc[2] = (float)tc.b; sv.tc[3] = (float)tc.a;
+            sv.g[0] = (float)g.x; sv.g[1] = (float)g.y;
+            g_surface_buf.push_back(sv);
+        };
+
+        push_sv(na.id, pa, nca, na.w(), na.c(), 0, ga);
+        push_sv(nb.id, pb, ncb, nb.w(), nb.c(), 1, gb);
+        push_sv(nc.id, pc, ncc, nc.w(), nc.c(), 2, gc);
+
+        float ew[3] = { (float)t.ea().w, (float)t.eb().w, (float)t.ec().w };
+        float nw[3] = { (float)na.w(), (float)nb.w(), (float)nc.w() };
+
+        auto push_ev = [&](Vec2 const& p, Col const& col, uint32_t lbl) {
+            EdgeVertex ev;
+            ev.tri_id = t.id;
+            ev.pos[0] = (float)p.x; ev.pos[1] = (float)p.y; ev.pos[2] = 0.0f;
+            ev.color[0] = (float)col.r; ev.color[1] = (float)col.g; ev.color[2] = (float)col.b; ev.color[3] = (float)col.a;
+            ev.label = lbl;
+            ev.v0[0] = (float)pa.x; ev.v0[1] = (float)pa.y; ev.v0[2] = 0.0f;
+            ev.v1[0] = (float)pb.x; ev.v1[1] = (float)pb.y; ev.v1[2] = 0.0f;
+            ev.v2[0] = (float)pc.x; ev.v2[1] = (float)pc.y; ev.v2[2] = 0.0f;
+            ev.ew[0] = ew[0]; ev.ew[1] = ew[1]; ev.ew[2] = ew[2];
+            ev.nw[0] = nw[0]; ev.nw[1] = nw[1]; ev.nw[2] = nw[2];
+            g_edges_buf.push_back(ev);
+        };
+
+        push_ev(pa, Col::Red, 0);
+        push_ev(pb, Col::Green, 1);
+        push_ev(pc, Col::Blue, 2);
+    }
+    mesh_dirty = false;
+}
+
+EMSCRIPTEN_KEEPALIVE
+const void* femton_get_surface_ptr() {
+    return g_surface_buf.empty() ? nullptr : g_surface_buf.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_surface_vertex_count() {
+    return (int)g_surface_buf.size();
+}
+
+EMSCRIPTEN_KEEPALIVE
+const void* femton_get_edges_ptr() {
+    return g_edges_buf.empty() ? nullptr : g_edges_buf.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_edges_vertex_count() {
+    return (int)g_edges_buf.size();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_get_stats(int* out2) {
+    int n_cnt = 0, t_cnt = 0;
+    if (com) {
+        for (auto n : com->ns) { (void)n; ++n_cnt; }
+        for (auto t : com->ts) { (void)t; ++t_cnt; }
+    }
+    out2[0] = n_cnt;
+    out2[1] = t_cnt;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_load_qua(const uint8_t* data, int len) {
+    if (!data || len <= 0) return 0;
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    Complex* new_com = State::load_from_memory(data, (size_t)len);
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    com->color_to_line();
+    selecttool.reset();
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_export_qua() {
+    if (!com) return 0;
+    g_export_buf.clear();
+    if (!State::export_to_memory(*com, g_export_buf)) return 0;
+    return (int)g_export_buf.size();
+}
+
+EMSCRIPTEN_KEEPALIVE
+const uint8_t* femton_get_export_ptr() {
+    return g_export_buf.empty() ? nullptr : g_export_buf.data();
+}
+
+} // extern "C"

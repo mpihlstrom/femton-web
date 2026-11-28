@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>femton — edge-semantic triangulation painter</title>
+  </head>
+  <body>
+    <div id="app">
+      <main id="stage">
+        <div id="canvas-wrap">
+          <canvas id="gl-canvas"></canvas>
+          <div id="drop-overlay">Drop .qua file to load</div>
+        </div>
+        <footer id="statusbar">
+          <span id="status-mode">Mode: Concur (640-bit exact)</span>
+          <span id="status-stats">Nodes: 0 · Trigons: 0</span>
+          <span id="status-zoom">Zoom: 1.00×</span>
+          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: mode · F3–F8: layers</span>
+        </footer>
+      </main>
+
+      <aside id="sidebar">
+        <header class="brand">
+          <span class="brand-title">femton</span>
+          <span class="brand-sub">WASM + WebGL 2</span>
+        </header>
+
+        <section class="panel-group">
+          <h3>View</h3>
+          <div class="btn-row">
+            <button id="btn-camera" class="tool-btn" data-tool="2" title="Camera tool (C)">Camera</button>
+            <button id="btn-reset" title="Reset camera view (0)">Reset</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>Color</h3>
+          <div class="color-row">
+            <label class="color-swatch-wrap" title="Pick brush color">
+              <input id="input-color" type="color" value="#ffffff" />
+              <span id="color-swatch"></span>
+            </label>
+            <button id="btn-random-color" title="Random color (R)">Random</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>Tools</h3>
+          <div class="btn-col">
+            <button id="btn-colorpicker" class="tool-btn" data-tool="3" title="Pick color from canvas">Colorpicker</button>
+            <button id="btn-pincers" class="tool-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
+            <button id="btn-brush" class="tool-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>Blending &amp; Brush</h3>
+          <label class="slider-row">
+            <span>Blending</span>
+            <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
+          </label>
+          <label class="slider-row">
+            <span>Radius</span>
+            <input id="slider-radius" type="range" min="10" max="600" value="150" />
+          </label>
+          <div class="check-grid">
+            <label><input type="checkbox" data-action="blend" /> blend</label>
+            <label><input type="checkbox" data-action="drop" /> drop</label>
+            <label><input type="checkbox" data-action="rub" /> rub</label>
+            <label><input type="checkbox" data-action="push" checked /> push</label>
+            <label><input type="checkbox" data-action="timer" checked /> timer</label>
+            <label><input type="checkbox" data-action="contrast" /> contrast</label>
+            <label><input type="checkbox" data-action="blur" /> blur</label>
+            <label><input type="checkbox" data-action="smooth" /> smooth</label>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>Triangulation</h3>
+          <div class="segmented" role="group" aria-label="Triangulation mode">
+            <button id="mode-concur" class="seg-btn active" title="Synchronous exact big-integer mode (A)">Concur</button>
+            <button id="mode-consec" class="seg-btn" title="Consecutive vertex mode (A)">Consec</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
+            <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
+          </div>
+          <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize colors</button>
+        </section>
+
+        <section class="panel-group">
+          <h3>Layers</h3>
+          <div class="check-grid">
+            <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
+            <label title="F4"><input id="layer-gaussian" type="checkbox" checked /> gaussian</label>
+            <label title="F5"><input id="layer-painting" type="checkbox" checked /> painting</label>
+            <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
+            <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
+            <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
+          </div>
+          <label class="slider-row">
+            <span>Contrast</span>
+            <input id="slider-contrast" type="range" min="1" max="200" value="25" />
+          </label>
+          <label class="slider-row">
+            <span>Blur size</span>
+            <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
+          </label>
+        </section>
+
+        <section class="panel-group">
+          <h3>Painting</h3>
+          <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
+          <div class="btn-row">
+            <button id="btn-save-qua" title="Download .qua file">Save .qua</button>
+            <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
+          </div>
+          <input id="input-file-qua" type="file" accept=".qua" hidden />
+          <label class="select-row">
+            <span>Preset</span>
+            <select id="select-preset">
+              <option value="presets/out.qua">out.qua</option>
+              <option value="presets/life.qua">life.qua</option>
+              <option value="presets/ja.qua">ja.qua</option>
+              <option value="new">Blank B/W split</option>
+            </select>
+          </label>
+          <button id="btn-new-canvas" title="Create fresh starter canvas (N)">New</button>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

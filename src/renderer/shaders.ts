@@ -1,0 +1,653 @@
+// WebGL 2 (GLSL ES 3.00) ports of femton's 7 active OpenGL 4.1 shader pairs.
+
+export const FULLSCREEN_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 position;
+out vec2 v_position;
+
+void main() {
+    gl_Position = vec4(position, 0.0, 1.0);
+    v_position = position;
+}
+`;
+
+export const SURFACE_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform mat4 modelview;
+uniform mat4 projection;
+
+layout(location = 0) in uint id;
+layout(location = 1) in vec3 position;
+layout(location = 2) in vec4 nc;
+layout(location = 3) in float weight;
+layout(location = 4) in float contrast;
+layout(location = 5) in uint l;
+layout(location = 6) in vec4 tc;
+layout(location = 7) in vec2 g;
+
+flat out uint v_id;
+out vec3 v_v;
+out vec4 v_tc;
+out float v_w;
+out float v_ctrst;
+out vec2 v_g;
+
+void main() {
+    v_id = id;
+    gl_Position = projection * modelview * vec4(position, 1.0);
+    v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
+    v_tc = tc;
+    v_w = weight;
+    v_g = g;
+    v_ctrst = contrast;
+}
+`;
+
+export const SURFACE_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+layout(location = 0) out vec4 f_color;
+layout(location = 1) out uint f_id;
+layout(location = 2) out uvec2 f_coordinate;
+layout(location = 3) out vec4 f_color2;
+
+flat in uint v_id;
+in vec3 v_v;
+in vec4 v_tc;
+in float v_w;
+in float v_ctrst;
+in vec2 v_g;
+
+void main() {
+    f_id = v_id;
+    f_color = v_tc;
+    f_coordinate = uvec2(clamp(v_v.xy, 0.0, 1.0) * 65535.0);
+    f_color2 = vec4(v_w, v_ctrst, v_g.x, v_g.y);
+}
+`;
+
+export const NODES_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform mat4 modelview;
+uniform mat4 projection;
+uniform float point_size;
+
+layout(location = 0) in uint id;
+layout(location = 1) in vec3 position;
+layout(location = 2) in vec4 nc;
+layout(location = 3) in float weight;
+layout(location = 4) in float contrast;
+layout(location = 5) in vec2 g;
+
+flat out uint v_id;
+flat out float v_w;
+flat out vec4 v_c;
+flat out vec2 v_g;
+
+void main() {
+    gl_Position = projection * modelview * vec4(position, 1.0);
+    gl_PointSize = point_size;
+    v_id = id;
+    v_w = weight;
+    v_c = nc;
+    v_g = g;
+}
+`;
+
+export const NODES_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+layout(location = 0) out vec4 f_color;
+layout(location = 1) out uint f_id;
+
+flat in uint v_id;
+flat in float v_w;
+flat in vec4 v_c;
+flat in vec2 v_g;
+
+void main() {
+    f_id = v_id;
+    if (length(gl_PointCoord.xy - vec2(0.5)) > 0.5)
+        discard;
+    f_color = vec4(v_c.rgb, 1.0);
+}
+`;
+
+export const EDGES_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform mat4 modelview;
+uniform mat4 projection;
+
+layout(location = 0) in uint id;
+layout(location = 1) in vec3 position;
+layout(location = 2) in vec4 color;
+layout(location = 3) in uint l;
+layout(location = 4) in vec3 v0;
+layout(location = 5) in vec3 v1;
+layout(location = 6) in vec3 v2;
+layout(location = 7) in vec3 ew;
+layout(location = 8) in vec3 nw;
+
+flat out uint v_id;
+out vec4 v_c;
+out vec3 v_v;
+flat out vec3 v_v0;
+flat out vec3 v_v1;
+flat out vec3 v_v2;
+out vec3 v_pos;
+flat out vec3 v_ew;
+flat out vec3 v_nw;
+
+void main() {
+    v_id = id;
+    vec4 clip = projection * modelview * vec4(position, 1.0);
+    gl_Position = clip;
+    v_c = color;
+    v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
+
+    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
+    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
+    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
+    v_pos = clip.xyz;
+
+    v_ew = ew;
+    v_nw = nw;
+}
+`;
+
+export const EDGES_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+layout(location = 0) out vec4 f_color;
+layout(location = 1) out uint f_id;
+
+uniform float line_width;
+uniform int W;
+uniform int H;
+uniform float screen_scale_x;
+uniform float screen_scale_y;
+uniform float zoom;
+
+in vec4 v_c;
+in vec3 v_v;
+flat in vec3 v_v0;
+flat in vec3 v_v1;
+flat in vec3 v_v2;
+in vec3 v_pos;
+flat in vec3 v_ew;
+flat in vec3 v_nw;
+flat in uint v_id;
+
+float psin(vec2 v1, vec2 v2) {
+    vec2 v1v2 = v2 - v1;
+    float len = length(v1v2);
+    if (len < 1e-6) return 1e6;
+    vec2 v1p = v_pos.xy - v1;
+    return (v1v2.x * v1p.y - v1v2.y * v1p.x) / len;
+}
+
+void main() {
+    f_id = v_id;
+    f_color = v_c;
+
+    float sinab = psin(v_v0.xy, v_v1.xy);
+    float sinbc = psin(v_v1.xy, v_v2.xy);
+    float sinca = psin(v_v2.xy, v_v0.xy);
+
+    float WH = float(W + H) * 0.5;
+    float lw = 1.0 * line_width / zoom * (1.0 / ((screen_scale_x + screen_scale_y) * 0.5)) / WH;
+
+    bool dis = true;
+    vec2 ab = v_v1.xy - v_v0.xy;
+    vec2 bc = v_v2.xy - v_v1.xy;
+    vec2 ca = v_v0.xy - v_v2.xy;
+    vec2 av = v_pos.xy - v_v0.xy;
+    vec2 bv = v_pos.xy - v_v1.xy;
+    vec2 cv = v_pos.xy - v_v2.xy;
+
+    if (length(ab) > 1e-6 && length(av) > 1e-6 && length(bv) > 1e-6) {
+        vec2 ab_u = normalize(ab);
+        if ((v_ew.x > 0.0 && sinab < lw) && dot(ab_u, normalize(av)) > 0.0 && dot(normalize(bv), -ab_u) > 0.0) dis = false;
+    }
+    if (length(bc) > 1e-6 && length(bv) > 1e-6 && length(cv) > 1e-6) {
+        vec2 bc_u = normalize(bc);
+        if ((v_ew.y > 0.0 && sinbc < lw) && dot(bc_u, normalize(bv)) > 0.0 && dot(normalize(cv), -bc_u) > 0.0) dis = false;
+    }
+    if (length(ca) > 1e-6 && length(cv) > 1e-6 && length(av) > 1e-6) {
+        vec2 ca_u = normalize(ca);
+        if ((v_ew.z > 0.0 && sinca < lw) && dot(ca_u, normalize(cv)) > 0.0 && dot(normalize(av), -ca_u) > 0.0) dis = false;
+    }
+
+    if (dis)
+        f_color.a = 0.0;
+}
+`;
+
+export const CONTROLNET_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform mat4 modelview;
+uniform mat4 projection;
+
+layout(location = 1) in vec3 position;
+layout(location = 2) in vec4 color;
+layout(location = 3) in uint l;
+layout(location = 4) in vec3 v0;
+layout(location = 5) in vec3 v1;
+layout(location = 6) in vec3 v2;
+
+out vec4 v_c;
+out vec3 v_v;
+flat out vec3 v_v0;
+flat out vec3 v_v1;
+flat out vec3 v_v2;
+out vec3 v_pos;
+
+void main() {
+    vec4 clip = projection * modelview * vec4(position, 1.0);
+    gl_Position = clip;
+    v_c = color;
+    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
+    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
+    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
+    v_pos = clip.xyz;
+    v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
+}
+`;
+
+export const CONTROLNET_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+layout(location = 0) out vec4 f_color;
+
+uniform float line_width;
+uniform float screen_scale_x;
+uniform float screen_scale_y;
+uniform float zoom;
+uniform int W;
+uniform int H;
+
+in vec4 v_c;
+in vec3 v_v;
+flat in vec3 v_v0;
+flat in vec3 v_v1;
+flat in vec3 v_v2;
+in vec3 v_pos;
+
+float psin(vec2 v1, vec2 v2) {
+    vec2 v1v2 = v2 - v1;
+    float len = length(v1v2);
+    if (len < 1e-6) return 1e6;
+    vec2 v1p = v_pos.xy - v1;
+    return (v1v2.x * v1p.y - v1v2.y * v1p.x) / len;
+}
+
+void main() {
+    f_color = vec4(v_c.rgb, 1.0);
+
+    float sinab = psin(v_v0.xy, v_v1.xy);
+    float sinbc = psin(v_v1.xy, v_v2.xy);
+    float sinca = psin(v_v2.xy, v_v0.xy);
+
+    float WH = float(W + H) * 0.5;
+    float lw = line_width / zoom * (1.0 / ((screen_scale_x + screen_scale_y) * 0.5)) / WH;
+
+    if (!((sinab < lw) || (sinbc < lw) || (sinca < lw)))
+        discard;
+}
+`;
+
+export const GAUSSIAN_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+layout(location = 0) out vec4 f_color;
+layout(location = 1) out vec4 f_color2;
+
+uniform sampler2D in_buffer;
+uniform sampler2D in_color2_buffer;
+uniform sampler2D surface_color2_buffer;
+uniform usampler2D surface_id_buffer;
+
+uniform int H;
+uniform int W;
+uniform int dir;
+
+uniform float zoom;
+uniform float screen_scale_x;
+uniform float screen_scale_y;
+
+uniform float gaussian_size;
+uniform float min_gaussian_q;
+
+in vec2 v_position;
+
+void main() {
+    vec2 viewport_coord = (v_position + vec2(1.0, 1.0)) * 0.5;
+
+    uint id = texture(surface_id_buffer, viewport_coord).r;
+    if (id == 0u)
+        discard;
+
+    vec4 params = texture(surface_color2_buffer, viewport_coord);
+    vec4 c = texture(in_buffer, viewport_coord);
+
+    float scr_scaling = screen_scale_x;
+    float blur_weight = (dir == 0) ? params.r * params.b : params.r * params.a;
+    float blur_scaling = zoom * scr_scaling;
+
+    f_color2 = texture(in_color2_buffer, viewport_coord);
+
+    float al = blur_weight;
+    float interpolated_size = gaussian_size * al + gaussian_size * min_gaussian_q * (1.0 - al);
+    int gaussianBlurRadius = min(int(ceil(blur_scaling * interpolated_size)), 48);
+    float stdToRadiusFactor = 3.0;
+    float gaussianKernelStd = max(float(gaussianBlurRadius) * stdToRadiusFactor, 1.0);
+
+    float WH = float(W + H) * 0.5;
+    float neigh = 1.0 / WH;
+    vec2 stepdir = (dir == 0) ? vec2(neigh, 0.0) : vec2(0.0, neigh);
+
+    vec3 c_sum = c.rgb * c.a;
+    float cw_sum = c.a;
+    float a_sum = c.a;
+    float aw_sum = 1.0;
+
+    if (gaussianBlurRadius > 0) {
+        for (int i = 0; i < gaussianBlurRadius; ++i) {
+            float fi = float(i);
+            float exponent = -(fi * fi / (2.0 * gaussianKernelStd * gaussianKernelStd));
+            float w = exp(exponent);
+            vec2 step_v = stepdir * fi;
+
+            vec2 sample1_p = viewport_coord + step_v;
+            vec4 c1 = texture(in_buffer, sample1_p);
+            uint id1 = texture(surface_id_buffer, sample1_p).r;
+            if (id1 > 0u) {
+                float c1w = w * c1.a;
+                c_sum += c1.rgb * c1w;
+                cw_sum += c1w;
+                a_sum += c1.a;
+                aw_sum += w;
+            }
+
+            vec2 sample2_p = viewport_coord - step_v;
+            vec4 c2 = texture(in_buffer, sample2_p);
+            uint id2 = texture(surface_id_buffer, sample2_p).r;
+            if (id2 > 0u) {
+                float c2w = w * c2.a;
+                c_sum += c2.rgb * c2w;
+                cw_sum += c2w;
+                a_sum += c2.a;
+                aw_sum += w;
+            }
+        }
+    }
+
+    f_color.rgb = (cw_sum > 1e-6) ? (c_sum / cw_sum) : c.rgb;
+    f_color.a = a_sum / aw_sum;
+}
+`;
+
+export const PAINTING_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+layout(location = 0) out vec4 f_color;
+
+uniform sampler2D surface_buffer;
+uniform sampler2D surface_color2_buffer;
+uniform usampler2D surface_id_buffer;
+uniform sampler2D gaussian_v_buffer;
+uniform sampler2D gaussian_v_color2_buffer;
+
+uniform int draw_gaussian_v;
+uniform int H;
+uniform int W;
+uniform int dir;
+
+uniform float zoom;
+uniform float screen_scale_x;
+uniform float screen_scale_y;
+
+uniform float gaussian_size;
+uniform float min_gaussian_q;
+uniform float contrast_scale;
+
+in vec2 v_position;
+
+float c_dist(vec4 f, vec4 s) {
+    vec3 d = s.rgb * s.a - f.rgb * f.a;
+    return sqrt(dot(d, d) / 3.0);
+}
+
+void main() {
+    vec2 viewport_coord = (v_position + vec2(1.0, 1.0)) * 0.5;
+
+    uint id = texture(surface_id_buffer, viewport_coord).r;
+    if (id == 0u)
+        discard;
+
+    vec4 surface_c = texture(surface_buffer, viewport_coord);
+    vec4 col = surface_c;
+
+    if (draw_gaussian_v == 1) {
+        vec4 gaussian_c = texture(gaussian_v_buffer, viewport_coord);
+        vec4 params = texture(gaussian_v_color2_buffer, viewport_coord);
+        col = gaussian_c;
+
+        float scr_scaling = screen_scale_x;
+        float blur_weight = (dir == 0) ? params.r * params.b : params.r * params.a;
+        float blur_scaling = zoom * scr_scaling;
+
+        float al = blur_weight;
+        float interpolated_size = gaussian_size * al + gaussian_size * min_gaussian_q * (1.0 - al);
+        int gaussianBlurRadius = min(int(ceil(blur_scaling * interpolated_size)), 24);
+        float stdToRadiusFactor = 3.0;
+        float gaussianKernelStd = max(float(gaussianBlurRadius) * stdToRadiusFactor, 1.0);
+
+        float contrast_weight = params.g;
+        float contrast = contrast_scale;
+
+        if (gaussianBlurRadius > 0) {
+            vec4 closest_c = surface_c;
+            float min_dist = 1.0;
+            vec4 goal = gaussian_c;
+
+            float WH = float(W + H) * 0.5;
+            float neigh = 1.0 / WH;
+            vec2 stepdirh = vec2(neigh, 0.0);
+            vec2 stepdirv = vec2(0.0, neigh);
+
+            int stepsz = max(1, int(max(1.0, sqrt(zoom))));
+            float cw = contrast_weight;
+
+            vec3 c_sum = vec3(0.0);
+            float cw_sum = 0.0;
+            float a_sum = 0.0;
+            float aw_sum = 0.0;
+            float max_dist = 0.0;
+
+            for (int i = -gaussianBlurRadius; i < gaussianBlurRadius; i += stepsz) {
+                for (int j = -gaussianBlurRadius; j < gaussianBlurRadius; j += stepsz) {
+                    vec2 step_v = stepdirh * float(i) + stepdirv * float(j);
+                    vec2 sample1_p = viewport_coord + step_v;
+                    uint id1 = texture(surface_id_buffer, sample1_p).r;
+                    if (id1 > 0u) {
+                        vec4 c1 = texture(surface_buffer, sample1_p);
+                        float dist = c_dist(goal, c1);
+                        if (dist > max_dist) max_dist = dist;
+                        if (dist < min_dist) {
+                            closest_c = c1;
+                            min_dist = dist;
+                        }
+                    }
+                }
+            }
+
+            if (max_dist < 1e-6) {
+                col = closest_c;
+            } else {
+                for (int i = -gaussianBlurRadius; i < gaussianBlurRadius; i += stepsz) {
+                    for (int j = -gaussianBlurRadius; j < gaussianBlurRadius; j += stepsz) {
+                        vec2 step_v = stepdirh * float(i) + stepdirv * float(j);
+                        float ij = float(i * j);
+                        float exp_w = -((ij * ij) / (2.0 * gaussianKernelStd * gaussianKernelStd));
+                        vec2 sample1_p = viewport_coord + step_v;
+                        uint id1 = texture(surface_id_buffer, sample1_p).r;
+                        if (id1 > 0u) {
+                            vec4 c1 = texture(surface_buffer, sample1_p);
+                            float dist = c_dist(goal, c1) / max_dist;
+                            float exp_d = -dist * contrast;
+                            float exp_gd = exp_d * cw + exp_w * (1.0 - cw);
+                            float w = exp(clamp(exp_gd, -40.0, 40.0));
+
+                            float c1w = w * c1.a;
+                            c_sum += c1.rgb * c1w;
+                            cw_sum += c1w;
+                            a_sum += c1.a;
+                            aw_sum += w;
+                        }
+                    }
+                }
+
+                const float epsilon = 1e-8;
+                if (cw_sum > epsilon && aw_sum > epsilon) {
+                    col.rgb = c_sum / cw_sum;
+                    col.a = a_sum / aw_sum;
+                } else {
+                    col = closest_c;
+                }
+            }
+        }
+    }
+    f_color = col;
+}
+`;
+
+export const COMPOSITION_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+layout(location = 0) out vec4 f_color;
+
+uniform sampler2D surface_buffer;
+uniform usampler2D surface_id_buffer;
+uniform sampler2D control_net_buffer;
+uniform sampler2D edges_buffer;
+uniform sampler2D nodes_buffer;
+uniform sampler2D gaussian_v_buffer;
+uniform sampler2D painting_buffer;
+
+uniform int draw_surface;
+uniform int draw_control_net;
+uniform int draw_edges;
+uniform int draw_nodes;
+uniform int draw_painting;
+uniform int draw_gaussian_v;
+uniform int draw_cursor;
+
+uniform vec2 cursor;
+uniform vec3 bg_color;
+uniform int render_counter;
+uniform float cursor_radius;
+
+uniform int H;
+uniform int W;
+
+uniform int mousetool;
+uniform int mouse_left;
+uniform int mouse_right;
+
+in vec2 v_position;
+
+const float PHI = 1.61803398874989484820459 * 0.1;
+const float PI  = 3.14159265358979323846264 * 0.1;
+const float SQ2 = 1.41421356237309504880169 * 10000.0;
+
+float gold_noise(in vec2 coordinate, in float seed) {
+    return fract(sin(dot(coordinate * (seed + PHI), vec2(PHI, PI))) * SQ2);
+}
+
+float vsin(vec2 v1, vec2 v2) {
+    return v1.x * v2.y - v1.y * v2.x;
+}
+
+void main() {
+    vec2 viewport_coord = (v_position + vec2(1.0, 1.0)) * 0.5;
+    f_color = vec4(bg_color, 1.0);
+
+    if (draw_surface == 1) {
+        uint sid = texture(surface_id_buffer, viewport_coord).r;
+        if (sid != 0u) {
+            vec4 col;
+            if (draw_gaussian_v == 0) col = texture(surface_buffer, viewport_coord);
+            else if (draw_painting == 1) col = texture(painting_buffer, viewport_coord);
+            else col = texture(gaussian_v_buffer, viewport_coord);
+            f_color = col * col.a + f_color * (1.0 - col.a);
+        }
+    }
+
+    if (draw_control_net == 1) {
+        vec4 c0 = texture(control_net_buffer, viewport_coord);
+        vec4 c = vec4(vec3(0.3), 1.0);
+        float al = c0.a;
+        f_color = c * al + f_color * (1.0 - al);
+    }
+
+    if (draw_edges == 1) {
+        vec4 c = texture(edges_buffer, viewport_coord);
+        f_color = vec4(1.0) * c.a + f_color * (1.0 - c.a);
+    }
+
+    if (draw_nodes == 1) {
+        vec4 c0 = texture(nodes_buffer, viewport_coord);
+        vec4 col = vec4(1.0, 1.0, 1.0, c0.a);
+        float al = col.a;
+        f_color = col * al + f_color * (1.0 - al);
+    }
+
+    if (draw_cursor == 1) {
+        vec2 p = (viewport_coord - vec2(0.5, 0.5)) * 2.0;
+        vec2 cur = cursor;
+        float len = length(p - cur);
+        float r = cursor_radius;
+        float r2 = 0.002;
+        float w = 2.0 / float((W + H) / 2);
+        int draw = 0;
+        draw |= int(len < r + w && len > r - w);
+        draw |= int(len < r2 + w && len > r2 - w);
+
+        if (mousetool == 1 && length(cur) > 1e-5) {
+            if (mouse_left == 1 && mouse_right == 1) {
+                draw |= int(abs(length(p) - length(cur)) < w);
+            } else if (mouse_right == 1 && length(p) > 1e-5) {
+                draw |= int(abs(vsin(normalize(cur), p)) < w && dot(normalize(cur), normalize(p)) >= 0.0 && length(p) <= length(cur));
+            }
+        }
+
+        if (draw == 1) {
+            float seed = float(render_counter % 1000);
+            float rn = gold_noise(p, seed);
+            float gn = gold_noise(p, rn);
+            float bn = gold_noise(p, gn);
+            f_color = vec4(rn, gn, bn, 1.0);
+        }
+    }
+}
+`;

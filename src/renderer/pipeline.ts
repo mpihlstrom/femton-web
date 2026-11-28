@@ -1,0 +1,648 @@
+import {
+  createModelViewMatrix,
+  createOrthoMatrix,
+  createProgram,
+  createTexture2D,
+} from './gl';
+import {
+  COMPOSITION_FRAG,
+  CONTROLNET_FRAG,
+  CONTROLNET_VERT,
+  EDGES_FRAG,
+  EDGES_VERT,
+  FULLSCREEN_VERT,
+  GAUSSIAN_FRAG,
+  NODES_FRAG,
+  NODES_VERT,
+  PAINTING_FRAG,
+  SURFACE_FRAG,
+  SURFACE_VERT,
+} from './shaders';
+import {
+  EDGE_VERTEX_STRIDE,
+  FemtonEngine,
+  SURFACE_VERTEX_STRIDE,
+  ToolId,
+} from '../wasm/engine';
+
+export interface RenderSettings {
+  surface: boolean;
+  gaussian: boolean;
+  painting: boolean;
+  nodes: boolean;
+  edges: boolean;
+  controlNet: boolean;
+  lineWidth: number;
+  pointSize: number;
+  gaussianSize: number;
+  minGaussianQ: number;
+  contrastScale: number;
+  drawCursor: boolean;
+}
+
+interface PassFbo {
+  fbo: WebGLFramebuffer;
+  color: WebGLTexture;
+  id?: WebGLTexture;
+  coord?: WebGLTexture;
+  color2?: WebGLTexture;
+  depth?: WebGLRenderbuffer;
+}
+
+export class FemtonRenderer {
+  private gl: WebGL2RenderingContext;
+  private width = 1;
+  private height = 1;
+  private renderCounter = 0;
+
+  private surfaceProg: WebGLProgram;
+  private nodesProg: WebGLProgram;
+  private edgesProg: WebGLProgram;
+  private controlNetProg: WebGLProgram;
+  private gaussianProg: WebGLProgram;
+  private paintingProg: WebGLProgram;
+  private compositionProg: WebGLProgram;
+
+  private surfaceVbo: WebGLBuffer;
+  private edgesVbo: WebGLBuffer;
+  private quadVbo: WebGLBuffer;
+
+  private surfaceVao: WebGLVertexArrayObject;
+  private nodesVao: WebGLVertexArrayObject;
+  private edgesVao: WebGLVertexArrayObject;
+  private controlNetVao: WebGLVertexArrayObject;
+  private quadVao: WebGLVertexArrayObject;
+
+  private surfaceVertexCount = 0;
+  private edgesVertexCount = 0;
+
+  private surfaceFbo!: PassFbo;
+  private nodesFbo!: PassFbo;
+  private edgesFbo!: PassFbo;
+  private controlNetFbo!: PassFbo;
+  private gaussianHFbo!: PassFbo;
+  private gaussianVFbo!: PassFbo;
+  private paintingFbo!: PassFbo;
+
+  private u32ReadBuf = new Uint32Array(4);
+  private u16ReadBuf = new Uint16Array(4);
+  private u8ReadBuf = new Uint8Array(4);
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl2', {
+      antialias: false,
+      depth: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+    });
+    if (!gl) {
+      throw new Error('WebGL 2 is not supported by this browser.');
+    }
+    this.gl = gl;
+
+    this.surfaceProg = createProgram(gl, SURFACE_VERT, SURFACE_FRAG);
+    this.nodesProg = createProgram(gl, NODES_VERT, NODES_FRAG);
+    this.edgesProg = createProgram(gl, EDGES_VERT, EDGES_FRAG);
+    this.controlNetProg = createProgram(gl, CONTROLNET_VERT, CONTROLNET_FRAG);
+    this.gaussianProg = createProgram(gl, FULLSCREEN_VERT, GAUSSIAN_FRAG);
+    this.paintingProg = createProgram(gl, FULLSCREEN_VERT, PAINTING_FRAG);
+    this.compositionProg = createProgram(gl, FULLSCREEN_VERT, COMPOSITION_FRAG);
+
+    this.surfaceVbo = gl.createBuffer()!;
+    this.edgesVbo = gl.createBuffer()!;
+    this.quadVbo = gl.createBuffer()!;
+
+    // Fullscreen quad (2 triangles)
+    const quadVerts = new Float32Array([
+      -1, -1, -1, 1, 1, -1,
+      1, 1, 1, -1, -1, 1,
+    ]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+    // Setup VAOs
+    this.surfaceVao = this.buildSurfaceVao();
+    this.nodesVao = this.buildNodesVao();
+    this.edgesVao = this.buildEdgesVao();
+    this.controlNetVao = this.buildControlNetVao();
+    this.quadVao = this.buildQuadVao();
+
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+    this.resize(Math.max(1, canvas.width), Math.max(1, canvas.height));
+  }
+
+  private buildSurfaceVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.surfaceVbo);
+    const S = SURFACE_VERTEX_STRIDE;
+
+    // 0: tri_id (uint, offset 0)
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, S, 0);
+    // 1: position (vec3, offset 8)
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 8);
+    // 2: nc (vec4, offset 20)
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, S, 20);
+    // 3: weight (float, offset 36)
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, S, 36);
+    // 4: contrast (float, offset 40)
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, S, 40);
+    // 5: label (uint, offset 44)
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribIPointer(5, 1, gl.UNSIGNED_INT, S, 44);
+    // 6: tc (vec4, offset 48)
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, S, 48);
+    // 7: g (vec2, offset 64)
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 2, gl.FLOAT, false, S, 64);
+
+    return vao;
+  }
+
+  private buildNodesVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.surfaceVbo);
+    const S = SURFACE_VERTEX_STRIDE;
+
+    // 0: node_id (uint, offset 4)
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, S, 4);
+    // 1: position (vec3, offset 8)
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 8);
+    // 2: nc (vec4, offset 20)
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, S, 20);
+    // 3: weight (float, offset 36)
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, S, 36);
+    // 4: contrast (float, offset 40)
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, S, 40);
+    // 5: g (vec2, offset 64)
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 2, gl.FLOAT, false, S, 64);
+
+    return vao;
+  }
+
+  private buildEdgesVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.edgesVbo);
+    const S = EDGE_VERTEX_STRIDE;
+
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, S, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, S, 16);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, S, 32);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, S, 36);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, S, 48);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 3, gl.FLOAT, false, S, 60);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, S, 72);
+    gl.enableVertexAttribArray(8);
+    gl.vertexAttribPointer(8, 3, gl.FLOAT, false, S, 84);
+
+    return vao;
+  }
+
+  private buildControlNetVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.edgesVbo);
+    const S = EDGE_VERTEX_STRIDE;
+
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, S, 16);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, S, 32);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, S, 36);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, S, 48);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 3, gl.FLOAT, false, S, 60);
+
+    return vao;
+  }
+
+  private buildQuadVao(): WebGLVertexArrayObject {
+    const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    return vao;
+  }
+
+  private destroyFbo(pass?: PassFbo): void {
+    if (!pass) return;
+    const gl = this.gl;
+    gl.deleteFramebuffer(pass.fbo);
+    gl.deleteTexture(pass.color);
+    if (pass.id) gl.deleteTexture(pass.id);
+    if (pass.coord) gl.deleteTexture(pass.coord);
+    if (pass.color2) gl.deleteTexture(pass.color2);
+    if (pass.depth) gl.deleteRenderbuffer(pass.depth);
+  }
+
+  private createPassFbo(opts: {
+    id?: boolean;
+    coord?: boolean;
+    color2?: boolean;
+    color2AtLoc1?: boolean;
+    depth?: boolean;
+  }): PassFbo {
+    const gl = this.gl;
+    const w = this.width;
+    const h = this.height;
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+
+    const color = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+
+    const pass: PassFbo = { fbo, color };
+
+    if (opts.id) {
+      pass.id = createTexture2D(gl, w, h, gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, pass.id, 0);
+    }
+    if (opts.coord) {
+      pass.coord = createTexture2D(gl, w, h, gl.RG16UI, gl.RG_INTEGER, gl.UNSIGNED_SHORT, gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, pass.coord, 0);
+    }
+    if (opts.color2) {
+      pass.color2 = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+      const attachment = opts.color2AtLoc1 ? gl.COLOR_ATTACHMENT1 : gl.COLOR_ATTACHMENT3;
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, pass.color2, 0);
+    }
+    if (opts.depth) {
+      pass.depth = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, pass.depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, pass.depth);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    }
+
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error(`Incomplete WebGL2 framebuffer: 0x${status.toString(16)}`);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return pass;
+  }
+
+  resize(width: number, height: number): void {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (w === this.width && h === this.height && this.surfaceFbo) return;
+
+    this.width = w;
+    this.height = h;
+
+    this.destroyFbo(this.surfaceFbo);
+    this.destroyFbo(this.nodesFbo);
+    this.destroyFbo(this.edgesFbo);
+    this.destroyFbo(this.controlNetFbo);
+    this.destroyFbo(this.gaussianHFbo);
+    this.destroyFbo(this.gaussianVFbo);
+    this.destroyFbo(this.paintingFbo);
+
+    this.surfaceFbo = this.createPassFbo({ id: true, coord: true, color2: true, depth: true });
+    this.nodesFbo = this.createPassFbo({ id: true, depth: true });
+    this.edgesFbo = this.createPassFbo({ id: true, depth: true });
+    this.controlNetFbo = this.createPassFbo({ depth: true });
+    this.gaussianHFbo = this.createPassFbo({ color2: true, color2AtLoc1: true });
+    this.gaussianVFbo = this.createPassFbo({ color2: true, color2AtLoc1: true });
+    this.paintingFbo = this.createPassFbo({});
+  }
+
+  uploadMesh(
+    surfaceBytes: Uint8Array,
+    surfaceVertexCount: number,
+    edgesBytes: Uint8Array,
+    edgesVertexCount: number
+  ): void {
+    const gl = this.gl;
+    this.surfaceVertexCount = surfaceVertexCount;
+    this.edgesVertexCount = edgesVertexCount;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.surfaceVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, surfaceBytes, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.edgesVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, edgesBytes, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  render(engine: FemtonEngine, settings: RenderSettings, includeCursor = true): void {
+    const gl = this.gl;
+    const cam = engine.getCamera();
+    const proj = createOrthoMatrix(-cam.canvasX, cam.canvasX, -cam.canvasY, cam.canvasY, -cam.canvasX * 10, cam.canvasX * 10);
+    const mv = createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
+
+    gl.viewport(0, 0, this.width, this.height);
+
+    // 1. Surface pass
+    if (settings.surface) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.surfaceFbo.fbo);
+      gl.drawBuffers([
+        gl.COLOR_ATTACHMENT0,
+        gl.COLOR_ATTACHMENT1,
+        gl.COLOR_ATTACHMENT2,
+        gl.COLOR_ATTACHMENT3,
+      ]);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+      gl.clearBufferuiv(gl.COLOR, 2, [0, 0, 0, 0]);
+      gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      gl.useProgram(this.surfaceProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.surfaceProg, 'modelview'), false, mv);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.surfaceProg, 'projection'), false, proj);
+      gl.bindVertexArray(this.surfaceVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.surfaceVertexCount);
+    }
+
+    // 2. Edges pass (contour lines)
+    if (settings.edges) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.edgesFbo.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      gl.useProgram(this.edgesProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'modelview'), false, mv);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'projection'), false, proj);
+      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'W'), this.width);
+      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'H'), this.height);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'screen_scale_x'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'screen_scale_y'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'zoom'), cam.zoom);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'line_width'), settings.lineWidth);
+      gl.bindVertexArray(this.edgesVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
+    }
+
+    // 3. Control net pass (wireframe mesh)
+    if (settings.controlNet) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.controlNetFbo.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      gl.useProgram(this.controlNetProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'modelview'), false, mv);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'projection'), false, proj);
+      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'W'), this.width);
+      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'H'), this.height);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_x'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_y'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), cam.zoom);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'line_width'), settings.lineWidth);
+      gl.bindVertexArray(this.controlNetVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
+    }
+
+    // 4. Nodes pass
+    if (settings.nodes) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.nodesFbo.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      gl.useProgram(this.nodesProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'modelview'), false, mv);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'projection'), false, proj);
+      gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'point_size'), Math.max(4.0, settings.lineWidth * settings.pointSize * 5.0));
+      gl.bindVertexArray(this.nodesVao);
+      gl.drawArrays(gl.POINTS, 0, this.surfaceVertexCount);
+    }
+
+    gl.disable(gl.DEPTH_TEST);
+
+    // 5. Gaussian H & V passes
+    if (settings.surface && settings.gaussian) {
+      this.renderGaussian(this.surfaceFbo, this.gaussianHFbo, 0, cam.zoom, settings);
+      this.renderGaussian(this.gaussianHFbo, this.gaussianVFbo, 1, cam.zoom, settings);
+    }
+
+    // 6. Painting pass (Gaussian + Contrast filter)
+    if (settings.surface && settings.painting) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.paintingFbo.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+
+      gl.useProgram(this.paintingProg);
+      this.bindTex(this.paintingProg, 'surface_buffer', 0, this.surfaceFbo.color);
+      this.bindTex(this.paintingProg, 'surface_id_buffer', 1, this.surfaceFbo.id!);
+      this.bindTex(this.paintingProg, 'surface_color2_buffer', 2, this.surfaceFbo.color2!);
+      this.bindTex(this.paintingProg, 'gaussian_v_buffer', 3, this.gaussianVFbo.color);
+      this.bindTex(this.paintingProg, 'gaussian_v_color2_buffer', 4, this.gaussianVFbo.color2!);
+
+      gl.uniform1i(gl.getUniformLocation(this.paintingProg, 'W'), this.width);
+      gl.uniform1i(gl.getUniformLocation(this.paintingProg, 'H'), this.height);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'screen_scale_x'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'screen_scale_y'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'zoom'), cam.zoom);
+      gl.uniform1i(gl.getUniformLocation(this.paintingProg, 'dir'), 0);
+      gl.uniform1i(gl.getUniformLocation(this.paintingProg, 'draw_gaussian_v'), settings.gaussian ? 1 : 0);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'gaussian_size'), settings.gaussianSize);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'min_gaussian_q'), settings.minGaussianQ);
+      gl.uniform1f(gl.getUniformLocation(this.paintingProg, 'contrast_scale'), settings.contrastScale);
+
+      gl.bindVertexArray(this.quadVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    // 7. Composition pass to screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.clearColor(0.06, 0.06, 0.07, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.useProgram(this.compositionProg);
+    this.bindTex(this.compositionProg, 'surface_buffer', 0, this.surfaceFbo.color);
+    this.bindTex(this.compositionProg, 'surface_id_buffer', 1, this.surfaceFbo.id!);
+    this.bindTex(this.compositionProg, 'control_net_buffer', 2, this.controlNetFbo.color);
+    this.bindTex(this.compositionProg, 'edges_buffer', 3, this.edgesFbo.color);
+    this.bindTex(this.compositionProg, 'nodes_buffer', 4, this.nodesFbo.color);
+    this.bindTex(this.compositionProg, 'gaussian_v_buffer', 5, this.gaussianVFbo.color);
+    this.bindTex(this.compositionProg, 'painting_buffer', 6, this.paintingFbo.color);
+
+    const [curX, curY] = engine.getCursorUni();
+    const btns = engine.getMouseButtons();
+
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_surface'), settings.surface ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_control_net'), settings.controlNet ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_edges'), settings.edges ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_nodes'), settings.nodes ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), settings.painting ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), settings.gaussian ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor ? 1 : 0);
+
+    gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'cursor'), curX, curY);
+    gl.uniform3f(gl.getUniformLocation(this.compositionProg, 'bg_color'), 0.08, 0.08, 0.09);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'render_counter'), ++this.renderCounter);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'cursor_radius'), engine.getCursorRadius());
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'W'), this.width);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'H'), this.height);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'mousetool'), engine.getTool() === ToolId.Camera ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'mouse_left'), btns.left ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'mouse_right'), btns.right ? 1 : 0);
+
+    gl.bindVertexArray(this.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+  }
+
+  private renderGaussian(
+    inPass: PassFbo,
+    outPass: PassFbo,
+    dir: number,
+    zoom: number,
+    settings: RenderSettings
+  ): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outPass.fbo);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+    gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+
+    gl.useProgram(this.gaussianProg);
+    this.bindTex(this.gaussianProg, 'in_buffer', 0, inPass.color);
+    this.bindTex(this.gaussianProg, 'in_color2_buffer', 1, inPass.color2!);
+    this.bindTex(this.gaussianProg, 'surface_color2_buffer', 2, this.surfaceFbo.color2!);
+    this.bindTex(this.gaussianProg, 'surface_id_buffer', 3, this.surfaceFbo.id!);
+
+    gl.uniform1i(gl.getUniformLocation(this.gaussianProg, 'W'), this.width);
+    gl.uniform1i(gl.getUniformLocation(this.gaussianProg, 'H'), this.height);
+    gl.uniform1f(gl.getUniformLocation(this.gaussianProg, 'screen_scale_x'), 1.0);
+    gl.uniform1f(gl.getUniformLocation(this.gaussianProg, 'screen_scale_y'), 1.0);
+    gl.uniform1f(gl.getUniformLocation(this.gaussianProg, 'zoom'), zoom);
+    gl.uniform1i(gl.getUniformLocation(this.gaussianProg, 'dir'), dir);
+    gl.uniform1f(gl.getUniformLocation(this.gaussianProg, 'gaussian_size'), settings.gaussianSize);
+    gl.uniform1f(gl.getUniformLocation(this.gaussianProg, 'min_gaussian_q'), settings.minGaussianQ);
+
+    gl.bindVertexArray(this.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  private bindTex(prog: WebGLProgram, name: string, unit: number, tex: WebGLTexture): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(gl.getUniformLocation(prog, name), unit);
+  }
+
+  // 1x1 picking from nodes FBO (if visible) and surface FBO
+  pickAt(x: number, y: number, settings: RenderSettings): { id: number; coordU: number; coordV: number } {
+    const gl = this.gl;
+    const px = Math.max(0, Math.min(this.width - 1, Math.round(x)));
+    const py = Math.max(0, Math.min(this.height - 1, this.height - 1 - Math.round(y)));
+
+    let id = 0;
+
+    if (settings.nodes) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.nodesFbo.fbo);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.u8ReadBuf);
+      if (this.u8ReadBuf[3] > 0) {
+        gl.readBuffer(gl.COLOR_ATTACHMENT1);
+        gl.readPixels(px, py, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_INT, this.u32ReadBuf);
+        id = this.u32ReadBuf[0];
+      }
+    }
+
+    let coordU = 0.3333;
+    let coordV = 0.3333;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.surfaceFbo.fbo);
+    if (id === 0) {
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(px, py, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_INT, this.u32ReadBuf);
+      id = this.u32ReadBuf[0];
+    }
+    gl.readBuffer(gl.COLOR_ATTACHMENT2);
+    gl.readPixels(px, py, 1, 1, gl.RG_INTEGER, gl.UNSIGNED_SHORT, this.u16ReadBuf);
+    coordU = this.u16ReadBuf[0] / 65535.0;
+    coordV = this.u16ReadBuf[1] / 65535.0;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { id, coordU, coordV };
+  }
+
+  pickColorAt(x: number, y: number, settings: RenderSettings): [number, number, number, number] {
+    const gl = this.gl;
+    const px = Math.max(0, Math.min(this.width - 1, Math.round(x)));
+    const py = Math.max(0, Math.min(this.height - 1, this.height - 1 - Math.round(y)));
+
+    const fbo = settings.painting
+      ? this.paintingFbo.fbo
+      : settings.gaussian
+        ? this.gaussianVFbo.fbo
+        : this.surfaceFbo.fbo;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.u8ReadBuf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    return [
+      this.u8ReadBuf[0] / 255.0,
+      this.u8ReadBuf[1] / 255.0,
+      this.u8ReadBuf[2] / 255.0,
+      this.u8ReadBuf[3] / 255.0,
+    ];
+  }
+
+  readBlendBufferInto(target: Uint8Array, settings: RenderSettings): void {
+    const gl = this.gl;
+    const fbo = settings.painting
+      ? this.paintingFbo.fbo
+      : settings.gaussian
+        ? this.gaussianVFbo.fbo
+        : this.surfaceFbo.fbo;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, target);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  getSize(): { width: number; height: number } {
+    return { width: this.width, height: this.height };
+  }
+}

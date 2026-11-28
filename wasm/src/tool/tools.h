@@ -1,0 +1,105 @@
+#pragma once
+#include "common/entity.h"
+#include "camera.h"
+#include "complex/node.h"
+
+struct Tool {
+    Tool() { radius = 0.008; }
+    virtual ~Tool() {}
+    virtual void reset() {}
+    virtual void timer_update() {}
+    virtual void right_down(Vec2) {}
+    virtual void motion(Vec2) {}
+    virtual void left_down(Vec2) {}
+    virtual void left_up(Vec2) {}
+    virtual void right_up(Vec2) {}
+    virtual void wheel_rot(double) {}
+
+public:
+    static bool left;
+    static bool right;
+    double radius;
+};
+
+struct Brush : Tool {
+    static constexpr double default_brush_radius = 0.15;
+    static constexpr double min_split_len_factor = 3;
+    double blend_dist_th = 0.0;
+
+    enum Actions {
+        Drop = 1<<1,
+        Split_line = 1<<2,
+        Push = 1<<3,
+        Rub = 1<<4,
+        Contrast = 1<<5,
+        Blur = 1<<6,
+        Repelpinch = 1<<7,
+        Smooth = 1<<8,
+        Blend = 1<<9,
+        Timer = 1<<10
+    };
+
+    Brush() : actions(0), perturb(false) { radius = default_brush_radius; }
+    Brush(int64_t actions) : actions(actions), perturb(false) { radius = default_brush_radius; }
+    virtual void timer_update();
+    virtual void right_down(Vec2) { action(); }
+    virtual void motion(Vec2);
+    virtual void left_down(Vec2);
+    virtual void left_up(Vec2) {}
+    virtual void right_up(Vec2) {}
+    virtual void wheel_rot(double);
+    virtual void action(Vec2 const* scr_v = nullptr);
+    void toggle(Actions a) { actions ^= (int64_t)a; }
+    int64_t get_actions() const { return actions; }
+    void set_actions(int64_t a) { actions = a; }
+
+    void split_radius();
+    void split_line(Vec2 rel);
+    void rub(Vec2 rel);
+    void blend();
+    void change_contrast();
+    void change_blur();
+    void push();
+    void smooth();
+
+    void treat_canvas();
+
+private:
+    int64_t actions;
+    bool perturb;
+};
+
+struct Cameratool : Tool {
+    Cameratool() {}
+    void motion(Vec2 rel);
+    void left_down(Vec2 p);
+    void left_up(Vec2 p);
+    void right_down(Vec2 p);
+    void right_up(Vec2 p);
+    void wheel_rot(double delta);
+    Vec2 o_mouse;
+    Vec2 mouse;
+    Vec2 o_zrotz;
+};
+
+struct Selecttool : Tool  {
+    Selecttool() : selected(nullptr) {}
+    void motion(Vec2 rel);
+    void left_down(Vec2 p);
+    void right_down(Vec2 p);
+    void wheel_rot(double delta);
+    int id() const { return selected ? (int)selected->id : 0; }
+    Class* selected_() const { return selected; }
+    void reset() { selected = nullptr; }
+private:
+    Class* selected;
+};
+
+struct Colorpicker : Tool {
+    Colorpicker() {}
+    void left_down(Vec2 p_scr);
+    void right_down(Vec2 p_scr);
+    void motion(Vec2 v_scr);
+    void pick(Vec2i p_scr);
+    Col o_color;
+};
