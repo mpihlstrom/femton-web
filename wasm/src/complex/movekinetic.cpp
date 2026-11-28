@@ -239,7 +239,6 @@ void Complex::move_nodes_kinetic(bool hybrid)
     }
 
     std::priority_queue<KineticEvent*, std::vector<KineticEvent*>, KineticEventAfter> pq;
-    std::vector<KineticEvent*> all_events;
     std::unordered_map<Edge*, uint64_t> edge_gen;
     std::unordered_map<Tri*, uint64_t> tri_gen;
     int seq = 0;
@@ -286,7 +285,6 @@ void Complex::move_nodes_kinetic(bool hybrid)
         ev->gen = g;
         ev->overlap = overlap;
         ev->seq = ++seq;
-        all_events.push_back(ev);
         pq.push(ev);
     };
 
@@ -321,7 +319,6 @@ void Complex::move_nodes_kinetic(bool hybrid)
         ev->gen = g;
         ev->overlap = 0;
         ev->seq = ++seq;
-        all_events.push_back(ev);
         pq.push(ev);
     };
 
@@ -377,12 +374,17 @@ void Complex::move_nodes_kinetic(bool hybrid)
     };
 
     // Main event loop
-    const int MAX_EVENTS = 25000;
+    const int MAX_EVENTS = 250000;
     int processed = 0;
 
     while (!pq.empty() && processed < MAX_EVENTS) {
         KineticEvent* ev = pq.top();
         pq.pop();
+
+        struct AutoDelete {
+            KineticEvent* p;
+            ~AutoDelete() { delete p; }
+        } guard{ev};
 
         if (ev->kind == KineticEvent::Delaunay) {
             Edge* ce = ev->edge;
@@ -470,7 +472,10 @@ void Complex::move_nodes_kinetic(bool hybrid)
         }
     }
 
-    for (auto* ev : all_events) delete ev;
+    while (!pq.empty()) {
+        delete pq.top();
+        pq.pop();
+    }
 
     set_node_type();
     for (auto* n : mv_nodes) {
