@@ -29,6 +29,7 @@ async function boot() {
 
   const statusMode = document.getElementById('status-mode') as HTMLSpanElement;
   const statusStats = document.getElementById('status-stats') as HTMLSpanElement;
+  const statusFlips = document.getElementById('status-flips') as HTMLSpanElement;
   const statusZoom = document.getElementById('status-zoom') as HTMLSpanElement;
 
   const inputColor = document.getElementById('input-color') as HTMLInputElement;
@@ -73,12 +74,15 @@ async function boot() {
 
   const syncModeUI = () => {
     const mode = engine.getMoveMode();
-    const isConcur = mode === MoveMode.Concur;
-    document.getElementById('mode-concur')?.classList.toggle('active', isConcur);
-    document.getElementById('mode-consec')?.classList.toggle('active', !isConcur);
-    statusMode.textContent = isConcur
-      ? 'Mode: Concur (640-bit exact)'
-      : 'Mode: Consec';
+    document.getElementById('mode-concur')?.classList.toggle('active', mode === MoveMode.Concur);
+    document.getElementById('mode-consec')?.classList.toggle('active', mode === MoveMode.Consec);
+    document.getElementById('mode-delaunay')?.classList.toggle('active', mode === MoveMode.KineticDelaunay);
+    document.getElementById('mode-hybrid')?.classList.toggle('active', mode === MoveMode.Hybrid);
+
+    if (mode === MoveMode.Concur) statusMode.textContent = 'Mode: Concur (grad 2 exact)';
+    else if (mode === MoveMode.Consec) statusMode.textContent = 'Mode: Consec';
+    else if (mode === MoveMode.KineticDelaunay) statusMode.textContent = 'Mode: Kinetic Delaunay (grad 4 exact)';
+    else statusMode.textContent = 'Mode: Hybrid (Delaunay + Edge-Semantic)';
   };
 
   const syncToolUI = () => {
@@ -91,8 +95,10 @@ async function boot() {
 
   const syncStatsUI = () => {
     const stats = engine.getStats();
+    const flips = engine.getFlipStats();
     const cam = engine.getCamera();
     statusStats.textContent = `Nodes: ${stats.nodes} · Trigons: ${stats.trigons}`;
+    statusFlips.textContent = `Flips: ${flips.totalDelaunay} Del · ${flips.totalCollinear} Col`;
     statusZoom.textContent = `Zoom: ${cam.zoom.toFixed(2)}×`;
   };
 
@@ -344,10 +350,22 @@ async function boot() {
   document.getElementById('mode-concur')?.addEventListener('click', () => {
     engine.setMoveMode(MoveMode.Concur);
     syncModeUI();
+    syncStatsUI();
   });
   document.getElementById('mode-consec')?.addEventListener('click', () => {
     engine.setMoveMode(MoveMode.Consec);
     syncModeUI();
+    syncStatsUI();
+  });
+  document.getElementById('mode-delaunay')?.addEventListener('click', () => {
+    engine.setMoveMode(MoveMode.KineticDelaunay);
+    syncModeUI();
+    syncStatsUI();
+  });
+  document.getElementById('mode-hybrid')?.addEventListener('click', () => {
+    engine.setMoveMode(MoveMode.Hybrid);
+    syncModeUI();
+    syncStatsUI();
   });
 
   document.getElementById('btn-delaunay')?.addEventListener('click', () => {
@@ -479,10 +497,14 @@ async function boot() {
         markDirty(false);
         break;
       case 'a':
-      case 'A':
-        engine.setMoveMode(engine.getMoveMode() === MoveMode.Concur ? MoveMode.Consec : MoveMode.Concur);
+      case 'A': {
+        const order = [MoveMode.Concur, MoveMode.Consec, MoveMode.KineticDelaunay, MoveMode.Hybrid];
+        const idx = order.indexOf(engine.getMoveMode());
+        engine.setMoveMode(order[(idx + 1) % order.length]);
         syncModeUI();
+        syncStatsUI();
         break;
+      }
       case 'y':
       case 'Y':
         engine.delaunify(true);

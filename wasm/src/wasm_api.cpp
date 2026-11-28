@@ -136,12 +136,69 @@ void femton_get_camera(float* out6) {
 EMSCRIPTEN_KEEPALIVE
 void femton_set_move_mode(int mode) {
     if (!com) return;
-    com->move_mode = (mode == 2) ? Complex::Consec : Complex::Concur;
+    switch (mode) {
+        case 0: com->move_mode = Complex::Concur; break;
+        case 2: com->move_mode = Complex::Consec; break;
+        case 3: com->move_mode = Complex::KineticDelaunay; break;
+        case 4: com->move_mode = Complex::Hybrid; break;
+        default: com->move_mode = Complex::Concur; break;
+    }
+    com->total_delaunay_flips = 0;
+    com->total_collinear_flips = 0;
+    com->last_delaunay_flips = 0;
+    com->last_collinear_flips = 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
 int femton_get_move_mode() {
     return com ? (int)com->move_mode : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_get_flip_stats(int* out4) {
+    if (!com) {
+        out4[0] = out4[1] = out4[2] = out4[3] = 0;
+        return;
+    }
+    out4[0] = com->last_delaunay_flips;
+    out4[1] = com->last_collinear_flips;
+    out4[2] = com->total_delaunay_flips;
+    out4[3] = com->total_collinear_flips;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_verify_mesh(int* out3) {
+    int bad_area = 0;
+    int noncontour_del_viol = 0;
+    int all_del_viol = 0;
+    if (com) {
+        com->color_to_line();
+        for (auto t : com->ts) {
+            if (t->area() <= 0) ++bad_area;
+            for (auto e : *t) {
+                if (!e->j || epadding(e) || jpadding(e)) continue;
+                if (e >= e->j) continue;
+                // Test InCircle using exact integer predicate
+                Vec2i a(e->t->a.n->cp), b(e->t->b.n->cp), c(e->t->c.n->cp), d(e->j->prv->n->cp);
+                Vec2i u = a - d, v = b - d, w = c - d;
+                // Use double-precision + exact 128-bit check via __int128
+                __int128 uu = (__int128)u.x * u.x + (__int128)u.y * u.y;
+                __int128 vv = (__int128)v.x * v.x + (__int128)v.y * v.y;
+                __int128 ww = (__int128)w.x * w.x + (__int128)w.y * w.y;
+                __int128 vw = (__int128)v.x * w.y - (__int128)v.y * w.x;
+                __int128 uw = (__int128)u.x * w.y - (__int128)u.y * w.x;
+                __int128 uv = (__int128)u.x * v.y - (__int128)u.y * v.x;
+                __int128 det = uu * vw - vv * uw + ww * uv;
+                if (det > 0) {
+                    ++all_del_viol;
+                    if (!e->line()) ++noncontour_del_viol;
+                }
+            }
+        }
+    }
+    out3[0] = bad_area;
+    out3[1] = noncontour_del_viol;
+    out3[2] = all_del_viol;
 }
 
 EMSCRIPTEN_KEEPALIVE

@@ -10,6 +10,8 @@ Complex::Move Complex::str_to_move(std::string str) {
     if (str == "Concur" || str == "concur") return Concur;
     if (str == "Pseudo" || str == "pseudo") return Pseudo;
     if (str == "Consec" || str == "consec") return Consec;
+    if (str == "Delaunay" || str == "delaunay") return KineticDelaunay;
+    if (str == "Hybrid" || str == "hybrid") return Hybrid;
     return Consec;
 }
 

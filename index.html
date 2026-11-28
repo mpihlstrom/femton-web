@@ -15,8 +15,9 @@
         <footer id="statusbar">
           <span id="status-mode">Mode: Concur (640-bit exact)</span>
           <span id="status-stats">Nodes: 0 · Trigons: 0</span>
+          <span id="status-flips">Flips: 0 Del · 0 Col</span>
           <span id="status-zoom">Zoom: 1.00×</span>
-          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: mode · F3–F8: layers</span>
+          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: cycle mode · F3–F8: layers</span>
         </footer>
       </main>
 
@@ -78,9 +79,11 @@
 
         <section class="panel-group">
           <h3>Triangulation</h3>
-          <div class="segmented" role="group" aria-label="Triangulation mode">
-            <button id="mode-concur" class="seg-btn active" title="Synchronous exact big-integer mode (A)">Concur</button>
-            <button id="mode-consec" class="seg-btn" title="Consecutive vertex mode (A)">Consec</button>
+          <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
+            <button id="mode-concur" class="seg-btn active" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
+            <button id="mode-consec" class="seg-btn" title="Consecutive vertex edge-semantic mode">Consec</button>
+            <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
+            <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
           </div>
           <div class="btn-row">
             <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>

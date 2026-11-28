@@ -510,13 +510,15 @@ bool Complex::automata()
 /*Delaunay stuff*/
 
 bool Complex::jt_inside_circumcircle(Edge* e) {
-    Vec2i a(e->t->a.n->cp), b(e->t->b.n->cp), c(e->t->c.n->cp), d(e->j->prv->n->cp), d2(d*d), a2(a*a), b2(b*b), c2(c*c);
-    return (a.x-d.x)*(b.y-d.y)*((c2.x-d2.x)+(c2.y-d2.y)) +
-           (a.y-d.y)*((b2.x-d2.x)+(b2.y-d2.y))*(c.x-d.x) +
-           ((a2.x-d2.x)+(a2.y-d2.y))*(b.x-d.x)*(c.y-d.y) -
-           (a.x-d.x)*((b2.x-d2.x)+(b2.y-d2.y))*(c.y-d.y) -
-           (a.y-d.y)*(b.x-d.x)*((c2.x-d2.x)+(c2.y-d2.y)) -
-           ((a2.x-d2.x)+(a2.y-d2.y))*(b.y-d.y)*(c.x-d.x) > 0;
+    Vec2i a(e->t->a.n->cp), b(e->t->b.n->cp), c(e->t->c.n->cp), d(e->j->prv->n->cp);
+    Vec2i u = a - d, v = b - d, w = c - d;
+    __int128 uu = (__int128)u.x * u.x + (__int128)u.y * u.y;
+    __int128 vv = (__int128)v.x * v.x + (__int128)v.y * v.y;
+    __int128 ww = (__int128)w.x * w.x + (__int128)w.y * w.y;
+    __int128 vw = (__int128)v.x * w.y - (__int128)v.y * w.x;
+    __int128 uw = (__int128)u.x * w.y - (__int128)u.y * w.x;
+    __int128 uv = (__int128)u.x * v.y - (__int128)u.y * v.x;
+    return (uu * vw - vv * uw + ww * uv) > 0;
 }
 
 bool Complex::constrained(Edge* e) {
@@ -526,12 +528,17 @@ bool Complex::constrained(Edge* e) {
 bool Complex::flip_delaunay(Edge* e, bool constrained) {
     if(epadding(e) || jpadding(e) || (constrained && this->constrained(e)) || !jt_inside_circumcircle(e))
         return false;
+    // Ensure quad is strictly convex before flipping
+    Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
+    if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
+        return false;
     Core::oflip(e);
     return true;
 }
 
 void Complex::delaunify(bool constrained) {
     bool f;
+    int iter = 0;
     do {
         f = false;
         for(auto t : ts) {
@@ -539,7 +546,7 @@ void Complex::delaunify(bool constrained) {
             f |= flip_delaunay(&t->b, constrained);
             f |= flip_delaunay(&t->c, constrained);
         }
-    } while(f);
+    } while(f && ++iter < 1000);
 }
 
 

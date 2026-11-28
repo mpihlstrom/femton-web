@@ -23,9 +23,18 @@ export type ToolIdValue = (typeof ToolId)[keyof typeof ToolId];
 export const MoveMode = {
   Concur: 0,
   Consec: 2,
+  KineticDelaunay: 3,
+  Hybrid: 4,
 } as const;
 
 export type MoveModeValue = (typeof MoveMode)[keyof typeof MoveMode];
+
+export interface FlipStats {
+  lastDelaunay: number;
+  lastCollinear: number;
+  totalDelaunay: number;
+  totalCollinear: number;
+}
 
 export interface CameraState {
   posX: number;
@@ -57,6 +66,8 @@ interface FemtonWasmModule {
 
   _femton_set_move_mode(mode: number): void;
   _femton_get_move_mode(): number;
+  _femton_get_flip_stats(outPtr: number): void;
+  _femton_verify_mesh(outPtr: number): void;
 
   _femton_set_tool(toolId: number): void;
   _femton_get_tool(): number;
@@ -157,7 +168,23 @@ export class FemtonEngine {
   }
 
   getMoveMode(): MoveModeValue {
-    return this.mod._femton_get_move_mode() === 2 ? MoveMode.Consec : MoveMode.Concur;
+    const m = this.mod._femton_get_move_mode();
+    if (m === 2) return MoveMode.Consec;
+    if (m === 3) return MoveMode.KineticDelaunay;
+    if (m === 4) return MoveMode.Hybrid;
+    return MoveMode.Concur;
+  }
+
+  getFlipStats(): FlipStats {
+    this.mod._femton_get_flip_stats(this.scratchPtr);
+    const i = this.mod.HEAP32;
+    const off = this.scratchPtr >> 2;
+    return {
+      lastDelaunay: i[off + 0],
+      lastCollinear: i[off + 1],
+      totalDelaunay: i[off + 2],
+      totalCollinear: i[off + 3],
+    };
   }
 
   setTool(toolId: ToolIdValue): void {

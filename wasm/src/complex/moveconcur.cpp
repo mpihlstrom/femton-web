@@ -95,6 +95,8 @@ Cross* Complex::pop_cross() {
 
 void Complex::move_nodes_concur()
 {
+    last_delaunay_flips = 0;
+    last_collinear_flips = 0;
     for(auto n : mv_nodes)
         n->cp = n->np;
     for(auto n : mv_nodes)
@@ -118,6 +120,8 @@ void Complex::move_nodes_concur()
             } else {
                 Edge *e = c->flip_e, *j = e->j;
                 flip(e);
+                ++last_collinear_flips;
+                ++total_collinear_flips;
                 cross_case(e->t, c);
                 cross_case(j->t, c);
             }

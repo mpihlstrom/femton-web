@@ -33,6 +33,8 @@ void Complex::move_nodes()
 {
     if(move_mode == Concur) move_nodes_concur();
     else if(move_mode == Consec) move_nodes_consec();
+    else if(move_mode == KineticDelaunay) move_nodes_kinetic(false);
+    else if(move_mode == Hybrid) move_nodes_kinetic(true);
 }
 
 double intersect(Vec2 a, Vec2 b, Vec2 p, Vec2 q) {

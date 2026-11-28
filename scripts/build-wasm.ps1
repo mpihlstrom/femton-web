@@ -26,6 +26,7 @@ $sources = @(
     "complex/equations.cpp",
     "complex/moveconcur.cpp",
     "complex/moveconsec.cpp",
+    "complex/movekinetic.cpp",
     "complex/node.cpp",
     "complex/trigon.cpp",
     "camera.cpp",
@@ -53,7 +54,7 @@ $flags = @(
     "-sALLOW_MEMORY_GROWTH=1",
     "-sINITIAL_MEMORY=33554432",
     "-sEXPORTED_FUNCTIONS=['_malloc','_free']",
-    "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPF32','HEAPU32']",
+    "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPF32','HEAP32','HEAPU32']",
     "-o", $outJs
 )
 

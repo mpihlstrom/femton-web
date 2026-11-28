@@ -39,8 +39,13 @@ Edge* Node::setentry(Edge* e) {
 
 Edge* Node::border() const {
 	iterator i(entry_);
-    while(!((*i)->t->type_() == Tri::Regular && (*i)->j->t->type_() == Tri::Padding)) ++i;
-	return *i;
+	Edge* start = *i;
+	do {
+		if ((*i)->t->type_() == Tri::Regular && (*i)->j->t->type_() == Tri::Padding)
+			return *i;
+		++i;
+	} while (*i != start);
+	return start;
 }
 
 
