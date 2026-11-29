@@ -170,11 +170,15 @@ export class ThesisRenderer {
   }
 
   // Compute grayscale MSE on 0..255 scale against original image (matching Fig. 16 in thesis)
-  computeMse(engine: FemtonEngine, origRgba: Uint8Array, grayscale: boolean): number {
-    if (!this.mseFbo || this.vertexCount === 0 || this.mseW <= 0 || this.mseH <= 0) return 0;
+  computeMse(engine: FemtonEngine, origRgba: Uint8Array, _grayscale: boolean): number {
+    if (!this.mseFbo || this.vertexCount === 0 || this.mseW <= 1 || this.mseH <= 1) return 0;
     const gl = this.gl;
     const cam = engine.getCamera();
-    const proj = createOrthoMatrix(-cam.canvasX, cam.canvasX, -cam.canvasY, cam.canvasY, -100, 100);
+    // Expand ortho bounds by 0.5 pixel on each side so mesh vertices gx=0..W-1
+    // land exactly on FBO pixel centers (0.5..W-0.5) -> 0.00 MSE on untouched mesh.
+    const halfW = cam.canvasX * (this.mseW / (this.mseW - 1));
+    const halfH = cam.canvasY * (this.mseH / (this.mseH - 1));
+    const proj = createOrthoMatrix(-halfW, halfW, -halfH, halfH, -100, 100);
     const mv = createModelViewMatrix(0, 0, 0, 1.0);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.mseFbo);
@@ -207,9 +211,7 @@ export class ThesisRenderer {
         const gi = (glRow + x) * 4;
         const oi = (imgRow + x) * 4;
         const l1 = 0.21267 * rendered[gi] + 0.71516 * rendered[gi + 1] + 0.07217 * rendered[gi + 2];
-        const l2 = grayscale
-          ? 0.21267 * origRgba[oi] + 0.71516 * origRgba[oi + 1] + 0.07217 * origRgba[oi + 2]
-          : 0.21267 * origRgba[oi] + 0.71516 * origRgba[oi + 1] + 0.07217 * origRgba[oi + 2];
+        const l2 = 0.21267 * origRgba[oi] + 0.71516 * origRgba[oi + 1] + 0.07217 * origRgba[oi + 2];
         const d = l1 - l2;
         sumSq += d * d;
       }
