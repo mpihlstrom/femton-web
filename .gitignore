@@ -3,3 +3,4 @@ dist/
 public/femton.js
 public/femton.wasm
 .DS_Store
+data/
