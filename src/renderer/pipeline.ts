@@ -68,7 +68,7 @@ export class ThesisRenderer {
     this.origTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.origTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
@@ -174,10 +174,12 @@ export class ThesisRenderer {
     if (!this.mseFbo || this.vertexCount === 0 || this.mseW <= 1 || this.mseH <= 1) return 0;
     const gl = this.gl;
     const cam = engine.getCamera();
-    // Expand ortho bounds by 0.5 pixel on each side so mesh vertices gx=0..W-1
-    // land exactly on FBO pixel centers (0.5..W-0.5) -> 0.00 MSE on untouched mesh.
-    const halfW = cam.canvasX * (this.mseW / (this.mseW - 1));
-    const halfH = cam.canvasY * (this.mseH / (this.mseH - 1));
+    // Expand ortho bounds by ~0.42 pixel on each side so mesh vertices gx=0..W-1
+    // align with FBO pixel centers (0.5..W-0.5) while keeping the outer edges
+    // strictly outside the 0.5 / W-0.5 center lines (avoiding WebGL top-left
+    // fill-rule dropout on the right/top border row/column).
+    const halfW = cam.canvasX * ((this.mseW - 0.16) / (this.mseW - 1));
+    const halfH = cam.canvasY * ((this.mseH - 0.16) / (this.mseH - 1));
     const proj = createOrthoMatrix(-halfW, halfW, -halfH, halfH, -100, 100);
     const mv = createModelViewMatrix(0, 0, 0, 1.0);
 
