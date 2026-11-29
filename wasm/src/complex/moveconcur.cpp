@@ -277,6 +277,9 @@ Node* Complex::remove(Cross* c)
     et->retire();
     jt->retire();
 
+    if (s->type > n->type) n->type = s->type;
+    if (n->pp != n->cp && s->pp == s->cp) n->color = s->color;
+
     s->status = Node::Dead;
     return n;
 }

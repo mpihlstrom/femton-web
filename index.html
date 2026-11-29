@@ -3,139 +3,198 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>femton — edge-semantic triangulation painter</title>
+    <title>femton — visual representation by triangulation (thesis lab)</title>
   </head>
   <body>
     <div id="app">
       <main id="stage">
         <div id="canvas-wrap">
           <canvas id="gl-canvas"></canvas>
-          <div id="drop-overlay">Drop .qua file to load</div>
+          <div id="drop-overlay">Drop an image (PNG / JPG / WebP) to build Khalimsky mesh</div>
         </div>
         <footer id="statusbar">
-          <span id="status-mode">Mode: Concur (640-bit exact)</span>
-          <span id="status-stats">Nodes: 0 · Trigons: 0</span>
-          <span id="status-flips">Flips: 0 Del · 0 Col</span>
+          <span id="status-mode">EPT: Consec</span>
+          <span id="status-image">Image: —</span>
+          <span id="status-stats">Vertices: 0 · Triangles: 0</span>
+          <span id="status-iter">Iter: 0</span>
+          <span id="status-mse">MSE: 0.00</span>
+          <span id="status-extra"></span>
           <span id="status-zoom">Zoom: 1.00×</span>
-          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: cycle mode · F3–F8: layers</span>
         </footer>
       </main>
 
       <aside id="sidebar">
         <header class="brand">
           <span class="brand-title">femton</span>
-          <span class="brand-sub">WASM + WebGL 2</span>
+          <span class="brand-sub">Thesis Lab (2015)</span>
         </header>
 
         <section class="panel-group">
-          <h3>View</h3>
-          <div class="btn-row">
-            <button id="btn-camera" class="tool-btn" data-tool="2" title="Camera tool (C)">Camera</button>
-            <button id="btn-reset" title="Reset camera view (0)">Reset</button>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Color</h3>
-          <div class="color-row">
-            <label class="color-swatch-wrap" title="Pick brush color">
-              <input id="input-color" type="color" value="#ffffff" />
-              <span id="color-swatch"></span>
-            </label>
-            <button id="btn-random-color" title="Random color (R)">Random</button>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Tools</h3>
-          <div class="btn-col">
-            <button id="btn-colorpicker" class="tool-btn" data-tool="3" title="Pick color from canvas">Colorpicker</button>
-            <button id="btn-pincers" class="tool-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
-            <button id="btn-brush" class="tool-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Blending &amp; Brush</h3>
-          <label class="slider-row">
-            <span>Blending</span>
-            <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
-          </label>
-          <label class="slider-row">
-            <span>Radius</span>
-            <input id="slider-radius" type="range" min="10" max="600" value="150" />
-          </label>
-          <div class="check-grid">
-            <label><input type="checkbox" data-action="blend" /> blend</label>
-            <label><input type="checkbox" data-action="drop" /> drop</label>
-            <label><input type="checkbox" data-action="rub" /> rub</label>
-            <label><input type="checkbox" data-action="push" checked /> push</label>
-            <label><input type="checkbox" data-action="timer" checked /> timer</label>
-            <label><input type="checkbox" data-action="contrast" /> contrast</label>
-            <label><input type="checkbox" data-action="blur" /> blur</label>
-            <label><input type="checkbox" data-action="smooth" /> smooth</label>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Triangulation</h3>
-          <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
-            <button id="mode-concur" class="seg-btn active" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
-            <button id="mode-consec" class="seg-btn" title="Consecutive vertex edge-semantic mode">Consec</button>
-            <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
-            <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
-            <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
-          </div>
-          <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize colors</button>
-        </section>
-
-        <section class="panel-group">
-          <h3>Layers</h3>
-          <div class="check-grid">
-            <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
-            <label title="F4"><input id="layer-gaussian" type="checkbox" checked /> gaussian</label>
-            <label title="F5"><input id="layer-painting" type="checkbox" checked /> painting</label>
-            <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
-            <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
-            <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
-          </div>
-          <label class="slider-row">
-            <span>Contrast</span>
-            <input id="slider-contrast" type="range" min="1" max="200" value="25" />
-          </label>
-          <label class="slider-row">
-            <span>Blur size</span>
-            <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
-          </label>
-        </section>
-
-        <section class="panel-group">
-          <h3>Painting</h3>
-          <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
-          <div class="btn-row">
-            <button id="btn-save-qua" title="Download .qua file">Save .qua</button>
-            <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
-          </div>
-          <input id="input-file-qua" type="file" accept=".qua" hidden />
+          <h3>Image &amp; Khalimsky Mesh</h3>
           <label class="select-row">
-            <span>Preset</span>
-            <select id="select-preset">
-              <option value="presets/out.qua">out.qua</option>
-              <option value="presets/life.qua">life.qua</option>
-              <option value="presets/ja.qua">ja.qua</option>
-              <option value="presets/stress_init.qua">stress_init.qua</option>
-              <option value="presets/stress_concur.qua">stress_concur.qua</option>
-              <option value="presets/stress_hybrid.qua">stress_hybrid.qua</option>
-              <option value="presets/stress4_init.qua">stress4_init.qua</option>
-              <option value="presets/stress4_concur.qua">stress4_concur.qua</option>
-              <option value="presets/stress4_hybrid.qua">stress4_hybrid.qua</option>
-              <option value="new">Blank B/W split</option>
+            <span>Sample</span>
+            <select id="select-image">
+              <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
+              <option value="images/pepper3.png">pepper3.png</option>
+              <option value="images/eclipse.jpg">eclipse.jpg</option>
             </select>
           </label>
-          <button id="btn-new-canvas" title="Create fresh starter canvas (N)">New</button>
+          <label class="select-row">
+            <span>Max size</span>
+            <select id="select-max-dim">
+              <option value="64">64 px (fast / zoom DDT)</option>
+              <option value="128">128 px</option>
+              <option value="192" selected>192 px (balanced)</option>
+              <option value="256">256 px</option>
+              <option value="0">Original resolution</option>
+            </select>
+          </label>
+          <div class="check-row">
+            <label><input id="cb-grayscale" type="checkbox" checked /> Grayscale (luminance)</label>
+          </div>
+          <div class="btn-row">
+            <button id="btn-upload-image">Open image…</button>
+            <button id="btn-reset-mesh" title="Rebuild Khalimsky mesh from original image (R)">Reset mesh</button>
+          </div>
+          <input id="input-file-image" type="file" accept="image/*" hidden />
+        </section>
+
+        <section class="panel-group">
+          <h3>View &amp; Inspection</h3>
+          <div class="segmented segmented-2x2" role="group" aria-label="View mode">
+            <button class="seg-btn view-btn active" data-view="0">Image</button>
+            <button class="seg-btn view-btn" data-view="1">Original</button>
+            <button class="seg-btn view-btn" data-view="2">Diff</button>
+            <button class="seg-btn view-btn" data-view="3">Feature</button>
+          </div>
+          <div class="check-grid">
+            <label><input id="cb-wireframe" type="checkbox" /> Wireframe (W)</label>
+            <select id="select-wire-color" title="Wireframe color">
+              <option value="red" selected>Red (Fig 5/19)</option>
+              <option value="white">White</option>
+              <option value="black">Black</option>
+            </select>
+          </div>
+          <label class="slider-row">
+            <span>Wire opacity <em id="val-wire-opacity">0.65</em></span>
+            <input id="slider-wire-opacity" type="range" min="10" max="100" value="65" />
+          </label>
+          <label class="slider-row">
+            <span>Diff / Feature gain <em id="val-diff-gain">6.0</em></span>
+            <input id="slider-diff-gain" type="range" min="1" max="30" step="0.5" value="6" />
+          </label>
+          <div class="btn-row">
+            <button id="btn-reset-view" title="Reset camera pan &amp; zoom (0)">Reset view</button>
+            <button id="btn-export-png" title="Download rendered PNG (P)">Export PNG</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>Re-triangulation (EPT)</h3>
+          <div class="segmented" role="group" aria-label="EPT mode">
+            <button id="mode-consec" class="seg-btn active" title="Consecutive EPT as in 2015 thesis (A)">Consec</button>
+            <button id="mode-concur" class="seg-btn" title="Synchronous 640-bit exact Concur EPT (A)">Concur</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>1. Data Dependent Triangulation</h3>
+          <div class="select-row">
+            <span>Cost</span>
+            <select id="select-ddt-cost">
+              <option value="2" selected>ASC — Areal Sederberg (eq 9)</option>
+              <option value="1">SSC — Standard Sederberg (eq 7)</option>
+              <option value="0">Delaunay</option>
+            </select>
+          </div>
+          <div class="select-row">
+            <span>Opt</span>
+            <select id="select-ddt-opt">
+              <option value="0" selected>LOP — Local 5-edge (Sec 3.5)</option>
+              <option value="1">NOP — Naive 1-edge (Sec 3.6)</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button id="btn-ddt-step">DDT 1 pass</button>
+            <button id="btn-ddt-converge">DDT converge</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>2. Iterative Surface Flows</h3>
+          <label class="select-row">
+            <span>Flow</span>
+            <select id="select-flow">
+              <option value="1" selected>DDT Flow (ASC + Umbrella, Fig 20)</option>
+              <option value="0">Umbrella Flow (eq 18, Fig 15)</option>
+              <option value="2">Curvature Flow (eq 19, Fig 15)</option>
+              <option value="3">Thresholded T(m,a,w) (Fig 16–18)</option>
+              <option value="4">Soft Anisotropic n₃^γ (eq 24)</option>
+            </select>
+          </label>
+          <div class="preset-chips">
+            <button class="chip-btn" id="chip-ddt-sharp" title="Fig 20 bottom-left: DDT flow with zero color diffusion">DDT Sharp</button>
+            <button class="chip-btn" id="chip-rem-denoise" title="Fig 16–17: T(REM, 0.005, 0.0), z=10">REM Denoise</button>
+            <button class="chip-btn" id="chip-rem-enhance" title="Fig 18: T(REM, 0.001, 0.1), z=10">REM Enhance</button>
+          </div>
+          <label class="select-row">
+            <span>Measure</span>
+            <select id="select-measure">
+              <option value="2" selected>REM — Ridge-Edge (eq 17)</option>
+              <option value="0">EM — Edge (eq 11)</option>
+              <option value="1">RM — Ridge (eq 15)</option>
+            </select>
+          </label>
+          <label class="slider-row">
+            <span>Step λ <em id="val-step">0.50</em></span>
+            <input id="slider-step" type="range" min="0.05" max="1.0" step="0.05" value="0.50" />
+          </label>
+          <label class="slider-row">
+            <span>Color diffusion <em id="val-color-scale">1.00</em></span>
+            <input id="slider-color-scale" type="range" min="0.0" max="1.0" step="0.05" value="1.00" />
+          </label>
+          <label class="slider-row">
+            <span>Height z-scale <em id="val-z-scale">1.0</em></span>
+            <input id="slider-z-scale" type="range" min="0.5" max="20.0" step="0.5" value="1.0" />
+          </label>
+          <div class="param-pair">
+            <label class="num-field">
+              <span>Thresh a</span>
+              <input id="input-thresh" type="number" step="0.001" min="0" max="1" value="0.005" />
+            </label>
+            <label class="num-field">
+              <span>Sharpen w</span>
+              <input id="input-sharpen" type="number" step="0.05" min="0" max="1" value="0.0" />
+            </label>
+          </div>
+          <div class="btn-row-3">
+            <button id="btn-flow-1">Step 1×</button>
+            <button id="btn-flow-5">Run 5×</button>
+            <button id="btn-flow-play" class="accent-btn">Play</button>
+          </div>
+        </section>
+
+        <section class="panel-group">
+          <h3>3. REM Mesh Decimation (Fig 19)</h3>
+          <div class="preset-chips">
+            <button class="chip-btn dec-chip" data-th="0.01">0.01</button>
+            <button class="chip-btn dec-chip" data-th="0.003">0.003</button>
+            <button class="chip-btn dec-chip" data-th="0.001">0.001</button>
+          </div>
+          <div class="param-pair">
+            <label class="num-field">
+              <span>REM th</span>
+              <input id="input-dec-thresh" type="number" step="0.001" min="0" max="1" value="0.003" />
+            </label>
+            <label class="num-field">
+              <span>Min edge</span>
+              <input id="input-dec-minedge" type="number" step="0.1" min="0" max="10" value="0.0" />
+            </label>
+          </div>
+          <div class="btn-row">
+            <button id="btn-dec-step">Decimate 1×</button>
+            <button id="btn-dec-all">Decimate all</button>
+          </div>
         </section>
       </aside>
     </div>

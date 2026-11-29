@@ -46,9 +46,7 @@ void Brush::motion(Vec2 v_scr)
 void Brush::treat_canvas()
 {
     com->color_to_line();
-    if (com->move_mode != Complex::KineticDelaunay && com->move_mode != Complex::Hybrid) {
-        com->delaunify();
-    }
+    com->delaunify();
     com->purge();
     request_redraw();
 }

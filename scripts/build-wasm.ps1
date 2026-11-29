@@ -26,8 +26,8 @@ $sources = @(
     "complex/equations.cpp",
     "complex/moveconcur.cpp",
     "complex/moveconsec.cpp",
-    "complex/movekinetic.cpp",
     "complex/node.cpp",
+    "complex/thesis.cpp",
     "complex/trigon.cpp",
     "camera.cpp",
     "state.cpp",
@@ -52,13 +52,13 @@ $flags = @(
     "-sEXPORT_ES6=1",
     "-sEXPORT_NAME=createFemtonModule",
     "-sALLOW_MEMORY_GROWTH=1",
-    "-sINITIAL_MEMORY=33554432",
+    "-sINITIAL_MEMORY=134217728",
     "-sEXPORTED_FUNCTIONS=['_malloc','_free']",
     "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPF32','HEAP32','HEAPU32']",
     "-o", $outJs
 )
 
-Write-Host "Compiling femton WASM core..."
+Write-Host "Compiling femton thesis WASM core..."
 & em++ @sources @flags
 if ($LASTEXITCODE -ne 0) {
     throw "em++ failed with exit code $LASTEXITCODE"

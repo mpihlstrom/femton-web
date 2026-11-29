@@ -1,39 +1,49 @@
-export const BrushAction = {
-  Drop: 1 << 1,
-  SplitLine: 1 << 2,
-  Push: 1 << 3,
-  Rub: 1 << 4,
-  Contrast: 1 << 5,
-  Blur: 1 << 6,
-  RepelPinch: 1 << 7,
-  Smooth: 1 << 8,
-  Blend: 1 << 9,
-  Timer: 1 << 10,
-} as const;
-
-export const ToolId = {
-  Brush: 0,
-  Pincers: 1,
-  Camera: 2,
-  Colorpicker: 3,
-} as const;
-
-export type ToolIdValue = (typeof ToolId)[keyof typeof ToolId];
-
 export const MoveMode = {
   Concur: 0,
   Consec: 2,
-  KineticDelaunay: 3,
-  Hybrid: 4,
 } as const;
-
 export type MoveModeValue = (typeof MoveMode)[keyof typeof MoveMode];
 
-export interface FlipStats {
-  lastDelaunay: number;
-  lastCollinear: number;
-  totalDelaunay: number;
-  totalCollinear: number;
+export const CostType = {
+  Delaunay: 0,
+  SSC: 1,
+  ASC: 2,
+} as const;
+export type CostTypeValue = (typeof CostType)[keyof typeof CostType];
+
+export const OptProc = {
+  LOP: 0,
+  NOP: 1,
+} as const;
+export type OptProcValue = (typeof OptProc)[keyof typeof OptProc];
+
+export const MeasureType = {
+  EM: 0,
+  RM: 1,
+  REM: 2,
+} as const;
+export type MeasureTypeValue = (typeof MeasureType)[keyof typeof MeasureType];
+
+export const FlowType = {
+  Umbrella: 0,
+  DDT: 1,
+  Curvature: 2,
+  Thresholded: 3,
+  SoftAnisotropic: 4,
+} as const;
+export type FlowTypeValue = (typeof FlowType)[keyof typeof FlowType];
+
+export interface FlowParams {
+  flowType: FlowTypeValue;
+  ddtCost: CostTypeValue;
+  ddtOpt: OptProcValue;
+  measure: MeasureTypeValue;
+  stepSize: number;
+  colorScale: number;
+  zScale: number;
+  threshold: number;
+  sharpenW: number;
+  gamma: number;
 }
 
 export interface CameraState {
@@ -48,7 +58,16 @@ export interface CameraState {
 export interface MeshStats {
   nodes: number;
   trigons: number;
+  initialNodes: number;
+  iteration: number;
+  lastFlips: number;
+  lastCollapsed: number;
+  lastCostBefore: number;
+  lastCostAfter: number;
+  maxMeasure: number;
 }
+
+export const MESH_VERTEX_STRIDE = 24;
 
 interface FemtonWasmModule {
   HEAPU8: Uint8Array;
@@ -59,70 +78,48 @@ interface FemtonWasmModule {
   _free(ptr: number): void;
 
   _femton_init(): void;
-  _femton_new_canvas(): void;
   _femton_set_screen_size(w: number, h: number): void;
   _femton_reset_view(): void;
   _femton_get_camera(outPtr: number): void;
+  _femton_pan(dxNorm: number, dyNorm: number): void;
+  _femton_zoom_at(factor: number, ndcX: number, ndcY: number): void;
 
   _femton_set_move_mode(mode: number): void;
   _femton_get_move_mode(): number;
-  _femton_get_flip_stats(outPtr: number): void;
-  _femton_verify_mesh(outPtr: number): void;
 
-  _femton_set_tool(toolId: number): void;
-  _femton_get_tool(): number;
-
-  _femton_toggle_brush_action(bit: number): void;
-  _femton_get_brush_actions(): number;
-  _femton_set_blend_dist_th(v: number): void;
-  _femton_get_cursor_radius(): number;
-  _femton_set_cursor_radius(r: number): void;
-
-  _femton_set_brush_color(r: number, g: number, b: number, a: number): void;
-  _femton_random_brush_color(): void;
-  _femton_get_brush_color(outPtr: number): void;
-
-  _femton_needs_blend_buffer(): number;
-  _femton_alloc_blend_buffer(w: number, h: number): number;
-  _femton_set_pick_color(r: number, g: number, b: number, a: number): void;
-
-  _femton_pointer_move(x: number, y: number, dx: number, dy: number): void;
-  _femton_pointer_down(button: number, x: number, y: number, pickedId: number, coordU: number, coordV: number): void;
-  _femton_pointer_up(button: number, x: number, y: number): void;
-  _femton_wheel(delta: number): void;
-  _femton_timer_tick(): void;
-
-  _femton_get_cursor_uni(outPtr: number): void;
-  _femton_get_mouse_buttons(): number;
-  _femton_get_selected_id(): number;
-
-  _femton_delaunify(constrained: number): void;
-  _femton_randomize(): void;
-  _femton_automata(): void;
-  _femton_purge(): void;
+  _femton_load_image(rgbaPtr: number, w: number, h: number, grayscale: number): number;
+  _femton_reset_mesh(grayscale: number): void;
+  _femton_compute_measures(measureType: number, zScale: number): void;
+  _femton_run_ddt(costType: number, optProc: number, zScale: number, maxPasses: number): number;
+  _femton_step_flow(
+    flowType: number,
+    ddtCost: number,
+    ddtOpt: number,
+    measureType: number,
+    stepSize: number,
+    colorScale: number,
+    zScale: number,
+    threshold: number,
+    sharpenW: number,
+    gamma: number
+  ): number;
+  _femton_step_decimate(measureType: number, threshold: number, minEdgePx: number, zScale: number): number;
 
   _femton_prepare_frame(): void;
-  _femton_get_surface_ptr(): number;
-  _femton_get_surface_vertex_count(): number;
-  _femton_get_edges_ptr(): number;
-  _femton_get_edges_vertex_count(): number;
-  _femton_get_stats(outPtr: number): void;
-
-  _femton_load_qua(ptr: number, len: number): number;
-  _femton_export_qua(): number;
-  _femton_get_export_ptr(): number;
+  _femton_get_mesh_ptr(): number;
+  _femton_get_mesh_vertex_count(): number;
+  _femton_get_stats(outIPtr: number, outFPtr: number): void;
 }
-
-export const SURFACE_VERTEX_STRIDE = 72;
-export const EDGE_VERTEX_STRIDE = 96;
 
 export class FemtonEngine {
   private mod: FemtonWasmModule;
-  private scratchPtr: number;
+  private scratchIntPtr: number;
+  private scratchFloatPtr: number;
 
   private constructor(mod: FemtonWasmModule) {
     this.mod = mod;
-    this.scratchPtr = mod._malloc(64);
+    this.scratchIntPtr = mod._malloc(64);
+    this.scratchFloatPtr = mod._malloc(64);
     mod._femton_init();
   }
 
@@ -137,10 +134,6 @@ export class FemtonEngine {
     return new FemtonEngine(mod);
   }
 
-  newCanvas(): void {
-    this.mod._femton_new_canvas();
-  }
-
   setScreenSize(w: number, h: number): void {
     this.mod._femton_set_screen_size(w, h);
   }
@@ -149,10 +142,18 @@ export class FemtonEngine {
     this.mod._femton_reset_view();
   }
 
+  pan(dxNorm: number, dyNorm: number): void {
+    this.mod._femton_pan(dxNorm, dyNorm);
+  }
+
+  zoomAt(factor: number, ndcX: number, ndcY: number): void {
+    this.mod._femton_zoom_at(factor, ndcX, ndcY);
+  }
+
   getCamera(): CameraState {
-    this.mod._femton_get_camera(this.scratchPtr);
+    this.mod._femton_get_camera(this.scratchFloatPtr);
     const f = this.mod.HEAPF32;
-    const off = this.scratchPtr >> 2;
+    const off = this.scratchFloatPtr >> 2;
     return {
       posX: f[off + 0],
       posY: f[off + 1],
@@ -168,173 +169,77 @@ export class FemtonEngine {
   }
 
   getMoveMode(): MoveModeValue {
-    const m = this.mod._femton_get_move_mode();
-    if (m === 2) return MoveMode.Consec;
-    if (m === 3) return MoveMode.KineticDelaunay;
-    if (m === 4) return MoveMode.Hybrid;
-    return MoveMode.Concur;
+    return this.mod._femton_get_move_mode() === 0 ? MoveMode.Concur : MoveMode.Consec;
   }
 
-  getFlipStats(): FlipStats {
-    this.mod._femton_get_flip_stats(this.scratchPtr);
-    const i = this.mod.HEAP32;
-    const off = this.scratchPtr >> 2;
-    return {
-      lastDelaunay: i[off + 0],
-      lastCollinear: i[off + 1],
-      totalDelaunay: i[off + 2],
-      totalCollinear: i[off + 3],
-    };
-  }
-
-  setTool(toolId: ToolIdValue): void {
-    this.mod._femton_set_tool(toolId);
-  }
-
-  getTool(): ToolIdValue {
-    return this.mod._femton_get_tool() as ToolIdValue;
-  }
-
-  toggleBrushAction(bit: number): void {
-    this.mod._femton_toggle_brush_action(bit);
-  }
-
-  getBrushActions(): number {
-    return this.mod._femton_get_brush_actions();
-  }
-
-  setBlendDistTh(v: number): void {
-    this.mod._femton_set_blend_dist_th(v);
-  }
-
-  getCursorRadius(): number {
-    return this.mod._femton_get_cursor_radius();
-  }
-
-  setCursorRadius(r: number): void {
-    this.mod._femton_set_cursor_radius(r);
-  }
-
-  setBrushColor(r: number, g: number, b: number, a = 1): void {
-    this.mod._femton_set_brush_color(r, g, b, a);
-  }
-
-  randomBrushColor(): void {
-    this.mod._femton_random_brush_color();
-  }
-
-  getBrushColor(): [number, number, number, number] {
-    this.mod._femton_get_brush_color(this.scratchPtr);
-    const f = this.mod.HEAPF32;
-    const off = this.scratchPtr >> 2;
-    return [f[off + 0], f[off + 1], f[off + 2], f[off + 3]];
-  }
-
-  needsBlendBuffer(): boolean {
-    return this.mod._femton_needs_blend_buffer() !== 0;
-  }
-
-  getBlendBufferView(w: number, h: number): Uint8Array {
-    const ptr = this.mod._femton_alloc_blend_buffer(w, h);
-    return this.mod.HEAPU8.subarray(ptr, ptr + w * h * 4);
-  }
-
-  setPickColor(r: number, g: number, b: number, a: number): void {
-    this.mod._femton_set_pick_color(r, g, b, a);
-  }
-
-  pointerMove(x: number, y: number, dx: number, dy: number): void {
-    this.mod._femton_pointer_move(x, y, dx, dy);
-  }
-
-  pointerDown(button: number, x: number, y: number, pickedId: number, coordU: number, coordV: number): void {
-    this.mod._femton_pointer_down(button, x, y, pickedId, coordU, coordV);
-  }
-
-  pointerUp(button: number, x: number, y: number): void {
-    this.mod._femton_pointer_up(button, x, y);
-  }
-
-  wheel(delta: number): void {
-    this.mod._femton_wheel(delta);
-  }
-
-  timerTick(): void {
-    this.mod._femton_timer_tick();
-  }
-
-  getCursorUni(): [number, number] {
-    this.mod._femton_get_cursor_uni(this.scratchPtr);
-    const f = this.mod.HEAPF32;
-    const off = this.scratchPtr >> 2;
-    return [f[off + 0], f[off + 1]];
-  }
-
-  getMouseButtons(): { left: boolean; right: boolean } {
-    const mask = this.mod._femton_get_mouse_buttons();
-    return { left: (mask & 1) !== 0, right: (mask & 2) !== 0 };
-  }
-
-  getSelectedId(): number {
-    return this.mod._femton_get_selected_id();
-  }
-
-  delaunify(constrained = true): void {
-    this.mod._femton_delaunify(constrained ? 1 : 0);
-  }
-
-  randomize(): void {
-    this.mod._femton_randomize();
-  }
-
-  automata(): void {
-    this.mod._femton_automata();
-  }
-
-  purge(): void {
-    this.mod._femton_purge();
-  }
-
-  prepareFrame(): {
-    surfaceBytes: Uint8Array;
-    surfaceVertexCount: number;
-    edgesBytes: Uint8Array;
-    edgesVertexCount: number;
-  } {
-    this.mod._femton_prepare_frame();
-    const sCount = this.mod._femton_get_surface_vertex_count();
-    const sPtr = this.mod._femton_get_surface_ptr();
-    const eCount = this.mod._femton_get_edges_vertex_count();
-    const ePtr = this.mod._femton_get_edges_ptr();
-
-    const heap = this.mod.HEAPU8;
-    const surfaceBytes = sCount > 0 && sPtr ? heap.subarray(sPtr, sPtr + sCount * SURFACE_VERTEX_STRIDE) : new Uint8Array(0);
-    const edgesBytes = eCount > 0 && ePtr ? heap.subarray(ePtr, ePtr + eCount * EDGE_VERTEX_STRIDE) : new Uint8Array(0);
-    return { surfaceBytes, surfaceVertexCount: sCount, edgesBytes, edgesVertexCount: eCount };
-  }
-
-  getStats(): MeshStats {
-    this.mod._femton_get_stats(this.scratchPtr);
-    const u = this.mod.HEAPU32;
-    const off = this.scratchPtr >> 2;
-    return { nodes: u[off + 0], trigons: u[off + 1] };
-  }
-
-  loadQua(data: Uint8Array): boolean {
-    const ptr = this.mod._malloc(data.byteLength);
+  loadImage(rgba: Uint8Array, w: number, h: number, grayscale: boolean): boolean {
+    const ptr = this.mod._malloc(rgba.byteLength);
     try {
-      this.mod.HEAPU8.set(data, ptr);
-      return this.mod._femton_load_qua(ptr, data.byteLength) !== 0;
+      this.mod.HEAPU8.set(rgba, ptr);
+      return this.mod._femton_load_image(ptr, w, h, grayscale ? 1 : 0) !== 0;
     } finally {
       this.mod._free(ptr);
     }
   }
 
-  exportQua(): Uint8Array | null {
-    const len = this.mod._femton_export_qua();
-    if (len <= 0) return null;
-    const ptr = this.mod._femton_get_export_ptr();
-    if (!ptr) return null;
-    return new Uint8Array(this.mod.HEAPU8.subarray(ptr, ptr + len));
+  resetMesh(grayscale: boolean): void {
+    this.mod._femton_reset_mesh(grayscale ? 1 : 0);
+  }
+
+  computeMeasures(measure: MeasureTypeValue, zScale: number): void {
+    this.mod._femton_compute_measures(measure, zScale);
+  }
+
+  runDdt(cost: CostTypeValue, proc: OptProcValue, zScale: number, maxPasses = 1): number {
+    return this.mod._femton_run_ddt(cost, proc, zScale, maxPasses);
+  }
+
+  stepFlow(p: FlowParams): number {
+    return this.mod._femton_step_flow(
+      p.flowType,
+      p.ddtCost,
+      p.ddtOpt,
+      p.measure,
+      p.stepSize,
+      p.colorScale,
+      p.zScale,
+      p.threshold,
+      p.sharpenW,
+      p.gamma
+    );
+  }
+
+  stepDecimate(measure: MeasureTypeValue, threshold: number, minEdgePx: number, zScale: number): number {
+    return this.mod._femton_step_decimate(measure, threshold, minEdgePx, zScale);
+  }
+
+  prepareFrame(): { meshBytes: Uint8Array; vertexCount: number } {
+    this.mod._femton_prepare_frame();
+    const count = this.mod._femton_get_mesh_vertex_count();
+    const ptr = this.mod._femton_get_mesh_ptr();
+    const meshBytes =
+      count > 0 && ptr
+        ? this.mod.HEAPU8.subarray(ptr, ptr + count * MESH_VERTEX_STRIDE)
+        : new Uint8Array(0);
+    return { meshBytes, vertexCount: count };
+  }
+
+  getStats(): MeshStats {
+    this.mod._femton_get_stats(this.scratchIntPtr, this.scratchFloatPtr);
+    const i = this.mod.HEAP32;
+    const f = this.mod.HEAPF32;
+    const oi = this.scratchIntPtr >> 2;
+    const of = this.scratchFloatPtr >> 2;
+    return {
+      nodes: i[oi + 0],
+      trigons: i[oi + 1],
+      initialNodes: i[oi + 2],
+      iteration: i[oi + 3],
+      lastFlips: i[oi + 4],
+      lastCollapsed: i[oi + 5],
+      lastCostBefore: f[of + 0],
+      lastCostAfter: f[of + 1],
+      maxMeasure: f[of + 2],
+    };
   }
 }

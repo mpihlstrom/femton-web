@@ -38,9 +38,7 @@ struct Complex {
     enum Move {
         Concur = 0,
         Pseudo = 1,
-        Consec = 2,
-        KineticDelaunay = 3,
-        Hybrid = 4
+        Consec = 2
     };
 
     const int Units;
@@ -73,7 +71,6 @@ struct Complex {
     double area() { return 2*_canvas.x * 2*_canvas.y; }
 
     void move_nodes_concur();
-    void move_nodes_kinetic(bool hybrid);
     bool move(Node &n, Vec2i np);
     void set_node_type();
     bool cross_case(Tri* t, Tri::Cross* c = nullptr);
