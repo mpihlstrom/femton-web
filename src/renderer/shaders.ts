@@ -625,10 +625,11 @@ void main() {
     if (draw_cursor == 1) {
         vec2 p = (viewport_coord - vec2(0.5, 0.5)) * 2.0;
         vec2 cur = cursor;
-        float len = length(p - cur);
+        vec2 aspect_scale = vec2(float(W), float(H)) / float(max(W, H));
+        float len = length((p - cur) * aspect_scale);
         float r = cursor_radius;
         float r2 = 0.002;
-        float w = 2.0 / float((W + H) / 2);
+        float w = 2.0 / float(max(W, H));
         int draw = 0;
         draw |= int(len < r + w && len > r - w);
         draw |= int(len < r2 + w && len > r2 - w);

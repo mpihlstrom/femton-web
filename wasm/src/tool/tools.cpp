@@ -76,7 +76,7 @@ void Brush::blend()
             auto t = e->t;
             if (t->invalid())
                 continue;
-            Vec2i p_scr = view->can_scr_p(*t * Vec3(1) / 3.0);
+            Vec2i p_scr = view->can_scr_p(e->n->p());
             if (!r.contains(p_scr))
                 continue;
 
@@ -96,10 +96,11 @@ void Brush::blend()
                 g_blend_rgba[idx + 3] / 255.0
             );
 
-            if (col.dist(t->color) >= blend_dist_th) {
-                double a = t->color.a;
-                t->color = col;
-                t->color.a = a;
+            if (col.dist(e->c) >= blend_dist_th) {
+                double a = e->c.a;
+                e->c = col;
+                e->c.a = a;
+                t->sync_color();
             }
         }
     }
@@ -254,7 +255,7 @@ void Brush::split_radius()
             }
         }
         if (h > 0) {
-            tri->color = brush_color;
+            tri->set_color(brush_color);
         }
     }
 }

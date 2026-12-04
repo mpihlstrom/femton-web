@@ -5,11 +5,13 @@
 void Complex::color_to_line() {
     for(auto t : ts) {
         for(auto e : *t) {
-            auto cdist = e->t->color.dist(e->j->t->color);
-            if(cdist  < color_dist_th)
-                e->w = e->j->w = 0;
-            else if(jpadding(e))
+            if(jpadding(e) || epadding(e)) {
                 e->w = e->j->w = 1.0;
+                continue;
+            }
+            auto cdist = edge_color_dist(e);
+            if(cdist < color_dist_th)
+                e->w = e->j->w = 0;
             else
                 e->w = e->j->w = cdist;
         }
@@ -108,11 +110,13 @@ void Complex::refract(int iters)
 
 void color_to_line(Node* n) {
     for(auto e : *n) {
-        auto cdist = e->t->color.dist(e->j->t->color);
-        if(cdist  < com->color_dist_th)
-            e->w = e->j->w = 0;
-        else if (jpadding(e))
+        if (jpadding(e) || epadding(e)) {
             e->w = e->j->w = 1.0;
+            continue;
+        }
+        auto cdist = edge_color_dist(e);
+        if(cdist < com->color_dist_th)
+            e->w = e->j->w = 0;
         else
             e->w = e->j->w = cdist;
     }
@@ -532,7 +536,7 @@ bool Complex::flip_delaunay(Edge* e, bool constrained) {
     Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
     if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
         return false;
-    Core::oflip(e);
+    Core::dflip(e, !constrained, 1.0);
     return true;
 }
 
@@ -557,7 +561,7 @@ bool Complex::redelaunay(Edge* e)
     if(constrained(e)) return false;
 
     if(jt_inside_circumcircle(e)) {
-        Core::oflip(e);
+        Core::dflip(e, false, 1.0);
         redelaunay(e);
         redelaunay(e->prv);
         redelaunay(e->nxt->j->prv);

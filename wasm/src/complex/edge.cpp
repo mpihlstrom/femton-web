@@ -7,7 +7,7 @@ Edge::Edge(Edge const& e) : n(e.n), j(e.j), nxt(e.nxt), prv(e.prv), t(nullptr), 
 Edge::Edge(Node* en, Edge* ej, Edge* nxt, Edge* prv, Tri* t)
     : n(en), j(ej), nxt(nxt), prv(prv), t(t), w(0) {
 	if(j) j->j = this; //This is always true and the operation must always be done.
-    c = Col(1,0,0,1);//random();
+    c = Col(1,1,1,1);
 }
 
 void Edge::link(Edge*e) {

@@ -10,7 +10,7 @@
       <main id="stage">
         <div id="canvas-wrap">
           <canvas id="gl-canvas"></canvas>
-          <div id="drop-overlay">Drop .qua file to load</div>
+          <div id="drop-overlay">Drop .qua or image file to load</div>
         </div>
         <footer id="statusbar">
           <span id="status-mode">Mode: Concur (640-bit exact)</span>
@@ -110,6 +110,33 @@
             <span>Blur size</span>
             <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
           </label>
+        </section>
+
+        <section class="panel-group">
+          <h3>Image Import</h3>
+          <label class="select-row">
+            <span>Sample</span>
+            <select id="select-image">
+              <option value="">— pick image —</option>
+              <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
+              <option value="images/eclipse.jpg">eclipse.jpg</option>
+              <option value="images/pepper3.png">pepper3.png</option>
+            </select>
+          </label>
+          <label class="select-row">
+            <span>Max dim</span>
+            <select id="select-max-dim">
+              <option value="48">48 px</option>
+              <option value="64">64 px</option>
+              <option value="96" selected>96 px</option>
+              <option value="128">128 px</option>
+              <option value="160">160 px</option>
+              <option value="256">256 px</option>
+              <option value="0">Original</option>
+            </select>
+          </label>
+          <button id="btn-load-image" title="Import pixel image as Khalimsky half-edge color mesh">Load Image…</button>
+          <input id="input-file-image" type="file" accept="image/*" hidden />
         </section>
 
         <section class="panel-group">

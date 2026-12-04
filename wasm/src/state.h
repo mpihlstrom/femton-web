@@ -51,6 +51,12 @@ namespace File {
         uint8_t  aj_label, bj_label, cj_label; //The label of the adjacent trigon edge
         double aw, bw, cw;
     };
+
+    struct EdgeColors {
+        EdgeColors() : ac(0), bc(0), cc(0) {}
+        EdgeColors(uint32_t ac, uint32_t bc, uint32_t cc) : ac(ac), bc(bc), cc(cc) {}
+        uint32_t ac, bc, cc;
+    };
 }
 
 #pragma pack(pop)
@@ -81,5 +87,6 @@ private:
     File::Header header;
     std::vector<File::Node> nodes;
     std::vector<File::Tri> trigons;
+    std::vector<File::EdgeColors> edge_colors;
     bool ready_to_load;
 };

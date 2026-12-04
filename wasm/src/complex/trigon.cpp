@@ -13,10 +13,18 @@ Tri::Cross::Root root_t0(1, 0, 0, nullptr, -1);
 Tri::Cross::Root root_t1(1, -2, 1, nullptr, -1);
 
 Tri::Tri(Node* an, Edge* aj, Node* bn, Edge* bj, Node* cn, Edge* cj, Type t, Col const& col) : cross(nullptr),
-    type(t), status(Live), a(an, aj, &b, &c, this), b(bn, bj, &c, &a, this), c(cn, cj, &a, &b, this), _area(1), color(col), entry(&a) {}
+    type(t), status(Live), a(an, aj, &b, &c, this), b(bn, bj, &c, &a, this), c(cn, cj, &a, &b, this), _area(1), color(col), entry(&a) {
+    a.c = col;
+    b.c = col;
+    c.c = col;
+}
 
 Tri::Tri(Node* an, Node* bn, Node* cn, Type t, Col const& col) : cross(nullptr),
-    type(t), status(Live), a(an, 0, &b, &c, this), b(bn, 0, &c, &a, this), c(cn, 0, &a, &b, this), _area(1), color(col), entry(&a) {}
+    type(t), status(Live), a(an, 0, &b, &c, this), b(bn, 0, &c, &a, this), c(cn, 0, &a, &b, this), _area(1), color(col), entry(&a) {
+    a.c = col;
+    b.c = col;
+    c.c = col;
+}
 
 Tri::Label Tri::label(Node const& n) const { return label(n.entry()); }
 

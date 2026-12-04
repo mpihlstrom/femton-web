@@ -6,6 +6,7 @@
 
 #include "globals.h"
 #include "state.h"
+#include "complex/image_mesh.h"
 
 // 4-byte aligned vertex structures matching WebGL2 attribute layouts
 struct SurfaceVertex {
@@ -53,8 +54,10 @@ static void init_default_canvas() {
         std::vector<Tri*> ts;
         for (auto t : com->ts) ts.push_back(t);
         if (ts.size() >= 4) {
-            ts[0]->color = ts[3]->color = Col(0.01, 0.01, 0.01);
-            ts[2]->color = ts[1]->color = Col(0.99, 0.99, 0.99);
+            ts[0]->set_color(Col(0.01, 0.01, 0.01));
+            ts[3]->set_color(Col(0.01, 0.01, 0.01));
+            ts[2]->set_color(Col(0.99, 0.99, 0.99));
+            ts[1]->set_color(Col(0.99, 0.99, 0.99));
             com->cola = ts[0]->color;
             com->colb = ts[1]->color;
         }
@@ -404,16 +407,18 @@ void femton_prepare_frame() {
         Vec2 pb = nb.ppcp(curt);
         Vec2 pc = nc.ppcp(curt);
 
-        Col tc = t.color;
-        Col nca = na.entry()->t->color;
-        Col ncb = nb.entry()->t->color;
-        Col ncc = nc.entry()->t->color;
+        Col tca = t.ea().c;
+        Col tcb = t.eb().c;
+        Col tcc = t.ec().c;
+        Col nca = na.entry() ? na.entry()->c : tca;
+        Col ncb = nb.entry() ? nb.entry()->c : tcb;
+        Col ncc = nc.entry() ? nc.entry()->c : tcc;
 
         Vec2 ga = na.g();
         Vec2 gb = nb.g();
         Vec2 gc = nc.g();
 
-        auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
+        auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, Col const& edgecol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
             SurfaceVertex sv;
             sv.tri_id = t.id;
             sv.node_id = nid;
@@ -422,14 +427,14 @@ void femton_prepare_frame() {
             sv.weight = (float)w;
             sv.contrast = (float)ctrst;
             sv.label = lbl;
-            sv.tc[0] = (float)tc.r; sv.tc[1] = (float)tc.g; sv.tc[2] = (float)tc.b; sv.tc[3] = (float)tc.a;
+            sv.tc[0] = (float)edgecol.r; sv.tc[1] = (float)edgecol.g; sv.tc[2] = (float)edgecol.b; sv.tc[3] = (float)edgecol.a;
             sv.g[0] = (float)g.x; sv.g[1] = (float)g.y;
             g_surface_buf.push_back(sv);
         };
 
-        push_sv(na.id, pa, nca, na.w(), na.c(), 0, ga);
-        push_sv(nb.id, pb, ncb, nb.w(), nb.c(), 1, gb);
-        push_sv(nc.id, pc, ncc, nc.w(), nc.c(), 2, gc);
+        push_sv(na.id, pa, nca, tca, na.w(), na.c(), 0, ga);
+        push_sv(nb.id, pb, ncb, tcb, nb.w(), nb.c(), 1, gb);
+        push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
 
         float ew[3] = { (float)t.ea().w, (float)t.eb().w, (float)t.ec().w };
         float nw[3] = { (float)na.w(), (float)nb.w(), (float)nc.w() };
@@ -484,6 +489,21 @@ void femton_get_stats(int* out2) {
     }
     out2[0] = n_cnt;
     out2[1] = t_cnt;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_load_image(const uint8_t* rgba, int w, int h) {
+    if (!rgba || w < 1 || h < 1) return 0;
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    Complex* new_com = image_mesh::build_khalimsky_pixel_mesh(rgba, w, h);
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE

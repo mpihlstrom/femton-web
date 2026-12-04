@@ -91,11 +91,13 @@ inline void update_tri_edge_weights(Complex* com, Tri* t) {
     if (!t || t->invalid()) return;
     for (auto e : *t) {
         if (!e->j || !e->j->t) continue;
-        double cdist = e->t->color.dist(e->j->t->color);
+        if (jpadding(e) || epadding(e)) {
+            e->w = e->j->w = 1.0;
+            continue;
+        }
+        double cdist = edge_color_dist(e);
         if (cdist < com->color_dist_th)
             e->w = e->j->w = 0.0;
-        else if (jpadding(e) || epadding(e))
-            e->w = e->j->w = 1.0;
         else
             e->w = e->j->w = cdist;
     }
@@ -406,20 +408,12 @@ void Complex::move_nodes_kinetic(bool hybrid)
                 continue;
             }
 
-            // Color retention rule from README: larger triangle at t' keeps its color
-            Col win_col = ce->t->color;
-            if (!hybrid) {
-                double a1 = tri_area_at(ce->t, ev->root.approx);
-                double a2 = tri_area_at(ce->j->t, ev->root.approx);
-                win_col = (a1 >= a2) ? ce->t->color : ce->j->t->color;
-            }
-
             Edge* j = ce->j;
-            Core::oflip(ce);
-            if (!hybrid) {
-                ce->t->color = win_col;
-                j->t->color = win_col;
-            }
+            double tau = ev->root.approx;
+            if (std::isnan(tau) || std::isinf(tau)) tau = 1.0;
+            else if (tau < 0.0) tau = 0.0;
+            else if (tau > 1.0) tau = 1.0;
+            Core::dflip(ce, !hybrid, tau);
 
             ++last_delaunay_flips;
             ++total_delaunay_flips;
@@ -462,7 +456,11 @@ void Complex::move_nodes_kinetic(bool hybrid)
                 }
             } else {
                 Edge* j = e->j;
-                flip(e);
+                double tau = ev->root.approx;
+                if (std::isnan(tau) || std::isinf(tau)) tau = -1.0;
+                else if (tau < 0.0) tau = 0.0;
+                else if (tau > 1.0) tau = 1.0;
+                flip(e, tau);
                 ++last_collinear_flips;
                 ++total_collinear_flips;
                 ++processed;

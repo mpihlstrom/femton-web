@@ -74,8 +74,10 @@ struct Core {
     static void remove(Edge* e);
 
     static bool remove_star(Node* n);
+    static double crossing_lambda(Node const* D, Node const* E, Node const* C, double tau = -1.0);
     static void iflip(Edge* e);
-    static void oflip(Edge* e);
+    static void oflip(Edge* e, double tau = -1.0);
+    static void dflip(Edge* e, bool keep_larger = false, double tau = 1.0);
 
 private:
     bool prime(Node& n);

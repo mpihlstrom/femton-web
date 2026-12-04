@@ -40,6 +40,11 @@ async function boot() {
   const sliderGaussian = document.getElementById('slider-gaussian') as HTMLInputElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
+  const selectImage = document.getElementById('select-image') as HTMLSelectElement;
+  const selectMaxDim = document.getElementById('select-max-dim') as HTMLSelectElement;
+  const inputFileImage = document.getElementById('input-file-image') as HTMLInputElement;
+
+  let loadedImgElement: HTMLImageElement | null = null;
 
   const engine = await FemtonEngine.create();
   const renderer = new FemtonRenderer(canvas);
@@ -109,23 +114,94 @@ async function boot() {
 
   const resizeCanvas = () => {
     const rect = canvasWrap.getBoundingClientRect();
-    const avail = Math.max(200, Math.floor(Math.min(rect.width - 24, rect.height - 24)));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const px = Math.floor(avail * dpr);
+    const availW = Math.max(200, rect.width - 24);
+    const availH = Math.max(200, rect.height - 24);
+    const cam = engine.getCamera();
+    const aspect = cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0;
 
-    canvas.style.width = `${avail}px`;
-    canvas.style.height = `${avail}px`;
-    if (canvas.width !== px || canvas.height !== px) {
-      canvas.width = px;
-      canvas.height = px;
-      renderer.resize(px, px);
-      engine.setScreenSize(px, px);
+    let cssW = availW;
+    let cssH = availW / aspect;
+    if (cssH > availH) {
+      cssH = availH;
+      cssW = availH * aspect;
+    }
+    cssW = Math.max(160, Math.floor(cssW));
+    cssH = Math.max(160, Math.floor(cssH));
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pxW = Math.max(1, Math.floor(cssW * dpr));
+    const pxH = Math.max(1, Math.floor(cssH * dpr));
+
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+      renderer.resize(pxW, pxH);
+      engine.setScreenSize(pxW, pxH);
       markDirty(false);
     }
   };
 
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
+
+  const loadImageElement = (url: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+      img.src = url;
+    });
+
+  const sampleImageToRgba = (img: HTMLImageElement, maxDim: number): { rgba: Uint8Array; width: number; height: number } => {
+    let w = img.naturalWidth;
+    let h = img.naturalHeight;
+    if (maxDim > 0 && Math.max(w, h) > maxDim) {
+      const scale = maxDim / Math.max(w, h);
+      w = Math.max(2, Math.round(w * scale));
+      h = Math.max(2, Math.round(h * scale));
+    }
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const ctx = off.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    return { rgba: new Uint8Array(imgData.data.buffer), width: w, height: h };
+  };
+
+  const applyLoadedImage = () => {
+    if (!loadedImgElement) return;
+    const maxDim = Number(selectMaxDim.value) || 0;
+    const { rgba, width, height } = sampleImageToRgba(loadedImgElement, maxDim);
+    if (engine.loadImage(rgba, width, height)) {
+      resizeCanvas();
+      markDirty(true);
+      syncStatsUI();
+    }
+  };
+
+  const loadImageUrl = async (relUrl: string) => {
+    const base = new URL(import.meta.env.BASE_URL, window.location.href);
+    const fullUrl = new URL(relUrl, base).href;
+    loadedImgElement = await loadImageElement(fullUrl);
+    applyLoadedImage();
+  };
+
+  const loadImageFile = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    try {
+      loadedImgElement = await loadImageElement(url);
+      selectImage.value = '';
+      applyLoadedImage();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
 
   const loadPresetUrl = async (url: string) => {
     try {
@@ -135,7 +211,10 @@ async function boot() {
       const buf = new Uint8Array(await res.arrayBuffer());
       const ok = engine.loadQua(buf);
       if (ok) {
+        loadedImgElement = null;
+        selectImage.value = '';
         engine.resetView();
+        resizeCanvas();
         markDirty(true);
         syncStatsUI();
       }
@@ -287,9 +366,16 @@ async function boot() {
     canvasWrap.classList.remove('drag-over');
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
+    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name)) {
+      await loadImageFile(file);
+      return;
+    }
     const buf = new Uint8Array(await file.arrayBuffer());
     if (engine.loadQua(buf)) {
+      loadedImgElement = null;
+      selectImage.value = '';
       engine.resetView();
+      resizeCanvas();
       markDirty(true);
     }
   });
@@ -435,12 +521,38 @@ async function boot() {
     inputFileQua.click();
   });
 
+  selectImage.addEventListener('change', async () => {
+    const val = selectImage.value;
+    if (val) {
+      await loadImageUrl(val);
+    }
+  });
+
+  selectMaxDim.addEventListener('change', () => {
+    if (loadedImgElement) {
+      applyLoadedImage();
+    }
+  });
+
+  document.getElementById('btn-load-image')?.addEventListener('click', () => {
+    inputFileImage.click();
+  });
+
+  inputFileImage.addEventListener('change', async () => {
+    const file = inputFileImage.files?.[0];
+    if (file) await loadImageFile(file);
+    inputFileImage.value = '';
+  });
+
   inputFileQua.addEventListener('change', async () => {
     const file = inputFileQua.files?.[0];
     if (!file) return;
     const buf = new Uint8Array(await file.arrayBuffer());
     if (engine.loadQua(buf)) {
+      loadedImgElement = null;
+      selectImage.value = '';
       engine.resetView();
+      resizeCanvas();
       markDirty(true);
     }
     inputFileQua.value = '';
@@ -449,8 +561,11 @@ async function boot() {
   selectPreset.addEventListener('change', async () => {
     const val = selectPreset.value;
     if (val === 'new') {
+      loadedImgElement = null;
+      selectImage.value = '';
       engine.newCanvas();
       engine.resetView();
+      resizeCanvas();
       markDirty(true);
     } else {
       await loadPresetUrl(val);
@@ -458,8 +573,11 @@ async function boot() {
   });
 
   document.getElementById('btn-new-canvas')?.addEventListener('click', () => {
+    loadedImgElement = null;
+    selectImage.value = '';
     engine.newCanvas();
     engine.resetView();
+    resizeCanvas();
     selectPreset.value = 'new';
     markDirty(true);
   });
@@ -527,8 +645,11 @@ async function boot() {
         break;
       case 'n':
       case 'N':
+        loadedImgElement = null;
+        selectImage.value = '';
         engine.newCanvas();
         engine.resetView();
+        resizeCanvas();
         selectPreset.value = 'new';
         markDirty(true);
         break;

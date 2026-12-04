@@ -45,6 +45,15 @@ struct Col : Vec3 {
 
     static void blend(Col &t, Col &s, double w, double f = 1.0);
     static double dist(Col const& f, Col const& s);
+    static Col lerp(Col const& c0, Col const& c1, double t) {
+        double s = 1.0 - t;
+        return Col(
+            c0.r * s + c1.r * t,
+            c0.g * s + c1.g * t,
+            c0.b * s + c1.b * t,
+            c0.a * s + c1.a * t
+        );
+    }
     static Col random();
     static Col random_a();
 

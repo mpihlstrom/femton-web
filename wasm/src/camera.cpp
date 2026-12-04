@@ -2,6 +2,7 @@
 #include "common/common.h"
 #include "complex/complex.h"
 #include "globals.h"
+#include <algorithm>
 
 Camera::Camera(Vec2 pos) : pos(pos), zrotzoom(Vec2(1,0)) {}
 Camera::Camera() {
@@ -18,7 +19,8 @@ double Camera::rotz() const {
 }
 
 Vec2 Camera::uni_can_v(Vec2 v) {
-    return v.scalerotate_inv(zrotzoom) * com->Units;
+    Vec2 c(v.x * (double)com->_canvas.x, v.y * (double)com->_canvas.y);
+    return c.scalerotate_inv(zrotzoom);
 }
 
 Vec2 Camera::scr_can_v(Vec2 v) {
@@ -38,14 +40,21 @@ Vec2 Camera::uni_scr(Vec2 p) {
 }
 
 Vec2 Camera::scr_can_p(Vec2 p) {
-    return scr_uni_p(p).scalerotate_inv(zrotzoom) * com->Units - pos;
+    Vec2 u = scr_uni_p(p);
+    Vec2 c(u.x * (double)com->_canvas.x, u.y * (double)com->_canvas.y);
+    return c.scalerotate_inv(zrotzoom) - pos;
 }
 
 Vec2 Camera::can_scr_p(Vec2 p) {
-    return uni_scr(((p + pos) / com->Units).scalerotate(zrotzoom));
+    Vec2 r = (p + pos).scalerotate(zrotzoom);
+    Vec2 u(r.x / (double)com->_canvas.x, r.y / (double)com->_canvas.y);
+    return uni_scr(u);
 }
 
-double Camera::uni_can_s(double s) { return s*com->Units/zoom(); }
+double Camera::uni_can_s(double s) {
+    double m = std::max((double)com->_canvas.x, (double)com->_canvas.y);
+    return s * m / zoom();
+}
 
 
 void Cameratool::left_up(Vec2 p) {

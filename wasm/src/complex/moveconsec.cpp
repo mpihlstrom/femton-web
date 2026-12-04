@@ -6,6 +6,7 @@
 #include "complex/complex.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include "globals.h"
@@ -126,6 +127,34 @@ inline bool Core::eqpos_nxt(Edge** pe) {
     return true;
 }
 
+double Core::crossing_lambda(Node const* D, Node const* E, Node const* C, double tau) {
+    if (tau < 0.0) {
+        Vec2 d0 = D->pp, d1 = D->cp;
+        Vec2 e0 = E->pp, e1 = E->cp;
+        Vec2 c0 = C->pp, c1 = C->cp;
+        double a0 = (e0 - d0) ^ (c0 - d0);
+        double a1 = (e1 - d1) ^ (c1 - d1);
+        double denom = a0 - a1;
+        if (std::fabs(denom) > 1e-12) {
+            tau = a0 / denom;
+            if (tau < 0.0) tau = 0.0;
+            if (tau > 1.0) tau = 1.0;
+        } else {
+            tau = 1.0;
+        }
+    }
+    Vec2 ptD = D->ppcp(tau);
+    Vec2 ptE = E->ppcp(tau);
+    Vec2 ptC = C->ppcp(tau);
+    Vec2 de = ptE - ptD;
+    double len2 = de & de;
+    if (len2 < 1e-12) return 0.5;
+    double lam = ((ptC - ptD) & de) / len2;
+    if (lam < 0.0) lam = 0.0;
+    if (lam > 1.0) lam = 1.0;
+    return lam;
+}
+
 /*
     d                d
    /#\              /|\
@@ -138,13 +167,24 @@ q  `b´  r        q--`b´--r
     |                |
     |                |
 
-Flipping a trigon pair, method 1. Maintains entry edges within the trigon pair. */
+Flipping a trigon pair, method 1 (Principle of Visual Retention on half-edge colors).
+Preserved triangle DEF = e->t = (D=a, E=c, F=d); crossing vertex C = j->prv->n = b.
+Resulting triangles: e->t = (C, E, F) and j->t = (F, D, C). */
 void Core::iflip(Edge* i) { //in-flip ("new flip")
     Edge *e = i->snxt(), *j = e->j;
 
     double acw = e->w, caw = e->j->w, daw = e->prv->w, bcw = j->prv->w;
 
-    j->t->color = e->t->color;
+    // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle e->t
+    Node const* nodeD = e->n;
+    Node const* nodeE = e->nxt->n;
+    Node const* nodeC = j->prv->n;
+    Col col_D = e->c;
+    Col col_E = e->nxt->c;
+    Col col_F = e->prv->c;
+    double lam = crossing_lambda(nodeD, nodeE, nodeC, -1.0);
+    Col col_C = Col::lerp(col_D, col_E, lam);
+
     e->j->t->type = e->t->type;
 
     if(e->n->entry() == e) --*e->n;
@@ -154,6 +194,17 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     e->link(j->prv->j);
     j->link(e->prv->j);
     e->prv->link(j->prv);
+
+    // Assign half-edge colors: e->t = (C, E, F), j->t = (F, D, C)
+    e->c = col_C;
+    e->nxt->c = col_E;
+    e->prv->c = col_F;
+    e->t->sync_color();
+
+    j->c = col_F;
+    j->nxt->c = col_D;
+    j->prv->c = col_C;
+    j->t->sync_color();
 
     *i |= acw;
     *e |= bcw;
@@ -178,15 +229,25 @@ a---e-->c  --->  a###|###c
 |  \#/  |        |  \|/  |
 t---b---s        t---b---s
 
-Flipping a trigon pair, method 2. Maintains entry edges within the trigon pair. */
-void Core::oflip(Edge* e) { //out-flip ("old flip")
+Flipping a trigon pair, method 2 (Principle of Visual Retention on half-edge colors).
+Preserved triangle DEF = j->t = (D=c, E=a, F=b); crossing vertex C = e->prv->n = d.
+Resulting triangles: e->t = (E, F, C) and j->t = (D, C, F). */
+void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     Edge* j = e->j;
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
 
+    // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle j->t
+    Node const* nodeD = j->n;
+    Node const* nodeE = j->nxt->n;
+    Node const* nodeC = e->prv->n;
+    Col col_D = j->c;
+    Col col_E = j->nxt->c;
+    Col col_F = j->prv->c;
+    double lam = crossing_lambda(nodeD, nodeE, nodeC, tau);
+    Col col_C = Col::lerp(col_D, col_E, lam);
+
     e->t->type = j->t->type;
-    //e->t->color = j->t->color*0.85 + Col::random()*0.15;//e->t->color*0.35;
-    e->t->color = j->t->color;
 
     if(j->n->entry() == e->nxt) ++*j->n;
     e->nxt->n = j->prv->n;
@@ -196,6 +257,17 @@ void Core::oflip(Edge* e) { //out-flip ("old flip")
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
 
+    // Assign half-edge colors: e->t = (E, F, C), j->t = (D, C, F)
+    e->c = col_E;
+    e->nxt->c = col_F;
+    e->prv->c = col_C;
+    e->t->sync_color();
+
+    j->c = col_D;
+    j->nxt->c = col_C;
+    j->prv->c = col_F;
+    j->t->sync_color();
+
     *e->prv->j |= acw;
     *j->j |= acw;
     *j |= cdw;
@@ -204,6 +276,59 @@ void Core::oflip(Edge* e) { //out-flip ("old flip")
     e->nxt->w = j->nxt->w = 0;
 
     //myDebug() << "oflip";
+}
+
+// Convex-quad diagonal swap for Delaunay flips (preserves corner half-edge colors).
+void Core::dflip(Edge* e, bool keep_larger, double tau) {
+    Edge* j = e->j;
+
+    double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
+
+    Col col_A1 = e->c,      col_B1 = e->nxt->c, col_C = e->prv->c;
+    Col col_B2 = j->c,      col_A2 = j->nxt->c, col_F = j->prv->c;
+
+    Col col_A, col_B;
+    if (keep_larger) {
+        Vec2 pA = e->n->ppcp(tau);
+        Vec2 pB = e->nxt->n->ppcp(tau);
+        Vec2 pC = e->prv->n->ppcp(tau);
+        Vec2 pF = j->prv->n->ppcp(tau);
+        double a1 = std::fabs((pB - pA) ^ (pC - pA));
+        double a2 = std::fabs((pA - pB) ^ (pF - pB));
+        col_A = (a1 >= a2) ? col_A1 : col_A2;
+        col_B = (a1 >= a2) ? col_B1 : col_B2;
+    } else {
+        col_A = Col::lerp(col_A1, col_A2, 0.5);
+        col_B = Col::lerp(col_B1, col_B2, 0.5);
+    }
+
+    e->t->type = j->t->type;
+
+    if(j->n->entry() == e->nxt) ++*j->n;
+    e->nxt->n = j->prv->n;
+    if(e->n->entry() == j->nxt) ++*e->n;
+    j->nxt->n = e->prv->n;
+    e->link(j->nxt->j);
+    j->link(e->nxt->j);
+    e->nxt->link(j->nxt);
+
+    // After swap: e->t = (A, F, C), j->t = (B, C, F)
+    e->c = col_A;
+    e->nxt->c = col_F;
+    e->prv->c = col_C;
+    e->t->sync_color();
+
+    j->c = col_B;
+    j->nxt->c = col_C;
+    j->prv->c = col_F;
+    j->t->sync_color();
+
+    *e->prv->j |= acw;
+    *j->j |= acw;
+    *j |= cdw;
+    *e->prv |= caw;
+    e->w = abw;
+    e->nxt->w = j->nxt->w = 0;
 }
 
 inline void Core::pushflip(Flip* f) {

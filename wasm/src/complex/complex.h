@@ -10,7 +10,16 @@
 #define epadding(e) (e->t->type == Tri::Padding)
 #define jpadding(e) (epadding(e->j))
 #define ejpadding(e) (epadding((e)) || epadding((e)->j))
-#define contour(e) ((e->t->color - e->j->t->color).dist() > ContourColorDist)
+inline double edge_color_dist(Edge const* e) {
+    if (!e || !e->j) return 0.0;
+    Edge const* j = e->j;
+    // Edge AB (e: A->B) is adjacent to DE (j: D->E) with A == E and B == D.
+    // Compare half-edge colors at A vs E and B vs D; edge is a contour if either exceeds threshold.
+    double d_ae = e->c.dist(j->nxt->c);
+    double d_bd = e->nxt->c.dist(j->c);
+    return d_ae > d_bd ? d_ae : d_bd;
+}
+#define contour(e) (edge_color_dist(e) > ContourColorDist)
 
 template<typename S> struct Euiterator {
     typedef std::list<S*> Eumetries;
@@ -77,7 +86,7 @@ struct Complex {
     bool move(Node &n, Vec2i np);
     void set_node_type();
     bool cross_case(Tri* t, Tri::Cross* c = nullptr);
-    void flip(Edge* e);
+    void flip(Edge* e, double tau = -1.0);
     bool merge(Edge* e);
     Node* remove(Cross* c);
     static bool remove_self_folded_tri(Edge* e);

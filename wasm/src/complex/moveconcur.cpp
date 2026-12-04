@@ -3,7 +3,7 @@
 #include "util.h"
 #include "common/common.h"
 
-#include <math.h>
+#include <cmath>
 #include <algorithm>
 
 #include <vector>
@@ -119,7 +119,11 @@ void Complex::move_nodes_concur()
                 remove(c);
             } else {
                 Edge *e = c->flip_e, *j = e->j;
-                flip(e);
+                double tau = c->crossroot.root();
+                if (std::isnan(tau) || std::isinf(tau)) tau = -1.0;
+                else if (tau < 0.0) tau = 0.0;
+                else if (tau > 1.0) tau = 1.0;
+                flip(e, tau);
                 ++last_collinear_flips;
                 ++total_collinear_flips;
                 cross_case(e->t, c);
@@ -294,26 +298,6 @@ a---e-->c  --->  a###|###c
 t---b---s        t---b---s
 
 Flipping a trigon pair and maintains entry edges within the trigon pair. */
-void Complex::flip(Edge* e) {
-    Edge* j = e->j;
-
-    double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
-
-    e->t->type = j->t->type;
-    e->t->color = j->t->color;
-
-    if(j->n->entry() == e->nxt) ++*j->n;
-    e->nxt->n = j->prv->n;
-    if(e->n->entry() == j->nxt) ++*e->n;
-    j->nxt->n = e->prv->n;
-    e->link(j->nxt->j);
-    j->link(e->nxt->j);
-    e->nxt->link(j->nxt);
-
-    *e->prv->j |= acw;
-    *j->j |= acw;
-    *j |= cdw;
-    *e->prv |= caw;
-    e->w = abw;
-    e->nxt->w = j->nxt->w = 0;
+void Complex::flip(Edge* e, double tau) {
+    Core::oflip(e, tau);
 }

@@ -61,18 +61,24 @@ Complex::Complex(bool configure) :
     u->b.c = Col(0,1,1);
     u->c.c = Col(1,0,1);
 
-    ab_t->color = bd_t->color = dc_t->color = ca_t->color = x->color = y->color = z->color = w->color = Col(0,0,0);
+    ab_t->set_color(Col(0,0,0));
+    bd_t->set_color(Col(0,0,0));
+    dc_t->set_color(Col(0,0,0));
+    ca_t->set_color(Col(0,0,0));
+    x->set_color(Col(0,0,0));
+    y->set_color(Col(0,0,0));
+    z->set_color(Col(0,0,0));
+    w->set_color(Col(0,0,0));
 
     t->b.w = 1;
     u->b.w = 1;
     a->w_ = b->w_ = c->w_ = d->w_ = 0;
     a->contrast = b->contrast = c->contrast = d->contrast = ab->contrast = bd->contrast = dc->contrast = ca->contrast = 1;
 
-    //u->color = t->color = Col::random();
-
     c->contrast = 1;
-    u->color = Col::random();
-    t->color = u->color;// * (1.+5./255.);
+    Col init_col = Col::random();
+    u->set_color(init_col);
+    t->set_color(init_col);
 
     nodes.push_back(a); nodes.push_back(b); nodes.push_back(c); nodes.push_back(d);
     nodes.push_back(ab); nodes.push_back(bd); nodes.push_back(dc); nodes.push_back(ca);

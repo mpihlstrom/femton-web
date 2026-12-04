@@ -144,6 +144,20 @@ struct Tri : Class, Eumetry {
 	Node const& nb() const { return *b.n; }
 	Node const& nc() const { return *c.n; }
     Col const& col() const { return color; }
+    void set_color(Col const& col) {
+        color = col;
+        a.c = col;
+        b.c = col;
+        c.c = col;
+    }
+    void sync_color() {
+        color = Col(
+            (a.c.r + b.c.r + c.c.r) * (1.0 / 3.0),
+            (a.c.g + b.c.g + c.c.g) * (1.0 / 3.0),
+            (a.c.b + b.c.b + c.c.b) * (1.0 / 3.0),
+            (a.c.a + b.c.a + c.c.a) * (1.0 / 3.0)
+        );
+    }
 	Type type_() const { return type; }
 	Status state() const { return status; }
     bool invalid() const {

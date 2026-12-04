@@ -138,18 +138,25 @@ Node* Complex::split(Tri &t, Vec3 u) {
     Col t1bc = t1.b.c;
     Col t1cc = t1.c.c;
 
+    Col mix(
+        t1ac.r * u.x + t1bc.r * u.y + t1cc.r * u.z,
+        t1ac.g * u.x + t1bc.g * u.y + t1cc.g * u.z,
+        t1ac.b * u.x + t1bc.b * u.y + t1cc.b * u.z,
+        t1ac.a * u.x + t1bc.a * u.y + t1cc.a * u.z
+    );
+
     t2.a.c = t1bc;
     t2.b.c = t1cc;
-    //Color mix = t1ac*(u.x+u.y-u.z) + t1bc*(u.y+u.z-u.x) + t1cc*(u.z+u.x-u.y);
-    Col mix = t1ac*u.x + t1bc*u.y + t1cc*u.z;
-    mix.a = 0;
     t2.c.c = mix;
+    t2.sync_color();
 
     t3.a.c = t1cc;
     t3.b.c = t1ac;
     t3.c.c = mix;
+    t3.sync_color();
 
     t1.c.c = mix;
+    t1.sync_color();
 
     t2.a.w = t1.b.w;
     t3.a.w = t1.c.w;
@@ -213,7 +220,18 @@ Node* Complex::split_edge(Edge const* e, double f) {
     Vec2 rv = r->v*(1-f);
     Vec2 ov = pv + rv;
 
-    Node* o = new Node(opi, e->nxt, p->color*(1-f) + r->color*f);
+    // Capture half-edge colors before splitting edge p -> r (f weights p, 1-f weights r)
+    Col c_p1 = e->c;
+    Col c_r1 = e->nxt->c;
+    Col c_s1 = e->prv->c;
+    Col c_o1 = Col::lerp(c_r1, c_p1, f);
+
+    Col c_r3 = j->c;
+    Col c_p3 = j->nxt->c;
+    Col c_q3 = j->prv->c;
+    Col c_o3 = Col::lerp(c_r3, c_p3, f);
+
+    Node* o = new Node(opi, e->nxt, p->color*f + r->color*(1-f));
     Tri *t1 = e->t,
            *t2 = new Tri(o, nullptr, r, e->nxt->j, e->prv->n, e->nxt, t1->type, t1->color);
     e->nxt->n = o;
@@ -225,6 +243,27 @@ Node* Complex::split_edge(Edge const* e, double f) {
         *t4 = new Tri(o, j->prv, q, j->prv->j, r, &t2->a, t3->type, t3->color);
     if(r->entry() == j) r->setentry(&t4->c);
     if(q->entry() == j->prv) q->setentry(&t4->b);
+
+    // Assign exact interpolated half-edge colors on both sides of the split edge
+    e->c = c_p1;
+    e->nxt->c = c_o1;
+    e->prv->c = c_s1;
+    t1->sync_color();
+
+    t2->a.c = c_o1;
+    t2->b.c = c_r1;
+    t2->c.c = c_s1;
+    t2->sync_color();
+
+    j->c = c_o3;
+    j->nxt->c = c_p3;
+    j->prv->c = c_q3;
+    t3->sync_color();
+
+    t4->a.c = c_o3;
+    t4->b.c = c_q3;
+    t4->c.c = c_r3;
+    t4->sync_color();
     o->w_ = ow;
     o->contrast = ocontrast;
 
@@ -250,7 +289,7 @@ Node* Complex::split_edge(Edge const* e, double f) {
 void Complex::randomize()
 {
     for(auto t : ts)
-        t->color = Col::random();
+        t->set_color(Col::random());
 }
 
 Tri* Complex::inside(Vec2i const& p) const {

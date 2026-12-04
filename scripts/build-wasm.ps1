@@ -24,6 +24,7 @@ $sources = @(
     "complex/contour.cpp",
     "complex/edge.cpp",
     "complex/equations.cpp",
+    "complex/image_mesh.cpp",
     "complex/moveconcur.cpp",
     "complex/moveconsec.cpp",
     "complex/movekinetic.cpp",
@@ -52,7 +53,7 @@ $flags = @(
     "-sEXPORT_ES6=1",
     "-sEXPORT_NAME=createFemtonModule",
     "-sALLOW_MEMORY_GROWTH=1",
-    "-sINITIAL_MEMORY=33554432",
+    "-sINITIAL_MEMORY=134217728",
     "-sEXPORTED_FUNCTIONS=['_malloc','_free']",
     "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPF32','HEAP32','HEAPU32']",
     "-o", $outJs
