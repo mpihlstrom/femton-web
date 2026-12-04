@@ -195,6 +195,14 @@ Node* remove_overlap_edge(Edge* e, std::vector<Tri*>& affected_tris, std::vector
     Edge *eprv = e->prv, *enxt = e->nxt;
     Edge *jprv = j->prv, *jnxt = j->nxt;
 
+    bool n_moved = (n->pp != n->cp);
+    bool s_moved = (s->pp != s->cp);
+    if (n_moved && !s_moved) {
+        Core::inherit_collapse_color(e, n, s);
+    } else if (s_moved && !n_moved) {
+        Core::inherit_collapse_color(e, s, n);
+    }
+
     int star_guard = 0;
     for (auto i = jprv->j; i != enxt && ++star_guard < 4096; i = i->snxt()) {
         i->n = n;

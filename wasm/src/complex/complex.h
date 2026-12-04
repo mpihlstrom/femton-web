@@ -57,6 +57,7 @@ struct Complex {
     const double ev_quant;
     const double ar_quant;
     const double purge_cos_thresh;
+    double merge_cos_thresh;
 
     friend struct State;
     Complex(bool configure = false);
@@ -113,6 +114,7 @@ struct Complex {
     void color_to_line();
 
     void purge();
+    bool can_merge_star(Node* n) const;
     void purge_nonlines();
     void purge_small_trigons();
     void purge_stars();

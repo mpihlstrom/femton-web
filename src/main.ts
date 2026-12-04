@@ -36,6 +36,8 @@ async function boot() {
   const colorSwatch = document.getElementById('color-swatch') as HTMLSpanElement;
   const sliderBlend = document.getElementById('slider-blend') as HTMLInputElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
+  const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
+  const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
   const sliderContrast = document.getElementById('slider-contrast') as HTMLInputElement;
   const sliderGaussian = document.getElementById('slider-gaussian') as HTMLInputElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
@@ -417,6 +419,7 @@ async function boot() {
 
   const actionMap: Record<string, number> = {
     blend: BrushAction.Blend,
+    mix: BrushAction.Mix,
     drop: BrushAction.Drop,
     rub: BrushAction.Rub,
     push: BrushAction.Push,
@@ -462,6 +465,19 @@ async function boot() {
     engine.automata();
     markDirty(true);
   });
+  const syncMergeCos = () => {
+    const v = Number(sliderMergeCos.value) / 1000.0;
+    valMergeCos.textContent = v.toFixed(3);
+    engine.setMergeCosThresh(v);
+  };
+  sliderMergeCos.addEventListener('input', syncMergeCos);
+  syncMergeCos();
+
+  document.getElementById('btn-purge')?.addEventListener('click', () => {
+    engine.purge();
+    markDirty(true);
+  });
+
   document.getElementById('btn-randomize')?.addEventListener('click', () => {
     engine.randomize();
     markDirty(true);

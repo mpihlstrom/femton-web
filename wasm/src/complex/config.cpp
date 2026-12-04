@@ -21,6 +21,7 @@ Complex::Complex(bool configure) :
     ev_quant(0.025 * Units),
     ar_quant(ev_quant*ev_quant * 1),
     purge_cos_thresh(-0.99995),
+    merge_cos_thresh(0.995),
     ns(&nodes),
     ts(&trigons),
     move_mode(Concur),

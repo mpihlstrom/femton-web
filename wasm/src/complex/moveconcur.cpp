@@ -264,6 +264,15 @@ Node* Complex::remove(Cross* c)
 
     Edge *eprv = e->prv, *enxt = e->nxt;
     Edge *jprv = j->prv, *jnxt = j->nxt;
+
+    bool n_moved = (n->pp != n->cp);
+    bool s_moved = (s->pp != s->cp);
+    if (n_moved && !s_moved) {
+        Core::inherit_collapse_color(e, n, s);
+    } else if (s_moved && !n_moved) {
+        Core::inherit_collapse_color(e, s, n);
+    }
+
     for(auto i = jprv->j; i != enxt; i = i->snxt()) {
         i->n = n;
         cross_case(i->t, c);
@@ -281,6 +290,7 @@ Node* Complex::remove(Cross* c)
     et->retire();
     jt->retire();
 
+    if (s->type > n->type) n->type = s->type;
     s->status = Node::Dead;
     return n;
 }

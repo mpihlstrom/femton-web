@@ -22,6 +22,8 @@ void Brush::action(Vec2 const* scr_v)
 
     if (actions & Blend)
         blend();
+    if (actions & Mix)
+        mix();
     if (actions & Contrast) change_contrast();
     if (actions & Blur) change_blur();
 
@@ -102,6 +104,50 @@ void Brush::blend()
                 e->c.a = a;
                 t->sync_color();
             }
+        }
+    }
+}
+
+void Brush::mix()
+{
+    double r_can = view->uni_can_s(radius);
+    auto m_can = view->scr_can_p(cursor);
+
+    std::vector<Edge*> star_edges;
+    std::vector<Col> next_cols;
+
+    for (auto n : com->ns) {
+        if ((n->p() - m_can).l2() > r_can)
+            continue;
+
+        star_edges.clear();
+        next_cols.clear();
+
+        for (auto e : *n) {
+            if (!e->t || e->t->invalid())
+                continue;
+
+            Edge* sn = e->snxt();
+            Edge* sp = e->sprv();
+
+            Col ce = e->c;
+            Col c_sn = (sn && sn->t && !sn->t->invalid()) ? sn->c : ce;
+            Col c_sp = (sp && sp->t && !sp->t->invalid()) ? sp->c : ce;
+
+            Col mixed(
+                ce.r * 0.95 + c_sn.r * 0.025 + c_sp.r * 0.025,
+                ce.g * 0.95 + c_sn.g * 0.025 + c_sp.g * 0.025,
+                ce.b * 0.95 + c_sn.b * 0.025 + c_sp.b * 0.025,
+                ce.a * 0.95 + c_sn.a * 0.025 + c_sp.a * 0.025
+            );
+
+            star_edges.push_back(e);
+            next_cols.push_back(mixed);
+        }
+
+        for (size_t i = 0; i < star_edges.size(); ++i) {
+            star_edges[i]->c = next_cols[i];
+            star_edges[i]->t->sync_color();
         }
     }
 }

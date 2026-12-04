@@ -1,6 +1,7 @@
 #include "globals.h"
 #include "complex/complex.h"
 #include "contour.h"
+#include <unordered_set>
 
 void Complex::color_to_line() {
     for(auto t : ts) {
@@ -18,14 +19,108 @@ void Complex::color_to_line() {
     }
 }
 
+bool Complex::can_merge_star(Node* n) const
+{
+    if (!n || n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
+        return false;
+
+    std::vector<Edge*> star;
+    for (auto e : *n) {
+        if (!e->t || e->t->invalid()) continue;
+        star.push_back(e);
+    }
+    if (star.size() < 2)
+        return false;
+
+    // Criterion (1): every regular half-edge e around the star is within
+    // color_dist_th of the mean color of all regular half-edges around n.
+    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+    for (auto e : star) {
+        sr += e->c.r;
+        sg += e->c.g;
+        sb += e->c.b;
+        sa += e->c.a;
+    }
+    double inv_k = 1.0 / (double)star.size();
+    Col avg_col(sr * inv_k, sg * inv_k, sb * inv_k, sa * inv_k);
+    for (auto e : star) {
+        if (e->c.dist(avg_col) > color_dist_th)
+            return false;
+    }
+
+    // Criterion (2): for each triangle (e, f, g) with e in the star, compute
+    // cp = (Vec3(ef.norm(), color_dist(e, f)) ^ Vec3(ge.norm(), color_dist(g, e))).norm().
+    // Every cp must have cosine similarity >= merge_cos_thresh with the star mean cp.
+    std::vector<Vec3> cps;
+    cps.reserve(star.size());
+    Vec3 sum_cp(0.0, 0.0, 0.0);
+
+    for (auto e : star) {
+        Edge* f = e->nxt;
+        Edge* g = e->prv;
+        Vec2 ef = Vec2(f->n->cp - e->n->cp);
+        Vec2 ge = Vec2(e->n->cp - g->n->cp);
+        if (ef.l2() < 1e-12 || ge.l2() < 1e-12)
+            return false;
+        ef.norm();
+        ge.norm();
+
+        Vec3 v1(ef, e->c.dist(f->c));
+        Vec3 v2(ge, g->c.dist(e->c));
+        Vec3 cp = v1 ^ v2;
+        if (cp.length() < 1e-12)
+            return false;
+        cp.norm();
+        cps.push_back(cp);
+        sum_cp += cp;
+    }
+
+    if (sum_cp.length() < 1e-12)
+        return false;
+    Vec3 avg_cp = sum_cp;
+    avg_cp.norm();
+
+    for (auto const& cp : cps) {
+        if (cp.dot(avg_cp) < merge_cos_thresh)
+            return false;
+    }
+
+    return true;
+}
+
 void Complex::purge_nonlines()
 {
+    std::unordered_set<Node*> locked;
     for(auto n : ns) {
-        for(auto e :*n)
-            if(e->line() && e->j->t->type != Tri::Padding && e->t->type != Tri::Padding)
-                goto no_merge;
-        merge((n->type == Node::Border)? n->border() : n->entry());
-        no_merge:;
+        if (locked.count(n)) continue;
+        if (!can_merge_star(n)) continue;
+
+        Edge* merge_e = nullptr;
+        if (n->type == Node::Border) {
+            merge_e = n->border();
+            if (!merge_e || !merge_e->nxt || merge_e->nxt->n->type == Node::Padding)
+                continue;
+        } else {
+            double best_len2 = 1e30;
+            for (auto e : *n) {
+                if (!e->t || e->t->invalid()) continue;
+                if (e->nxt->n->type == Node::Padding) continue;
+                double d2 = Vec2(e->nxt->n->cp - n->cp).dot();
+                if (d2 < best_len2) {
+                    best_len2 = d2;
+                    merge_e = e;
+                }
+            }
+        }
+        if (!merge_e) continue;
+        if (locked.count(merge_e->nxt->n)) continue;
+
+        if (merge(merge_e)) {
+            locked.insert(n);
+            for (auto e : *n) {
+                locked.insert(e->nxt->n);
+            }
+        }
     }
     move_nodes();
 }
@@ -124,10 +219,9 @@ void color_to_line(Node* n) {
 
 Node* checkremove_nonline(Node* n) {
     color_to_line(n);
-    for(auto e :*n) {
-        if(e->line()) return nullptr;
-    }
+    if (!com->can_merge_star(n)) return nullptr;
     Edge* merge_e = (n->type == Node::Border)? n->border() : n->entry();
+    if (!merge_e || merge_e->nxt->n->type == Node::Padding) return nullptr;
     com->move_consec(*n, merge_e->nxt->n->cp);
     return checkremove_nonline(n);
 }

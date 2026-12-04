@@ -40,10 +40,12 @@ static std::vector<SurfaceVertex> g_surface_buf;
 static std::vector<EdgeVertex> g_edges_buf;
 static std::vector<uint8_t> g_export_buf;
 static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
+static double g_merge_cos_thresh = 0.995;
 
 static void init_default_canvas() {
     if (com) delete com;
     com = new Complex(true);
+    com->merge_cos_thresh = g_merge_cos_thresh;
     selecttool.reset();
 
     std::vector<Tri*> tris;
@@ -381,9 +383,24 @@ void femton_automata() {
 EMSCRIPTEN_KEEPALIVE
 void femton_purge() {
     if (!com) return;
+    com->color_to_line();
     com->purge();
     com->waste();
+    com->color_to_line();
     request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_merge_cos_thresh(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_merge_cos_thresh = v;
+    if (com) com->merge_cos_thresh = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_merge_cos_thresh() {
+    return com ? com->merge_cos_thresh : g_merge_cos_thresh;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -500,6 +517,7 @@ int femton_load_image(const uint8_t* rgba, int w, int h) {
     delete com;
     com = new_com;
     com->move_mode = prev_mode;
+    com->merge_cos_thresh = g_merge_cos_thresh;
     selecttool.reset();
     femton_reset_view();
     request_redraw();
@@ -515,6 +533,7 @@ int femton_load_qua(const uint8_t* data, int len) {
     delete com;
     com = new_com;
     com->move_mode = prev_mode;
+    com->merge_cos_thresh = g_merge_cos_thresh;
     com->color_to_line();
     selecttool.reset();
     request_redraw();

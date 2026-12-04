@@ -9,6 +9,7 @@ export const BrushAction = {
   Smooth: 1 << 8,
   Blend: 1 << 9,
   Timer: 1 << 10,
+  Mix: 1 << 11,
 } as const;
 
 export const ToolId = {
@@ -100,6 +101,8 @@ interface FemtonWasmModule {
   _femton_randomize(): void;
   _femton_automata(): void;
   _femton_purge(): void;
+  _femton_set_merge_cos_thresh(v: number): void;
+  _femton_get_merge_cos_thresh(): number;
 
   _femton_prepare_frame(): void;
   _femton_get_surface_ptr(): number;
@@ -294,6 +297,14 @@ export class FemtonEngine {
 
   purge(): void {
     this.mod._femton_purge();
+  }
+
+  setMergeCosThresh(v: number): void {
+    this.mod._femton_set_merge_cos_thresh(v);
+  }
+
+  getMergeCosThresh(): number {
+    return this.mod._femton_get_merge_cos_thresh();
   }
 
   prepareFrame(): {

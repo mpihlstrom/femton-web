@@ -36,7 +36,8 @@ struct Brush : Tool {
         Repelpinch = 1<<7,
         Smooth = 1<<8,
         Blend = 1<<9,
-        Timer = 1<<10
+        Timer = 1<<10,
+        Mix = 1<<11
     };
 
     Brush() : actions(0), perturb(false) { radius = default_brush_radius; }
@@ -57,6 +58,7 @@ struct Brush : Tool {
     void split_line(Vec2 rel);
     void rub(Vec2 rel);
     void blend();
+    void mix();
     void change_contrast();
     void change_blur();
     void push();

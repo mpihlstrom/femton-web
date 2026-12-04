@@ -67,6 +67,7 @@
           </label>
           <div class="check-grid">
             <label><input type="checkbox" data-action="blend" /> blend</label>
+            <label title="Mix each half-edge with 2.5% snxt + 2.5% sprv"><input type="checkbox" data-action="mix" /> mix</label>
             <label><input type="checkbox" data-action="drop" /> drop</label>
             <label><input type="checkbox" data-action="rub" /> rub</label>
             <label><input type="checkbox" data-action="push" checked /> push</label>
@@ -89,7 +90,14 @@
             <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
             <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
           </div>
-          <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize colors</button>
+          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge">
+            <span>Merge cos <strong id="val-merge-cos">0.995</strong></span>
+            <input id="slider-merge-cos" type="range" min="700" max="1000" step="1" value="995" />
+          </label>
+          <div class="btn-row">
+            <button id="btn-purge" title="Merge eligible star vertices using color + cross-product criteria">Purge</button>
+            <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize</button>
+          </div>
         </section>
 
         <section class="panel-group">
