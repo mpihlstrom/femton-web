@@ -32,49 +32,87 @@ bool Complex::can_merge_star(Node* n) const
     if (star.size() < 2)
         return false;
 
-    // Criterion (1): every regular half-edge e around the star is within
-    // color_dist_th of the mean color of all regular half-edges around n.
-    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
-    for (auto e : star) {
-        sr += e->c.r;
-        sg += e->c.g;
-        sb += e->c.b;
-        sa += e->c.a;
-    }
-    double inv_k = 1.0 / (double)star.size();
-    Col avg_col(sr * inv_k, sg * inv_k, sb * inv_k, sa * inv_k);
-    for (auto e : star) {
-        if (e->c.dist(avg_col) > color_dist_th)
-            return false;
-    }
-
-    // Criterion (2): for each triangle (e, f, g) with e in the star, compute
-    // cp = (Vec3(ef.norm(), color_dist(e, f)) ^ Vec3(ge.norm(), color_dist(g, e))).norm().
-    // Every cp must have cosine similarity >= merge_cos_thresh with the star mean cp.
-    std::vector<Vec3> cps;
-    cps.reserve(star.size());
-    Vec3 sum_cp(0.0, 0.0, 0.0);
-
-    for (auto e : star) {
+    auto tri_cross = [](Edge* e, Vec3& out_cp) -> bool {
+        if (!e || !e->t || e->t->invalid()) return false;
         Edge* f = e->nxt;
         Edge* g = e->prv;
         Vec2 ef = Vec2(f->n->cp - e->n->cp);
         Vec2 ge = Vec2(e->n->cp - g->n->cp);
-        if (ef.l2() < 1e-12 || ge.l2() < 1e-12)
-            return false;
+        if (ef.l2() < 1e-12 || ge.l2() < 1e-12) return false;
         ef.norm();
         ge.norm();
 
         Vec3 v1(ef, e->c.dist(f->c));
         Vec3 v2(ge, g->c.dist(e->c));
         Vec3 cp = v1 ^ v2;
-        if (cp.length() < 1e-12)
-            return false;
+        if (cp.length() < 1e-12) return false;
         cp.norm();
-        cps.push_back(cp);
-        sum_cp += cp;
+        out_cp = cp;
+        return true;
+    };
+
+    // Weight for each regular half-edge e in the star:
+    //   w_e = area(e, e->snxt()) + area(e->sprv(), e)
+    // Cross-product vector for each e:
+    //   cp_e = norm( (cross(e, e->snxt()) + cross(e->sprv(), e)) / 2 )
+    std::vector<double> weights;
+    std::vector<Vec3> cps;
+    weights.reserve(star.size());
+    cps.reserve(star.size());
+
+    double w_sum = 0.0;
+    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+    Vec3 sum_cp(0.0, 0.0, 0.0);
+
+    for (auto e : star) {
+        double a_next = (double)e->t->area();
+        if (a_next <= 0.0) return false;
+
+        Vec3 cp_next;
+        if (!tri_cross(e, cp_next)) return false;
+
+        Edge* sp = e->sprv();
+        double a_prev = 0.0;
+        Vec3 cp_e = cp_next;
+
+        if (sp && sp->t && !sp->t->invalid()) {
+            a_prev = (double)sp->t->area();
+            if (a_prev <= 0.0) return false;
+            Vec3 cp_prev;
+            if (!tri_cross(sp, cp_prev)) return false;
+            cp_e = (cp_next + cp_prev) * 0.5;
+            if (cp_e.length() < 1e-12) return false;
+            cp_e.norm();
+        }
+
+        double w_e = a_next + a_prev;
+        if (w_e <= 0.0) return false;
+
+        weights.push_back(w_e);
+        cps.push_back(cp_e);
+        w_sum += w_e;
+
+        sr += e->c.r * w_e;
+        sg += e->c.g * w_e;
+        sb += e->c.b * w_e;
+        sa += e->c.a * w_e;
+        sum_cp += cp_e * w_e;
     }
 
+    if (w_sum <= 1e-12)
+        return false;
+
+    // Criterion (1): every regular half-edge e is within color_dist_th of the
+    // area-weighted mean color of the star.
+    double inv_w = 1.0 / w_sum;
+    Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
+    for (auto e : star) {
+        if (e->c.dist(avg_col) > color_dist_th)
+            return false;
+    }
+
+    // Criterion (2): every e's adjacent-averaged cross-product vector cp_e has
+    // cosine similarity >= merge_cos_thresh with the area-weighted mean vector.
     if (sum_cp.length() < 1e-12)
         return false;
     Vec3 avg_cp = sum_cp;
