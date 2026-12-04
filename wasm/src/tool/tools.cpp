@@ -112,46 +112,56 @@ void Brush::mix()
 {
     double s = std::max(0.0, std::min(1.0, mix_intensity)); // 1 - q
     double q = 1.0 - s;
-    double p = 0.5 * s;
 
     double r_can = view->uni_can_s(radius);
     auto m_can = view->scr_can_p(cursor);
 
     std::vector<Edge*> star_edges;
-    std::vector<Col> next_cols;
 
     for (auto n : com->ns) {
         if ((n->p() - m_can).l2() > r_can)
             continue;
 
         star_edges.clear();
-        next_cols.clear();
+        double w_sum = 0.0;
+        double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
 
         for (auto e : *n) {
             if (!e->t || e->t->invalid())
                 continue;
 
-            Edge* sn = e->snxt();
+            double a_next = (double)e->t->area();
+            if (a_next <= 0.0) continue;
+
             Edge* sp = e->sprv();
+            double a_prev = (sp && sp->t && !sp->t->invalid()) ? (double)sp->t->area() : 0.0;
+            if (a_prev < 0.0) a_prev = 0.0;
 
-            Col ce = e->c;
-            Col c_sn = (sn && sn->t && !sn->t->invalid()) ? sn->c : ce;
-            Col c_sp = (sp && sp->t && !sp->t->invalid()) ? sp->c : ce;
-
-            Col mixed(
-                ce.r * q + c_sn.r * p + c_sp.r * p,
-                ce.g * q + c_sn.g * p + c_sp.g * p,
-                ce.b * q + c_sn.b * p + c_sp.b * p,
-                ce.a * q + c_sn.a * p + c_sp.a * p
-            );
+            double w_e = a_next + a_prev;
+            if (w_e <= 0.0) continue;
 
             star_edges.push_back(e);
-            next_cols.push_back(mixed);
+            w_sum += w_e;
+            sr += e->c.r * w_e;
+            sg += e->c.g * w_e;
+            sb += e->c.b * w_e;
+            sa += e->c.a * w_e;
         }
 
-        for (size_t i = 0; i < star_edges.size(); ++i) {
-            star_edges[i]->c = next_cols[i];
-            star_edges[i]->t->sync_color();
+        if (star_edges.empty() || w_sum <= 1e-12)
+            continue;
+
+        double inv_w = 1.0 / w_sum;
+        Col star_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
+
+        for (auto e : star_edges) {
+            e->c = Col(
+                e->c.r * q + star_col.r * s,
+                e->c.g * q + star_col.g * s,
+                e->c.b * q + star_col.b * s,
+                e->c.a * q + star_col.a * s
+            );
+            e->t->sync_color();
         }
     }
 }

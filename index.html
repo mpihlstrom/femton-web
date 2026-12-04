@@ -61,7 +61,7 @@
             <span>Blending</span>
             <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
           </label>
-          <label class="slider-row" title="Mix intensity (1 − q), weights are q / p / p with p = (1 − q) / 2">
+          <label class="slider-row" title="Mix intensity (1 − q): blends each half-edge e toward the star's area-weighted mean color">
             <span>Mix <strong id="val-mix">0.050</strong></span>
             <input id="slider-mix" type="range" min="0" max="1000" step="5" value="50" />
           </label>
@@ -71,7 +71,7 @@
           </label>
           <div class="check-grid">
             <label><input type="checkbox" data-action="blend" /> blend</label>
-            <label title="Mix each half-edge with 2.5% snxt + 2.5% sprv"><input type="checkbox" data-action="mix" /> mix</label>
+            <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" /> mix</label>
             <label><input type="checkbox" data-action="drop" /> drop</label>
             <label><input type="checkbox" data-action="rub" /> rub</label>
             <label><input type="checkbox" data-action="push" checked /> push</label>

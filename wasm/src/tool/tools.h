@@ -25,7 +25,7 @@ struct Brush : Tool {
     static constexpr double default_brush_radius = 0.15;
     static constexpr double min_split_len_factor = 3;
     double blend_dist_th = 0.0;
-    double mix_intensity = 0.05; // 1 - q, where weights are q / p / p with p = (1 - q) / 2
+    double mix_intensity = 0.05; // 1 - q: blend each half-edge e with star's area-weighted mean color
 
     enum Actions {
         Drop = 1<<1,
