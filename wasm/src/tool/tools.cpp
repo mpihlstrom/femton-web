@@ -110,6 +110,10 @@ void Brush::blend()
 
 void Brush::mix()
 {
+    double s = std::max(0.0, std::min(1.0, mix_intensity)); // 1 - q
+    double q = 1.0 - s;
+    double p = 0.5 * s;
+
     double r_can = view->uni_can_s(radius);
     auto m_can = view->scr_can_p(cursor);
 
@@ -135,10 +139,10 @@ void Brush::mix()
             Col c_sp = (sp && sp->t && !sp->t->invalid()) ? sp->c : ce;
 
             Col mixed(
-                ce.r * 0.95 + c_sn.r * 0.025 + c_sp.r * 0.025,
-                ce.g * 0.95 + c_sn.g * 0.025 + c_sp.g * 0.025,
-                ce.b * 0.95 + c_sn.b * 0.025 + c_sp.b * 0.025,
-                ce.a * 0.95 + c_sn.a * 0.025 + c_sp.a * 0.025
+                ce.r * q + c_sn.r * p + c_sp.r * p,
+                ce.g * q + c_sn.g * p + c_sp.g * p,
+                ce.b * q + c_sn.b * p + c_sp.b * p,
+                ce.a * q + c_sn.a * p + c_sp.a * p
             );
 
             star_edges.push_back(e);

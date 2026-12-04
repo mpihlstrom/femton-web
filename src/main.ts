@@ -35,6 +35,8 @@ async function boot() {
   const inputColor = document.getElementById('input-color') as HTMLInputElement;
   const colorSwatch = document.getElementById('color-swatch') as HTMLSpanElement;
   const sliderBlend = document.getElementById('slider-blend') as HTMLInputElement;
+  const sliderMix = document.getElementById('slider-mix') as HTMLInputElement;
+  const valMix = document.getElementById('val-mix') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
   const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
   const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
@@ -411,6 +413,14 @@ async function boot() {
     const v = 1.0 - Number(sliderBlend.value) / 1000.0;
     engine.setBlendDistTh(v);
   });
+
+  const syncMixIntensity = () => {
+    const v = Number(sliderMix.value) / 1000.0;
+    valMix.textContent = v.toFixed(3);
+    engine.setMixIntensity(v);
+  };
+  sliderMix.addEventListener('input', syncMixIntensity);
+  syncMixIntensity();
 
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);
