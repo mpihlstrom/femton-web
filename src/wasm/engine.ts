@@ -78,6 +78,8 @@ interface FemtonWasmModule {
   _femton_set_blend_dist_th(v: number): void;
   _femton_set_mix_intensity(v: number): void;
   _femton_get_mix_intensity(): number;
+  _femton_set_smooth_scale(v: number): void;
+  _femton_get_smooth_scale(): number;
   _femton_get_cursor_radius(): number;
   _femton_set_cursor_radius(r: number): void;
 
@@ -224,6 +226,14 @@ export class FemtonEngine {
 
   getMixIntensity(): number {
     return this.mod._femton_get_mix_intensity();
+  }
+
+  setSmoothScale(v: number): void {
+    this.mod._femton_set_smooth_scale(v);
+  }
+
+  getSmoothScale(): number {
+    return this.mod._femton_get_smooth_scale();
   }
 
   getCursorRadius(): number {

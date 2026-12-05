@@ -37,6 +37,8 @@ async function boot() {
   const sliderBlend = document.getElementById('slider-blend') as HTMLInputElement;
   const sliderMix = document.getElementById('slider-mix') as HTMLInputElement;
   const valMix = document.getElementById('val-mix') as HTMLElement;
+  const sliderSmooth = document.getElementById('slider-smooth') as HTMLInputElement;
+  const valSmooth = document.getElementById('val-smooth') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
   const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
   const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
@@ -432,6 +434,14 @@ async function boot() {
   };
   sliderMix.addEventListener('input', syncMixIntensity);
   syncMixIntensity();
+
+  const syncSmoothScale = () => {
+    const v = Number(sliderSmooth.value) / 1000.0;
+    valSmooth.textContent = v.toFixed(3);
+    engine.setSmoothScale(v);
+  };
+  sliderSmooth.addEventListener('input', syncSmoothScale);
+  syncSmoothScale();
 
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);

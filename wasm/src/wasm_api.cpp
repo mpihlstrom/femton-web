@@ -255,6 +255,18 @@ double femton_get_mix_intensity() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_smooth_scale(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    brush.smooth_scale = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_smooth_scale() {
+    return brush.smooth_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
 double femton_get_cursor_radius() {
     return mousetool ? mousetool->radius : 0.15;
 }

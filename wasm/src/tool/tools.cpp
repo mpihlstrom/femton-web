@@ -364,31 +364,34 @@ void Brush::change_blur()
 }
 
 void Brush::smooth() {
+    double scale = std::max(0.0, std::min(1.0, smooth_scale));
+    if (scale <= 0.0) return;
+
     double canvas_radius = view->uni_can_s(radius);
+    Vec2 cur_can = view->scr_can_p(cursor);
 
     for (auto n : com->ns) {
-        Vec2 n_cur(view->scr_can_p(cursor) - Vec2(n->cp));
-        if (n_cur.length() < canvas_radius) {
-            Vec2 v;
-            int count = 0;
+        if (n->type == Node::Corner || n->type == Node::Padding)
+            continue;
+        if ((cur_can - Vec2(n->cp)).length() >= canvas_radius)
+            continue;
 
-            for (auto e : *n) {
-                Vec2 n_nxt(view->scr_can_p(cursor) - Vec2(e->nxt->n->cp));
-                if (n_nxt.length() > canvas_radius)
-                    continue;
-                if (!e->line())
-                    continue;
-                v += e->v();
-                ++count;
-            }
-            if (count <= 0)
+        Vec2 v;
+        int count = 0;
+
+        for (auto e : *n) {
+            if (e->nxt->n->type == Node::Padding)
                 continue;
-            v /= (double)count;
-            v.norm();
-            v *= com->ev_quant;
-
-            com->move(*n, (Vec2(n->cp) + v).round());
+            if (!e->line())
+                continue;
+            v += e->v();
+            ++count;
         }
+        if (count <= 0)
+            continue;
+
+        v = (v / (double)count) * scale;
+        com->move(*n, (Vec2(n->cp) + v).round());
     }
 
     com->move_nodes();
