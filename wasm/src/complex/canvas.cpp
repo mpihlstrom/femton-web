@@ -102,12 +102,12 @@ bool Complex::can_merge_star(Node* n) const
     if (w_sum <= 1e-12)
         return false;
 
-    // Criterion (1): every regular half-edge e is within color_dist_th of the
+    // Criterion (1): every regular half-edge e is within merge_color_dist_th of the
     // area-weighted mean color of the star.
     double inv_w = 1.0 / w_sum;
     Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
     for (auto e : star) {
-        if (e->c.dist(avg_col) > color_dist_th)
+        if (e->c.dist(avg_col) > merge_color_dist_th)
             return false;
     }
 

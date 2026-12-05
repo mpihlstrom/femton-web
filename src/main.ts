@@ -38,6 +38,8 @@ async function boot() {
   const sliderMix = document.getElementById('slider-mix') as HTMLInputElement;
   const valMix = document.getElementById('val-mix') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
+  const sliderMergeCol = document.getElementById('slider-merge-col') as HTMLInputElement;
+  const valMergeCol = document.getElementById('val-merge-col') as HTMLElement;
   const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
   const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
   const sliderContrast = document.getElementById('slider-contrast') as HTMLInputElement;
@@ -475,6 +477,14 @@ async function boot() {
     engine.automata();
     markDirty(true);
   });
+  const syncMergeCol = () => {
+    const v = Number(sliderMergeCol.value) / 1000.0;
+    valMergeCol.textContent = v.toFixed(3);
+    engine.setMergeColorDistTh(v);
+  };
+  sliderMergeCol.addEventListener('input', syncMergeCol);
+  syncMergeCol();
+
   const syncMergeCos = () => {
     const v = Number(sliderMergeCos.value) / 1000.0;
     valMergeCos.textContent = v.toFixed(3);

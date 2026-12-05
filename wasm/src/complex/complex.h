@@ -58,6 +58,7 @@ struct Complex {
     const double ar_quant;
     const double purge_cos_thresh;
     double merge_cos_thresh;
+    double merge_color_dist_th;
 
     friend struct State;
     Complex(bool configure = false);

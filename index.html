@@ -94,6 +94,10 @@
             <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
             <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
           </div>
+          <label class="slider-row" title="Maximum color distance from star mean color to allow vertex merge">
+            <span>Merge col <strong id="val-merge-col">0.001</strong></span>
+            <input id="slider-merge-col" type="range" min="0" max="500" step="1" value="1" />
+          </label>
           <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge">
             <span>Merge cos <strong id="val-merge-cos">0.995</strong></span>
             <input id="slider-merge-cos" type="range" min="700" max="1000" step="1" value="995" />
