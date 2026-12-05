@@ -59,6 +59,7 @@ struct Complex {
     const double purge_cos_thresh;
     double merge_cos_thresh;
     double merge_color_dist_th;
+    double automata_scale;
 
     friend struct State;
     Complex(bool configure = false);
