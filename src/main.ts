@@ -598,6 +598,14 @@ async function boot() {
     inputFileImage.click();
   });
 
+  document.getElementById('btn-reload-image')?.addEventListener('click', async () => {
+    if (loadedImgElement) {
+      applyLoadedImage();
+    } else if (selectImage.value) {
+      await loadImageUrl(selectImage.value);
+    }
+  });
+
   inputFileImage.addEventListener('change', async () => {
     const file = inputFileImage.files?.[0];
     if (file) await loadImageFile(file);
