@@ -107,6 +107,8 @@ interface FemtonWasmModule {
   _femton_get_merge_cos_thresh(): number;
   _femton_set_merge_color_dist_th(v: number): void;
   _femton_get_merge_color_dist_th(): number;
+  _femton_set_color_dist_th(v: number): void;
+  _femton_get_color_dist_th(): number;
 
   _femton_prepare_frame(): void;
   _femton_get_surface_ptr(): number;
@@ -326,6 +328,14 @@ export class FemtonEngine {
 
   getMergeColorDistTh(): number {
     return this.mod._femton_get_merge_color_dist_th();
+  }
+
+  setColorDistTh(v: number): void {
+    this.mod._femton_set_color_dist_th(v);
+  }
+
+  getColorDistTh(): number {
+    return this.mod._femton_get_color_dist_th();
   }
 
   prepareFrame(): {

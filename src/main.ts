@@ -38,6 +38,8 @@ async function boot() {
   const sliderMix = document.getElementById('slider-mix') as HTMLInputElement;
   const valMix = document.getElementById('val-mix') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
+  const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
+  const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
   const sliderMergeCol = document.getElementById('slider-merge-col') as HTMLInputElement;
   const valMergeCol = document.getElementById('val-merge-col') as HTMLElement;
   const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
@@ -230,8 +232,15 @@ async function boot() {
     }
   };
 
-  // Load default preset (matching C:\femton\src\config.json "load": "out")
-  const loadedDefault = await loadPresetUrl('presets/out.qua');
+  // Load default image (eclipse.jpg at 256 px), falling back to out.qua if unavailable
+  let loadedDefault = false;
+  try {
+    await loadImageUrl('images/eclipse.jpg');
+    selectImage.value = 'images/eclipse.jpg';
+    loadedDefault = true;
+  } catch {
+    loadedDefault = await loadPresetUrl('presets/out.qua');
+  }
   if (!loadedDefault) {
     selectPreset.value = 'new';
   }
@@ -477,11 +486,24 @@ async function boot() {
     engine.automata();
     markDirty(true);
   });
+  const expColorThreshold = (sliderVal: number): number => {
+    const u = sliderVal / 1000.0;
+    return u <= 0 ? 0.0 : 1e-4 * Math.pow(5000.0, u);
+  };
+  const fmtColorThreshold = (v: number): string => (v < 0.01 ? v.toFixed(4) : v.toFixed(3));
+
+  const syncContourCol = (redraw: boolean) => {
+    const v = expColorThreshold(Number(sliderContourCol.value));
+    valContourCol.textContent = fmtColorThreshold(v);
+    engine.setColorDistTh(v);
+    if (redraw) markDirty(true);
+  };
+  sliderContourCol.addEventListener('input', () => syncContourCol(true));
+  syncContourCol(false);
+
   const syncMergeCol = () => {
-    const u = Number(sliderMergeCol.value) / 1000.0;
-    // Exponential scale: u=0 -> 0.0, u in (0, 1] -> 1e-4 * (0.5 / 1e-4)^u  (0.0001 .. 0.500)
-    const v = u <= 0 ? 0.0 : 1e-4 * Math.pow(5000.0, u);
-    valMergeCol.textContent = v < 0.01 ? v.toFixed(4) : v.toFixed(3);
+    const v = expColorThreshold(Number(sliderMergeCol.value));
+    valMergeCol.textContent = fmtColorThreshold(v);
     engine.setMergeColorDistTh(v);
   };
   sliderMergeCol.addEventListener('input', syncMergeCol);

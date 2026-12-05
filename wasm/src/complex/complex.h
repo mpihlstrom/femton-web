@@ -53,7 +53,7 @@ struct Complex {
     };
 
     const int Units;
-    const double color_dist_th;
+    double color_dist_th;
     const double ev_quant;
     const double ar_quant;
     const double purge_cos_thresh;

@@ -27,31 +27,33 @@
           <span class="brand-sub">WASM + WebGL 2</span>
         </header>
 
-        <section class="panel-group">
-          <h3>View</h3>
-          <div class="btn-row">
-            <button id="btn-camera" class="tool-btn" data-tool="2" title="Camera tool (C)">Camera</button>
-            <button id="btn-reset" title="Reset camera view (0)">Reset</button>
+        <section class="panel-group compact-top">
+          <div class="compact-cols">
+            <div class="compact-col">
+              <h3>View</h3>
+              <div class="btn-row">
+                <button id="btn-camera" class="tool-btn compact-btn" data-tool="2" title="Camera tool (C)">Cam</button>
+                <button id="btn-reset" class="compact-btn" title="Reset camera view (0)">Reset</button>
+              </div>
+            </div>
+            <div class="compact-col">
+              <h3>Color</h3>
+              <div class="color-row">
+                <label class="color-swatch-wrap" title="Pick brush color">
+                  <input id="input-color" type="color" value="#ffffff" />
+                  <span id="color-swatch"></span>
+                </label>
+                <button id="btn-random-color" class="compact-btn" title="Random color (R)">Rand</button>
+              </div>
+            </div>
           </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Color</h3>
-          <div class="color-row">
-            <label class="color-swatch-wrap" title="Pick brush color">
-              <input id="input-color" type="color" value="#ffffff" />
-              <span id="color-swatch"></span>
-            </label>
-            <button id="btn-random-color" title="Random color (R)">Random</button>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Tools</h3>
-          <div class="btn-col">
-            <button id="btn-colorpicker" class="tool-btn" data-tool="3" title="Pick color from canvas">Colorpicker</button>
-            <button id="btn-pincers" class="tool-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
-            <button id="btn-brush" class="tool-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
+          <div class="compact-col">
+            <h3>Tools</h3>
+            <div class="btn-row-3">
+              <button id="btn-brush" class="tool-btn compact-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
+              <button id="btn-pincers" class="tool-btn compact-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
+              <button id="btn-colorpicker" class="tool-btn compact-btn" data-tool="3" title="Pick color from canvas">Picker</button>
+            </div>
           </div>
         </section>
 
@@ -71,10 +73,10 @@
           </label>
           <div class="check-grid">
             <label><input type="checkbox" data-action="blend" /> blend</label>
-            <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" /> mix</label>
+            <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" checked /> mix</label>
             <label><input type="checkbox" data-action="drop" /> drop</label>
-            <label><input type="checkbox" data-action="rub" /> rub</label>
-            <label><input type="checkbox" data-action="push" checked /> push</label>
+            <label><input type="checkbox" data-action="rub" checked /> rub</label>
+            <label><input type="checkbox" data-action="push" /> push</label>
             <label><input type="checkbox" data-action="timer" checked /> timer</label>
             <label><input type="checkbox" data-action="contrast" /> contrast</label>
             <label><input type="checkbox" data-action="blur" /> blur</label>
@@ -94,6 +96,10 @@
             <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
             <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
           </div>
+          <label class="slider-row" title="General color distance threshold for contour/line edges (exponential scale)">
+            <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
+            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="270" />
+          </label>
           <label class="slider-row" title="Maximum color distance from star mean color to allow vertex merge (exponential scale)">
             <span>Merge col <strong id="val-merge-col">0.0010</strong></span>
             <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="270" />
@@ -135,7 +141,7 @@
             <select id="select-image">
               <option value="">— pick image —</option>
               <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
-              <option value="images/eclipse.jpg">eclipse.jpg</option>
+              <option value="images/eclipse.jpg" selected>eclipse.jpg</option>
               <option value="images/pepper3.png">pepper3.png</option>
             </select>
           </label>
@@ -144,10 +150,10 @@
             <select id="select-max-dim">
               <option value="48">48 px</option>
               <option value="64">64 px</option>
-              <option value="96" selected>96 px</option>
+              <option value="96">96 px</option>
               <option value="128">128 px</option>
               <option value="160">160 px</option>
-              <option value="256">256 px</option>
+              <option value="256" selected>256 px</option>
               <option value="0">Original</option>
             </select>
           </label>
