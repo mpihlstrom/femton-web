@@ -98,7 +98,7 @@ void Brush::blend()
                 g_blend_rgba[idx + 3] / 255.0
             );
 
-            if (col.dist(e->c) >= blend_dist_th) {
+            if (col.dist(e->c) >= blend_dist_th * 259.0) {
                 double a = e->c.a;
                 e->c = col;
                 e->c.a = a;

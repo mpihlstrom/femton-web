@@ -508,9 +508,14 @@ async function boot() {
   });
   const expColorThreshold = (sliderVal: number): number => {
     const u = sliderVal / 1000.0;
-    return u <= 0 ? 0.0 : 1e-4 * Math.pow(5000.0, u);
+    // Exponential scale for CIE76 Delta E: u=0 -> 0.0, u in (0, 1] -> 0.01 * (259 / 0.01)^u (0.01 .. 259.0)
+    return u <= 0 ? 0.0 : 0.01 * Math.pow(25900.0, u);
   };
-  const fmtColorThreshold = (v: number): string => (v < 0.01 ? v.toFixed(4) : v.toFixed(3));
+  const fmtColorThreshold = (v: number): string => {
+    if (v < 0.1) return v.toFixed(3);
+    if (v < 10.0) return v.toFixed(2);
+    return v.toFixed(1);
+  };
 
   const syncContourCol = (redraw: boolean) => {
     const v = expColorThreshold(Number(sliderContourCol.value));

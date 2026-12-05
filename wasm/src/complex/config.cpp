@@ -17,12 +17,12 @@ Complex::Move Complex::str_to_move(std::string str) {
 
 Complex::Complex(bool configure) :
     Units(1024*4),
-    color_dist_th(0.012),
+    color_dist_th(3.0),
     ev_quant(0.025 * Units),
     ar_quant(ev_quant*ev_quant * 1),
     purge_cos_thresh(-0.99995),
     merge_cos_thresh(0.996),
-    merge_color_dist_th(0.0001),
+    merge_color_dist_th(0.05),
     ns(&nodes),
     ts(&trigons),
     move_mode(Concur),

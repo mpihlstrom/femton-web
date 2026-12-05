@@ -42,8 +42,9 @@ bool Complex::can_merge_star(Node* n) const
         ef.norm();
         ge.norm();
 
-        Vec3 v1(ef, e->c.dist(f->c));
-        Vec3 v2(ge, g->c.dist(e->c));
+        // Normalize Delta E 1976 (~0..259) to [0..1] to match unit 2D edge vectors ef, ge
+        Vec3 v1(ef, e->c.dist(f->c) / 259.0);
+        Vec3 v2(ge, g->c.dist(e->c) / 259.0);
         Vec3 cp = v1 ^ v2;
         if (cp.length() < 1e-12) return false;
         cp.norm();

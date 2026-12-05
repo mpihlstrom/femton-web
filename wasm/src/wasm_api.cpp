@@ -41,8 +41,8 @@ static std::vector<EdgeVertex> g_edges_buf;
 static std::vector<uint8_t> g_export_buf;
 static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
 static double g_merge_cos_thresh = 0.996;
-static double g_merge_color_dist_th = 0.0001;
-static double g_color_dist_th = 0.012;
+static double g_merge_color_dist_th = 0.05;
+static double g_color_dist_th = 3.0;
 
 static void init_default_canvas() {
     if (com) delete com;
@@ -446,7 +446,7 @@ double femton_get_merge_cos_thresh() {
 EMSCRIPTEN_KEEPALIVE
 void femton_set_merge_color_dist_th(double v) {
     if (v < 0.0) v = 0.0;
-    if (v > 1.0) v = 1.0;
+    if (v > 259.0) v = 259.0;
     g_merge_color_dist_th = v;
     if (com) com->merge_color_dist_th = v;
 }
@@ -459,7 +459,7 @@ double femton_get_merge_color_dist_th() {
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_dist_th(double v) {
     if (v < 0.0) v = 0.0;
-    if (v > 1.0) v = 1.0;
+    if (v > 259.0) v = 259.0;
     g_color_dist_th = v;
     if (com) {
         com->color_dist_th = v;

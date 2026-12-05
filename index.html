@@ -104,13 +104,13 @@
             <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
             <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
           </div>
-          <label class="slider-row" title="General color distance threshold for contour/line edges (exponential scale)">
-            <span>Contour col <strong id="val-contour-col">0.012</strong></span>
+          <label class="slider-row" title="General Delta E 1976 color distance threshold for contour/line edges (0–259, exponential scale)">
+            <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
             <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="562" />
           </label>
-          <label class="slider-row" title="Maximum color distance from star mean color to allow vertex merge (exponential scale)">
-            <span>Merge col <strong id="val-merge-col">0.0001</strong></span>
-            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="1" />
+          <label class="slider-row" title="Maximum Delta E 1976 color distance from star mean color to allow vertex merge (0–259, exponential scale)">
+            <span>Merge ΔE <strong id="val-merge-col">0.050</strong></span>
+            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="158" />
           </label>
           <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge (inverted exponential scale for high-range precision)">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>

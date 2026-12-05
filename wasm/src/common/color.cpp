@@ -1,6 +1,7 @@
 #include "common.h"
 #include "common/color.h"
 #include "util.h"
+#include <cmath>
 
 const Col Col::Red(1,0,0), Col::Yellow(1,1,0), Col::Green(0,1,0), Col::Cyan(0,1,1), Col::Blue(0,0,1), Col::Magenta(1,0,1), Col::White(1,1,1),  Col::Black(0,0,0);
 const Col Col::Orange(1,0.5,0);
@@ -41,10 +42,57 @@ bool Col::operator==(Col const& b) const {
     return dist(b) < 0.0001;
 }
 
-double Col::dist(Col const& s) const {
-    //return sqrt(0.21267*0.21267*(s.r-r)*(s.r-r) + 0.71516*0.71516*(s.g-g)*(s.g-g) + 0.07217*0.07217*(s.b-b)*(s.b-b) + (s.a-a)*(s.a-a));
-    return sqrt(((s.r*s.a-r*a)*(s.r*s.a-r*a) + (s.g*s.a-g*a)*(s.g*s.a-g*a) + (s.b*s.a-b*a)*(s.b*s.a-b*a))/3.0);
+namespace {
 
+inline double srgb_to_linear(double c) {
+    if (c <= 0.0) return 0.0;
+    if (c >= 1.0) return 1.0;
+    return (c <= 0.04045) ? (c / 12.92) : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+inline double lab_f(double t) {
+    constexpr double EPS = 216.0 / 24389.0;    // (6/29)^3
+    constexpr double KAPPA = 841.0 / 108.0;    // 1 / (3 * (6/29)^2)
+    constexpr double OFFSET = 4.0 / 29.0;
+    return (t > EPS) ? std::cbrt(t) : (KAPPA * t + OFFSET);
+}
+
+inline void rgb_to_lab(double r, double g, double b, double& L, double& A, double& B) {
+    double rl = srgb_to_linear(r);
+    double gl = srgb_to_linear(g);
+    double bl = srgb_to_linear(b);
+
+    // Linear sRGB -> CIE XYZ (D65, 2 deg observer) normalized by reference white (Xn, Yn, Zn)
+    double xr = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
+    double yr = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl);
+    double zr = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
+
+    double fx = lab_f(xr);
+    double fy = lab_f(yr);
+    double fz = lab_f(zr);
+
+    L = 116.0 * fy - 16.0;
+    A = 500.0 * (fx - fy);
+    B = 200.0 * (fy - fz);
+}
+
+} // namespace
+
+// CIE76 (Delta E 1976) perceptual color distance in CIELAB (~0..259 for sRGB)
+double Col::dist(Col const& s) const {
+    double r1 = r * a, g1 = g * a, b1 = b * a;
+    double r2 = s.r * s.a, g2 = s.g * s.a, b2 = s.b * s.a;
+    if (r1 == r2 && g1 == g2 && b1 == b2)
+        return 0.0;
+
+    double L1, A1, B1, L2, A2, B2;
+    rgb_to_lab(r1, g1, b1, L1, A1, B1);
+    rgb_to_lab(r2, g2, b2, L2, A2, B2);
+
+    double dL = L2 - L1;
+    double dA = A2 - A1;
+    double dB = B2 - B1;
+    return std::sqrt(dL * dL + dA * dA + dB * dB);
 }
 
 Col Col::h120() const {

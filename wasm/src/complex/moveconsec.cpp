@@ -91,7 +91,7 @@ void Core::inherit_collapse_color(Edge* e, Node* moving, Node* target) {
     if (cnt < 2) return;
     double inv = 1.0 / (double)cnt;
     Col avg(sr * inv, sg * inv, sb * inv, sa * inv);
-    double th = com ? com->color_dist_th : (0.25 / 255.0);
+    double th = com ? com->color_dist_th : 3.0;
     for (auto i = moving->begin(); i != moving->begin(); ++i) {
         Edge* ne = *i;
         if (!ne->t || ne->t->invalid()) continue;
