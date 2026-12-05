@@ -478,8 +478,10 @@ async function boot() {
     markDirty(true);
   });
   const syncMergeCol = () => {
-    const v = Number(sliderMergeCol.value) / 1000.0;
-    valMergeCol.textContent = v.toFixed(3);
+    const u = Number(sliderMergeCol.value) / 1000.0;
+    // Exponential scale: u=0 -> 0.0, u in (0, 1] -> 1e-4 * (0.5 / 1e-4)^u  (0.0001 .. 0.500)
+    const v = u <= 0 ? 0.0 : 1e-4 * Math.pow(5000.0, u);
+    valMergeCol.textContent = v < 0.01 ? v.toFixed(4) : v.toFixed(3);
     engine.setMergeColorDistTh(v);
   };
   sliderMergeCol.addEventListener('input', syncMergeCol);

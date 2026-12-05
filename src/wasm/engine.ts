@@ -136,11 +136,12 @@ export class FemtonEngine {
 
   static async create(): Promise<FemtonEngine> {
     const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
-    const jsUrl = new URL('femton.js', baseUrl).href;
+    const bust = import.meta.env.DEV ? `?t=${Date.now()}` : '';
+    const jsUrl = new URL(`femton.js${bust}`, baseUrl).href;
     const factoryMod = await import(/* @vite-ignore */ jsUrl);
     const createFemtonModule = factoryMod.default as (opts?: Record<string, unknown>) => Promise<FemtonWasmModule>;
     const mod = await createFemtonModule({
-      locateFile: (path: string) => new URL(path, baseUrl).href,
+      locateFile: (path: string) => new URL(`${path}${bust}`, baseUrl).href,
     });
     return new FemtonEngine(mod);
   }
