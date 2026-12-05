@@ -64,31 +64,31 @@
             <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
           </label>
           <label class="slider-row" title="Mix intensity (1 − q): blends each half-edge e toward the star's area-weighted mean color">
-            <span>Mix <strong id="val-mix">0.050</strong></span>
-            <input id="slider-mix" type="range" min="0" max="1000" step="5" value="50" />
+            <span>Mix <strong id="val-mix">0.120</strong></span>
+            <input id="slider-mix" type="range" min="0" max="1000" step="5" value="120" />
           </label>
           <label class="slider-row" title="Contour-edge mix [0, 1]: when e is a contour, blends e toward e->nxt">
-            <span>Mix cntr <strong id="val-mix-contour">0.000</strong></span>
-            <input id="slider-mix-contour" type="range" min="0" max="1000" step="5" value="0" />
+            <span>Mix cntr <strong id="val-mix-contour">0.365</strong></span>
+            <input id="slider-mix-contour" type="range" min="0" max="1000" step="5" value="365" />
           </label>
           <label class="slider-row" title="Smooth scale factor [0, 1] applied to mean contour vector in each star">
-            <span>Smooth <strong id="val-smooth">0.250</strong></span>
-            <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="250" />
+            <span>Smooth <strong id="val-smooth">0.120</strong></span>
+            <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="120" />
           </label>
           <label class="slider-row">
             <span>Radius</span>
-            <input id="slider-radius" type="range" min="10" max="600" value="150" />
+            <input id="slider-radius" type="range" min="10" max="600" value="230" />
           </label>
           <div class="check-grid">
             <label><input type="checkbox" data-action="blend" /> blend</label>
             <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" checked /> mix</label>
             <label><input type="checkbox" data-action="drop" /> drop</label>
-            <label><input type="checkbox" data-action="rub" checked /> rub</label>
+            <label><input type="checkbox" data-action="rub" /> rub</label>
             <label><input type="checkbox" data-action="push" /> push</label>
             <label><input type="checkbox" data-action="timer" checked /> timer</label>
             <label><input type="checkbox" data-action="contrast" /> contrast</label>
             <label><input type="checkbox" data-action="blur" /> blur</label>
-            <label><input type="checkbox" data-action="smooth" /> smooth</label>
+            <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
           </div>
         </section>
 
@@ -105,16 +105,16 @@
             <button id="btn-automata" title="Step contour automata (Q)">Automata</button>
           </div>
           <label class="slider-row" title="General color distance threshold for contour/line edges (exponential scale)">
-            <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
-            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="270" />
+            <span>Contour col <strong id="val-contour-col">0.012</strong></span>
+            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="562" />
           </label>
           <label class="slider-row" title="Maximum color distance from star mean color to allow vertex merge (exponential scale)">
             <span>Merge col <strong id="val-merge-col">0.0001</strong></span>
             <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="1" />
           </label>
-          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge">
-            <span>Merge cos <strong id="val-merge-cos">0.995</strong></span>
-            <input id="slider-merge-cos" type="range" min="700" max="1000" step="1" value="995" />
+          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge (inverted exponential scale for high-range precision)">
+            <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
+            <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
           </label>
           <div class="btn-row">
             <button id="btn-purge" title="Merge eligible star vertices using color + cross-product criteria">Purge</button>

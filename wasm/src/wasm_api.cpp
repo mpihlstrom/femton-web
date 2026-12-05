@@ -40,9 +40,9 @@ static std::vector<SurfaceVertex> g_surface_buf;
 static std::vector<EdgeVertex> g_edges_buf;
 static std::vector<uint8_t> g_export_buf;
 static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
-static double g_merge_cos_thresh = 0.995;
+static double g_merge_cos_thresh = 0.996;
 static double g_merge_color_dist_th = 0.0001;
-static double g_color_dist_th = 0.25 / 255.0;
+static double g_color_dist_th = 0.012;
 
 static void init_default_canvas() {
     if (com) delete com;
@@ -99,7 +99,7 @@ void femton_init() {
     view->zrotzoom = Vec2(0.99, 0.0);
 
     brush_color = Col::White;
-    brush.set_actions(Brush::Mix | Brush::Rub | Brush::Timer);
+    brush.set_actions(Brush::Mix | Brush::Smooth | Brush::Timer);
     brush.blend_dist_th = 0.0;
     g_tool_id = 0;
     mousetool = &brush;

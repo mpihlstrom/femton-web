@@ -530,8 +530,10 @@ async function boot() {
   syncMergeCol();
 
   const syncMergeCos = () => {
-    const v = Number(sliderMergeCos.value) / 1000.0;
-    valMergeCos.textContent = v.toFixed(3);
+    const u = Number(sliderMergeCos.value) / 1000.0;
+    // Inverted exponential scale: u=1 -> 1.0000, u in [0, 1) -> 1 - 1e-4 * 3000^(1 - u)  (0.700 .. 0.9999)
+    const v = u >= 1.0 ? 1.0 : 1.0 - 1e-4 * Math.pow(3000.0, 1.0 - u);
+    valMergeCos.textContent = v >= 0.99 ? v.toFixed(4) : v.toFixed(3);
     engine.setMergeCosThresh(v);
   };
   sliderMergeCos.addEventListener('input', syncMergeCos);

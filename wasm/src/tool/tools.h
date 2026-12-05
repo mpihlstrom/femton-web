@@ -22,12 +22,12 @@ public:
 };
 
 struct Brush : Tool {
-    static constexpr double default_brush_radius = 0.15;
+    static constexpr double default_brush_radius = 0.23;
     static constexpr double min_split_len_factor = 3;
     double blend_dist_th = 0.0;
-    double mix_intensity = 0.05; // 1 - q: blend each half-edge e with star's area-weighted mean color
-    double mix_contour = 0.0;    // [0, 1]: when e is a contour, also blend e->c toward e->nxt->c
-    double smooth_scale = 0.25;  // scale factor [0, 1] for unnormalized mean contour-vector smoothing
+    double mix_intensity = 0.12; // 1 - q: blend each half-edge e with star's area-weighted mean color
+    double mix_contour = 0.365;  // [0, 1]: when e is a contour, also blend e->c toward e->nxt->c
+    double smooth_scale = 0.12;  // scale factor [0, 1] for unnormalized mean contour-vector smoothing
 
     enum Actions {
         Drop = 1<<1,
