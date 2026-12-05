@@ -255,6 +255,18 @@ double femton_get_mix_intensity() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_mix_contour(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    brush.mix_contour = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_mix_contour() {
+    return brush.mix_contour;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_smooth_scale(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
