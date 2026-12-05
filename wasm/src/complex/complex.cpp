@@ -288,8 +288,12 @@ Node* Complex::split_edge(Edge const* e, double f) {
 
 void Complex::randomize()
 {
-    for(auto t : ts)
-        t->set_color(Col::random());
+    for(auto t : ts) {
+        t->a.c = Col::random();
+        t->b.c = Col::random();
+        t->c.c = Col::random();
+        t->sync_color();
+    }
 }
 
 Tri* Complex::inside(Vec2i const& p) const {
