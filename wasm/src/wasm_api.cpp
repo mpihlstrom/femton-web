@@ -43,13 +43,21 @@ static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
 static double g_merge_cos_thresh = 0.996;
 static double g_merge_color_dist_th = 0.05;
 static double g_color_dist_th = 3.0;
+static double g_refract_len = 0.0125 * 4096.0 * Brush::min_split_len_factor; // 153.6 (half of original 307.2)
+
+static void apply_complex_params(Complex* c) {
+    if (!c) return;
+    c->color_dist_th = g_color_dist_th;
+    c->merge_cos_thresh = g_merge_cos_thresh;
+    c->merge_color_dist_th = g_merge_color_dist_th;
+    c->ev_quant = g_refract_len / (double)Brush::min_split_len_factor;
+    c->ar_quant = c->ev_quant * c->ev_quant;
+}
 
 static void init_default_canvas() {
     if (com) delete com;
     com = new Complex(true);
-    com->color_dist_th = g_color_dist_th;
-    com->merge_cos_thresh = g_merge_cos_thresh;
-    com->merge_color_dist_th = g_merge_color_dist_th;
+    apply_complex_params(com);
     selecttool.reset();
 
     std::vector<Tri*> tris;
@@ -474,6 +482,22 @@ double femton_get_color_dist_th() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_refract_len(double v) {
+    if (v < 3.2) v = 3.2;
+    if (v > 614.4) v = 614.4;
+    g_refract_len = v;
+    if (com) {
+        com->ev_quant = v / (double)Brush::min_split_len_factor;
+        com->ar_quant = com->ev_quant * com->ev_quant;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_refract_len() {
+    return com ? (com->ev_quant * (double)Brush::min_split_len_factor) : g_refract_len;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_prepare_frame() {
     if (!com) return;
     com->waste();
@@ -587,9 +611,7 @@ int femton_load_image(const uint8_t* rgba, int w, int h) {
     delete com;
     com = new_com;
     com->move_mode = prev_mode;
-    com->color_dist_th = g_color_dist_th;
-    com->merge_cos_thresh = g_merge_cos_thresh;
-    com->merge_color_dist_th = g_merge_color_dist_th;
+    apply_complex_params(com);
     com->color_to_line();
     selecttool.reset();
     femton_reset_view();
@@ -606,9 +628,7 @@ int femton_load_qua(const uint8_t* data, int len) {
     delete com;
     com = new_com;
     com->move_mode = prev_mode;
-    com->color_dist_th = g_color_dist_th;
-    com->merge_cos_thresh = g_merge_cos_thresh;
-    com->merge_color_dist_th = g_merge_color_dist_th;
+    apply_complex_params(com);
     com->color_to_line();
     selecttool.reset();
     request_redraw();

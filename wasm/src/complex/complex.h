@@ -54,8 +54,8 @@ struct Complex {
 
     const int Units;
     double color_dist_th;
-    const double ev_quant;
-    const double ar_quant;
+    double ev_quant;
+    double ar_quant;
     const double purge_cos_thresh;
     double merge_cos_thresh;
     double merge_color_dist_th;

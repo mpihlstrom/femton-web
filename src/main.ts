@@ -48,6 +48,8 @@ async function boot() {
   const valMergeCol = document.getElementById('val-merge-col') as HTMLElement;
   const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
   const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
+  const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
+  const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
   const sliderContrast = document.getElementById('slider-contrast') as HTMLInputElement;
   const sliderGaussian = document.getElementById('slider-gaussian') as HTMLInputElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
@@ -543,6 +545,16 @@ async function boot() {
   };
   sliderMergeCos.addEventListener('input', syncMergeCos);
   syncMergeCos();
+
+  const syncRefractLen = () => {
+    const u = Number(sliderRefractLen.value) / 1000.0;
+    // Exponential scale: 3.2 (0.1 px @ 256px) .. 614.4 (2x original 307.2); default u=0.736 -> 153.6 (0.5x original)
+    const v = 3.2 * Math.pow(192.0, u);
+    valRefractLen.textContent = v < 100.0 ? v.toFixed(1) : Math.round(v).toString();
+    engine.setRefractLen(v);
+  };
+  sliderRefractLen.addEventListener('input', syncRefractLen);
+  syncRefractLen();
 
   document.getElementById('btn-purge')?.addEventListener('click', () => {
     engine.purge();

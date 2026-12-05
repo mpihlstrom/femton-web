@@ -113,6 +113,8 @@ interface FemtonWasmModule {
   _femton_get_merge_color_dist_th(): number;
   _femton_set_color_dist_th(v: number): void;
   _femton_get_color_dist_th(): number;
+  _femton_set_refract_len(v: number): void;
+  _femton_get_refract_len(): number;
 
   _femton_prepare_frame(): void;
   _femton_get_surface_ptr(): number;
@@ -356,6 +358,14 @@ export class FemtonEngine {
 
   getColorDistTh(): number {
     return this.mod._femton_get_color_dist_th();
+  }
+
+  setRefractLen(v: number): void {
+    this.mod._femton_set_refract_len(v);
+  }
+
+  getRefractLen(): number {
+    return this.mod._femton_get_refract_len();
   }
 
   prepareFrame(): {
