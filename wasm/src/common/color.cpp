@@ -18,30 +18,6 @@ Uint32 Col::to32() const {
 	return PUT_RGBA(r*255.0, g*255.0, b*255.0, a*255.0);
 }
 
-double Col::i() const {
-	return intensity();
-}
-double Col::intensity() const {
-	return 0.21267*r + 0.71516*g + 0.07217*b;
-}
-
-void Col::delta(double d) {
-	r = r + d;
-	g = g + d;
-	b = b + d;
-//	clamp();
-}
-
-
-
-double Col::dist() const {
-    return sqrt(0.21267*0.21267*r*r + 0.71516*0.71516*g*g + 0.07217*0.07217*b*b);
-}
-
-bool Col::operator==(Col const& b) const {
-    return dist(b) < 0.0001;
-}
-
 namespace {
 
 inline double srgb_to_linear(double c) {
@@ -77,6 +53,41 @@ inline void rgb_to_lab(double r, double g, double b, double& L, double& A, doubl
 }
 
 } // namespace
+
+void Col::to_lab(double& L, double& A, double& B) const {
+    rgb_to_lab(r * a, g * a, b * a, L, A, B);
+}
+
+double Col::i() const {
+	return intensity();
+}
+
+// Perceptually uniform CIELAB Lightness L* normalized to [0, 1]
+double Col::intensity() const {
+    double rl = srgb_to_linear(r * a);
+    double gl = srgb_to_linear(g * a);
+    double bl = srgb_to_linear(b * a);
+    double yr = 0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl;
+    double L = 116.0 * lab_f(yr) - 16.0;
+    return L * 0.01;
+}
+
+void Col::delta(double d) {
+	r = r + d;
+	g = g + d;
+	b = b + d;
+//	clamp();
+}
+
+
+
+double Col::dist() const {
+    return dist(Col::Black);
+}
+
+bool Col::operator==(Col const& b) const {
+    return dist(b) < 0.0001;
+}
 
 // CIE76 (Delta E 1976) perceptual color distance in CIELAB (~0..259 for sRGB)
 double Col::dist(Col const& s) const {

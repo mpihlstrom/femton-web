@@ -32,19 +32,28 @@ bool Complex::can_merge_star(Node* n) const
     if (star.size() < 2)
         return false;
 
-    auto tri_cross = [](Edge* e, Vec3& out_cp) -> bool {
+    // Common local edge length scale for the star so 3D surface normals
+    // using signed CIELAB L* (intensity() in [0, 1]) are exact and scale-invariant
+    // (a planar L* gradient yields cosine == 1.0 even on irregular triangles).
+    double len_sum = 0.0;
+    for (auto e : star) {
+        len_sum += Vec2(e->nxt->n->cp - e->n->cp).l2();
+    }
+    double mean_len = len_sum / (double)star.size();
+    if (mean_len < 1e-12)
+        return false;
+    double inv_len = 1.0 / mean_len;
+
+    auto tri_cross = [inv_len](Edge* e, Vec3& out_cp) -> bool {
         if (!e || !e->t || e->t->invalid()) return false;
         Edge* f = e->nxt;
         Edge* g = e->prv;
-        Vec2 ef = Vec2(f->n->cp - e->n->cp);
-        Vec2 ge = Vec2(e->n->cp - g->n->cp);
+        Vec2 ef = Vec2(f->n->cp - e->n->cp) * inv_len;
+        Vec2 ge = Vec2(e->n->cp - g->n->cp) * inv_len;
         if (ef.l2() < 1e-12 || ge.l2() < 1e-12) return false;
-        ef.norm();
-        ge.norm();
 
-        // Normalize Delta E 1976 (~0..259) to [0..1] to match unit 2D edge vectors ef, ge
-        Vec3 v1(ef, e->c.dist(f->c) / 259.0);
-        Vec3 v2(ge, g->c.dist(e->c) / 259.0);
+        Vec3 v1(ef, f->c.intensity() - e->c.intensity());
+        Vec3 v2(ge, e->c.intensity() - g->c.intensity());
         Vec3 cp = v1 ^ v2;
         if (cp.length() < 1e-12) return false;
         cp.norm();

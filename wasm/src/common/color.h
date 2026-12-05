@@ -26,6 +26,7 @@ struct Col : Vec3 {
     Col semi() const;
     Col mono() const;
     double dist(Col const& b) const;
+    void to_lab(double& L, double& A, double& B) const;
     Uint32 to32() const;
     double intensity() const;
 	double i() const;
