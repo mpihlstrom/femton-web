@@ -133,7 +133,6 @@ Complex* State::load() {
             t->a.c = Col(edge_colors[i].ac);
             t->b.c = Col(edge_colors[i].bc);
             t->c.c = Col(edge_colors[i].cc);
-            t->sync_color();
         }
         cmplx->trigons.push_back(t);
         index_trigon_map[i] = t;

@@ -148,15 +148,12 @@ Node* Complex::split(Tri &t, Vec3 u) {
     t2.a.c = t1bc;
     t2.b.c = t1cc;
     t2.c.c = mix;
-    t2.sync_color();
 
     t3.a.c = t1cc;
     t3.b.c = t1ac;
     t3.c.c = mix;
-    t3.sync_color();
 
     t1.c.c = mix;
-    t1.sync_color();
 
     t2.a.w = t1.b.w;
     t3.a.w = t1.c.w;
@@ -248,22 +245,18 @@ Node* Complex::split_edge(Edge const* e, double f) {
     e->c = c_p1;
     e->nxt->c = c_o1;
     e->prv->c = c_s1;
-    t1->sync_color();
 
     t2->a.c = c_o1;
     t2->b.c = c_r1;
     t2->c.c = c_s1;
-    t2->sync_color();
 
     j->c = c_o3;
     j->nxt->c = c_p3;
     j->prv->c = c_q3;
-    t3->sync_color();
 
     t4->a.c = c_o3;
     t4->b.c = c_q3;
     t4->c.c = c_r3;
-    t4->sync_color();
     o->w_ = ow;
     o->contrast = ocontrast;
 

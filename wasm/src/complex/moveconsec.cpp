@@ -120,7 +120,6 @@ void Core::inherit_collapse_color(Edge* e, Node* moving, Node* target) {
         Edge* ne = *i;
         if (ne->t == et || ne->t == jt || !ne->t || ne->t->invalid()) continue;
         ne->c = target_col;
-        ne->t->sync_color();
     }
 }
 
@@ -238,6 +237,7 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->j->t->type = e->t->type;
+    j->t->color = e->t->color;
 
     if(e->n->entry() == e) --*e->n;
     e->n = j->prv->n;
@@ -251,12 +251,10 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     e->c = col_C;
     e->nxt->c = col_E;
     e->prv->c = col_F;
-    e->t->sync_color();
 
     j->c = col_F;
     j->nxt->c = col_D;
     j->prv->c = col_C;
-    j->t->sync_color();
 
     *i |= acw;
     *e |= bcw;
@@ -300,6 +298,7 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->t->type = j->t->type;
+    e->t->color = j->t->color;
 
     if(j->n->entry() == e->nxt) ++*j->n;
     e->nxt->n = j->prv->n;
@@ -313,12 +312,10 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     e->c = col_E;
     e->nxt->c = col_F;
     e->prv->c = col_C;
-    e->t->sync_color();
 
     j->c = col_D;
     j->nxt->c = col_C;
     j->prv->c = col_F;
-    j->t->sync_color();
 
     *e->prv->j |= acw;
     *j->j |= acw;
@@ -355,6 +352,7 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     }
 
     e->t->type = j->t->type;
+    e->t->color = j->t->color;
 
     if(j->n->entry() == e->nxt) ++*j->n;
     e->nxt->n = j->prv->n;
@@ -368,12 +366,10 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     e->c = col_A;
     e->nxt->c = col_F;
     e->prv->c = col_C;
-    e->t->sync_color();
 
     j->c = col_B;
     j->nxt->c = col_C;
     j->prv->c = col_F;
-    j->t->sync_color();
 
     *e->prv->j |= acw;
     *j->j |= acw;

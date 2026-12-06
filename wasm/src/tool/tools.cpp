@@ -103,7 +103,6 @@ void Brush::blend()
                 double a = e->c.a;
                 e->c = col;
                 e->c.a = a;
-                t->sync_color();
             }
         }
     }
@@ -164,7 +163,6 @@ void Brush::mix()
                     e->c.b * q + star_col.b * s,
                     e->c.a * q + star_col.a * s
                 );
-                e->t->sync_color();
             }
         }
     }
@@ -187,7 +185,6 @@ void Brush::mix()
         }
         for (auto& u : updates) {
             u.first->c = u.second;
-            u.first->t->sync_color();
         }
     }
 }
@@ -255,27 +252,32 @@ void Brush::rule()
     auto r = view->uni_can_s(radius);
     double dir_sign = (right && !left) ? -1.0 : 1.0;
 
+    // Chaos flow configuration (from 2018 blend.cpp edger_flat):
+    // Operates under the hood on Tri::color while rendering still uses Edge::c.
     for (auto n : com->ns) {
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
         if ((n->p() - m).l2() >= r)
             continue;
 
-        Vec2 sum;
+        Vec2 v;
         int count = 0;
         for (auto e : *n) {
-            if (e->nxt->n->type == Node::Padding)
+            if (epadding(e) || jpadding(e))
                 continue;
-            if (e->line())
-                continue;
-            sum += e->v();
-            ++count;
+
+            if (e->t->color.i() - e->j->t->color.i() > 0.0) {
+                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
+                ++count;
+            } else {
+                e->t->color += (e->j->t->color - e->t->color) * (0.5 * 0.3);
+            }
         }
-        if (count <= 0)
+        if (count < 1)
             continue;
 
-        Vec2 v = (sum / (double)count).rot90() * (scale * dir_sign);
-        com->move(*n, (Vec2(n->cp) + v).round());
+        v /= (double)count;
+        com->move(*n, (Vec2(n->cp) + v * (scale * dir_sign)).round());
     }
 
     com->move_nodes();
