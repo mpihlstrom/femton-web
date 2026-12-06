@@ -23,7 +23,7 @@ Complex::Complex(bool configure) :
     purge_cos_thresh(-0.99995),
     merge_cos_thresh(0.996),
     merge_color_dist_th(0.05),
-    automata_scale(0.5),
+    automata_scale(0.90),
     ns(&nodes),
     ts(&trigons),
     move_mode(Concur),

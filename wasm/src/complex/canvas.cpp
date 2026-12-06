@@ -293,38 +293,61 @@ bool Complex::automata()
 {
     ++automata_counter;
 
-    color_to_line();
-
-    // Kinetic cellular automaton rule:
-    // Take the mean vector of all non-contour edge vectors of each vertex,
-    // rotate it 90 degrees, and apply it (scaled) as the vertex movement vector.
+    // 1. Chaos flow configuration (from 2018 blend.cpp edger_flat) on all nodes
     for (auto n : ns) {
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
 
-        Vec2 sum;
+        Vec2 v;
         int count = 0;
         for (auto e : *n) {
-            if (e->nxt->n->type == Node::Padding)
+            if (epadding(e) || jpadding(e))
                 continue;
-            if (e->line())
-                continue;
-            sum += e->v();
-            ++count;
+
+            if (e->t->color.i() - e->j->t->color.i() > 0.0) {
+                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
+                ++count;
+            } else {
+                e->t->color += (e->j->t->color - e->t->color) * (0.5 * 0.3);
+            }
         }
-        if (count <= 0)
+        if (count < 1)
             continue;
 
-        Vec2 v = (sum / (double)count).rot90() * automata_scale;
-        move(*n, (Vec2(n->cp) + v).round());
+        v /= (double)count;
+        move(*n, (Vec2(n->cp) + v * automata_scale).round());
     }
 
     move_nodes();
     color_to_line();
+
+    // 2. Global contour split_line (same min_split_length = ev_quant * 3 as Brush::split_line)
+    const double min_split_length = ev_quant * 3.0;
+    auto candidates = trigons;
+    for (auto t : Eutris(&candidates)) {
+        for (auto e : *t) {
+            if (!e->line())
+                continue;
+            if (flip_delaunay(e)) {
+                candidates.push_back(e->t);
+                candidates.push_back(e->j->t);
+            }
+            if (e->v().length() < min_split_length * 2.0)
+                continue;
+            if (Node* new_n = split_edge(e, 0.5)) {
+                for (auto i : *new_n)
+                    candidates.push_back(i->t);
+            }
+        }
+    }
+
+    // 3. Same canvas treatment as Brush::treat_canvas()
+    color_to_line();
     if (move_mode != KineticDelaunay && move_mode != Hybrid) {
         delaunify();
-        color_to_line();
     }
+    purge();
+    color_to_line();
 
     return true;
 }
