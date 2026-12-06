@@ -41,6 +41,8 @@ async function boot() {
   const valMixContour = document.getElementById('val-mix-contour') as HTMLElement;
   const sliderSmooth = document.getElementById('slider-smooth') as HTMLInputElement;
   const valSmooth = document.getElementById('val-smooth') as HTMLElement;
+  const sliderRule = document.getElementById('slider-rule') as HTMLInputElement;
+  const valRule = document.getElementById('val-rule') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
   const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
   const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
@@ -455,6 +457,14 @@ async function boot() {
   sliderSmooth.addEventListener('input', syncSmoothScale);
   syncSmoothScale();
 
+  const syncRuleScale = () => {
+    const v = Number(sliderRule.value) / 1000.0;
+    valRule.textContent = v.toFixed(2);
+    engine.setRuleScale(v);
+  };
+  sliderRule.addEventListener('input', syncRuleScale);
+  syncRuleScale();
+
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);
     markDirty(false);
@@ -470,6 +480,7 @@ async function boot() {
     contrast: BrushAction.Contrast,
     blur: BrushAction.Blur,
     smooth: BrushAction.Smooth,
+    rule: BrushAction.Rule,
   };
 
   document.querySelectorAll<HTMLInputElement>('input[data-action]').forEach((cb) => {

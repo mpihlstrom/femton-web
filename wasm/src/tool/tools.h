@@ -28,6 +28,7 @@ struct Brush : Tool {
     double mix_intensity = 0.12; // 1 - q: blend each half-edge e with star's area-weighted mean color
     double mix_contour = 0.365;  // [0, 1]: when e is a contour, also blend e->c toward e->nxt->c
     double smooth_scale = 0.12;  // scale factor [0, 1] for unnormalized mean contour-vector smoothing
+    double rule_scale = 0.50;    // displacement scale factor for kinetic CA rule brush
 
     enum Actions {
         Drop = 1<<1,
@@ -40,7 +41,8 @@ struct Brush : Tool {
         Smooth = 1<<8,
         Blend = 1<<9,
         Timer = 1<<10,
-        Mix = 1<<11
+        Mix = 1<<11,
+        Rule = 1<<12
     };
 
     Brush() : actions(0), perturb(false) { radius = default_brush_radius; }
@@ -65,6 +67,7 @@ struct Brush : Tool {
     void change_contrast();
     void change_blur();
     void push();
+    void rule();
     void smooth();
 
     void treat_canvas();

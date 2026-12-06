@@ -75,6 +75,10 @@
             <span>Smooth <strong id="val-smooth">0.120</strong></span>
             <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="120" />
           </label>
+          <label class="slider-row" title="Displacement scaling for Rule brush and Automata (0.00–2.00; LMB +90°, RMB −90°)">
+            <span>Rule <strong id="val-rule">0.50</strong></span>
+            <input id="slider-rule" type="range" min="0" max="2000" step="10" value="500" />
+          </label>
           <label class="slider-row">
             <span>Radius</span>
             <input id="slider-radius" type="range" min="10" max="600" value="230" />
@@ -89,6 +93,7 @@
             <label><input type="checkbox" data-action="contrast" /> contrast</label>
             <label><input type="checkbox" data-action="blur" /> blur</label>
             <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
+            <label title="Apply 90°-rotated non-contour mean vector rule inside brush radius (LMB +90°, RMB −90°)"><input type="checkbox" data-action="rule" /> rule</label>
           </div>
         </section>
 

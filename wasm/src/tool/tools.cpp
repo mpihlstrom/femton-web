@@ -28,6 +28,7 @@ void Brush::action(Vec2 const* scr_v)
     if (actions & Blur) change_blur();
 
     if (actions & Push) push();
+    if (actions & Rule) rule();
     if (actions & Smooth) smooth();
 
     perturb = right;
@@ -240,6 +241,41 @@ void Brush::push()
                 com->move(*n, (n->p() + dir).round());
             }
         }
+    }
+
+    com->move_nodes();
+}
+
+void Brush::rule()
+{
+    double scale = std::max(0.0, rule_scale);
+    if (scale <= 0.0) return;
+
+    auto m = view->scr_can_p(cursor);
+    auto r = view->uni_can_s(radius);
+    double dir_sign = (right && !left) ? -1.0 : 1.0;
+
+    for (auto n : com->ns) {
+        if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
+            continue;
+        if ((n->p() - m).l2() >= r)
+            continue;
+
+        Vec2 sum;
+        int count = 0;
+        for (auto e : *n) {
+            if (e->nxt->n->type == Node::Padding)
+                continue;
+            if (e->line())
+                continue;
+            sum += e->v();
+            ++count;
+        }
+        if (count <= 0)
+            continue;
+
+        Vec2 v = (sum / (double)count).rot90() * (scale * dir_sign);
+        com->move(*n, (Vec2(n->cp) + v).round());
     }
 
     com->move_nodes();

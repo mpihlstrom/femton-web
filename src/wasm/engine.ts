@@ -10,6 +10,7 @@ export const BrushAction = {
   Blend: 1 << 9,
   Timer: 1 << 10,
   Mix: 1 << 11,
+  Rule: 1 << 12,
 } as const;
 
 export const ToolId = {
@@ -82,6 +83,8 @@ interface FemtonWasmModule {
   _femton_get_mix_contour(): number;
   _femton_set_smooth_scale(v: number): void;
   _femton_get_smooth_scale(): number;
+  _femton_set_rule_scale(v: number): void;
+  _femton_get_rule_scale(): number;
   _femton_get_cursor_radius(): number;
   _femton_set_cursor_radius(r: number): void;
 
@@ -246,6 +249,14 @@ export class FemtonEngine {
 
   getSmoothScale(): number {
     return this.mod._femton_get_smooth_scale();
+  }
+
+  setRuleScale(v: number): void {
+    this.mod._femton_set_rule_scale(v);
+  }
+
+  getRuleScale(): number {
+    return this.mod._femton_get_rule_scale();
   }
 
   getCursorRadius(): number {
