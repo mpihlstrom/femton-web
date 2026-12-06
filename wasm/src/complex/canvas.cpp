@@ -316,10 +316,10 @@ bool Complex::automata()
 
         if (!norm_smooth) {
             v /= (double)count;
-            move(*n, (Vec2(n->cp) + v * automata_scale).round());
+            move(*n, (Vec2(n->cp) - v * automata_scale).round());
         } else if (v.l2() > 1e-12) {
             v.norm();
-            move(*n, (Vec2(n->cp) + v * (automata_scale * 20.0)).round());
+            move(*n, (Vec2(n->cp) - v * (automata_scale * 20.0)).round());
         }
     }
 
