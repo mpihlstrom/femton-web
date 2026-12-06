@@ -85,6 +85,8 @@ interface FemtonWasmModule {
   _femton_get_smooth_scale(): number;
   _femton_set_rule_scale(v: number): void;
   _femton_get_rule_scale(): number;
+  _femton_set_norm_smooth(enabled: number): void;
+  _femton_get_norm_smooth(): number;
   _femton_get_cursor_radius(): number;
   _femton_set_cursor_radius(r: number): void;
 
@@ -257,6 +259,14 @@ export class FemtonEngine {
 
   getRuleScale(): number {
     return this.mod._femton_get_rule_scale();
+  }
+
+  setNormSmooth(enabled: boolean): void {
+    this.mod._femton_set_norm_smooth(enabled ? 1 : 0);
+  }
+
+  getNormSmooth(): boolean {
+    return this.mod._femton_get_norm_smooth() !== 0;
   }
 
   getCursorRadius(): number {

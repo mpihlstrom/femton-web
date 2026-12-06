@@ -276,8 +276,13 @@ void Brush::rule()
         if (count < 1)
             continue;
 
-        v /= (double)count;
-        com->move(*n, (Vec2(n->cp) + v * (scale * dir_sign)).round());
+        if (!com->norm_smooth) {
+            v /= (double)count;
+            com->move(*n, (Vec2(n->cp) + v * (scale * dir_sign)).round());
+        } else if (v.l2() > 1e-12) {
+            v.norm();
+            com->move(*n, (Vec2(n->cp) + v * (scale * 20.0 * dir_sign)).round());
+        }
     }
 
     com->move_nodes();

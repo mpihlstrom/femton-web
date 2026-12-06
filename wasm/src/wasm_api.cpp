@@ -45,6 +45,7 @@ static double g_merge_color_dist_th = 0.05;
 static double g_color_dist_th = 3.0;
 static double g_refract_len = 0.0125 * 4096.0 * Brush::min_split_len_factor; // 153.6 (half of original 307.2)
 static double g_rule_scale = 0.90;
+static bool g_norm_smooth = false;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -54,6 +55,7 @@ static void apply_complex_params(Complex* c) {
     c->ev_quant = g_refract_len / (double)Brush::min_split_len_factor;
     c->ar_quant = c->ev_quant * c->ev_quant;
     c->automata_scale = g_rule_scale;
+    c->norm_smooth = g_norm_smooth;
 }
 
 static void init_default_canvas() {
@@ -300,6 +302,17 @@ void femton_set_rule_scale(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_rule_scale() {
     return brush.rule_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_norm_smooth(int enabled) {
+    g_norm_smooth = (enabled != 0);
+    if (com) com->norm_smooth = g_norm_smooth;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_norm_smooth() {
+    return (com ? com->norm_smooth : g_norm_smooth) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

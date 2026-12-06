@@ -490,6 +490,12 @@ async function boot() {
     });
   });
 
+  const cbNormSmooth = document.getElementById('cb-norm-smooth') as HTMLInputElement;
+  cbNormSmooth.addEventListener('change', () => {
+    engine.setNormSmooth(cbNormSmooth.checked);
+  });
+  engine.setNormSmooth(cbNormSmooth.checked);
+
   document.getElementById('mode-concur')?.addEventListener('click', () => {
     engine.setMoveMode(MoveMode.Concur);
     syncModeUI();
