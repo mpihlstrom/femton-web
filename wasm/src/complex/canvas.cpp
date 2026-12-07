@@ -336,12 +336,14 @@ void Complex::edger_flat() {
             if (epadding(e) || jpadding(e))
                 continue;
 
-            // 2018 chaos flow configuration (blend.cpp edger_flat) operating on Tri::color
-            if (e->t->color.i() - e->j->t->color.i() > 0.0) {
+            // 2018 chaos flow configuration (blend.cpp edger_flat) operating on Tri::color.
+            // Swap e->t <-> e->j->t vs 2018 source so our Y-up WebGL mesh matches the exact
+            // visual chirality of 2018's Y-down SDL/glOrtho reflection (bright on right of e).
+            if (e->j->t->color.i() - e->t->color.i() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
                 ++count;
             } else {
-                e->t->color += (e->j->t->color - e->t->color) * (0.5 * 0.3);
+                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
             }
         }
         if (count < 1)

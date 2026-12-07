@@ -266,11 +266,11 @@ void Brush::rule()
             if (epadding(e) || jpadding(e))
                 continue;
 
-            if (e->t->color.i() - e->j->t->color.i() > 0.0) {
+            if (e->j->t->color.i() - e->t->color.i() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
                 ++count;
             } else {
-                e->t->color += (e->j->t->color - e->t->color) * (0.5 * 0.3);
+                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
             }
         }
         if (count < 1)
