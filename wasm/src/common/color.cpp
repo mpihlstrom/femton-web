@@ -62,6 +62,23 @@ double Col::i() const {
 	return intensity();
 }
 
+// 2015 linear-weighted RGB intensity (src/common/color.cpp)
+double Col::intensity_2015() const {
+    return 0.21267 * r + 0.71516 * g + 0.07217 * b;
+}
+
+// 2015 linear-weighted RGB Euclidean color distance (src/common/color.cpp: Color::dist())
+double Col::dist_2015(Col const& s) const {
+    double dr = r - s.r;
+    double dg = g - s.g;
+    double db = b - s.b;
+    return std::sqrt(
+        0.21267 * 0.21267 * dr * dr +
+        0.71516 * 0.71516 * dg * dg +
+        0.07217 * 0.07217 * db * db
+    );
+}
+
 // Perceptually uniform CIELAB Lightness L* normalized to [0, 1]
 double Col::intensity() const {
     double rl = srgb_to_linear(r * a);

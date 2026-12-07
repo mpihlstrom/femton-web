@@ -42,27 +42,32 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
 
     Complex* c = new Complex(false);
 
-    // Match 2018 UnitsPerPixel = 333 (even 334 keeps half_w, half_h exact integers)
-    const int64_t cell = 334;
+    // Exact 2015-07-16 HEAD complex.conf units:
+    //   "Units per pixel": 333, "Min edge length": 1, "Min refraction area": 50
+    const int64_t cell = 333;
     c->units_per_pixel = (double)cell;
-    c->min_edge_length_sq = 10.0 * 10.0; // complex.conf: "min edge length" : 10
-    c->refract_split_area_min = 50;      // complex.conf: "Min refraction area" : 50
+    c->min_edge_length_sq = 1.0; // HEAD complex.conf: "Min edge length" : 1
+    c->refract_split_area_min = 50;
 
     const int CW = W + 1;
     const int CH = H + 1;
     const int GW = CW + 1; // W + 2
     const int GH = CH + 1; // H + 2
 
-    int64_t half_w = ((int64_t)CW * cell) / 2;
-    int64_t half_h = ((int64_t)CH * cell) / 2;
+    int64_t span_w = (int64_t)CW * cell;
+    int64_t span_h = (int64_t)CH * cell;
+    int64_t min_x = -(span_w / 2);
+    int64_t min_y = -(span_h / 2);
+    int64_t half_w = (span_w + 1) / 2;
+    int64_t half_h = (span_h + 1) / 2;
     c->_canvas = Vec2i(half_w, half_h);
 
     // 1. Create (W + 2) x (H + 2) nodes: interior nodes = pixel centers, border clamped
     std::vector<Node*> grid((size_t)GW * (size_t)GH, nullptr);
     for (int gy = 0; gy < GH; ++gy) {
-        int64_t py = -half_h + (int64_t)gy * cell;
+        int64_t py = min_y + (int64_t)gy * cell;
         for (int gx = 0; gx < GW; ++gx) {
-            int64_t px = -half_w + (int64_t)gx * cell;
+            int64_t px = min_x + (int64_t)gx * cell;
             bool on_x = (gx == 0 || gx == CW);
             bool on_y = (gy == 0 || gy == CH);
             Node::Type nt = Node::Floating;

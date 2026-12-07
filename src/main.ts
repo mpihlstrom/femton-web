@@ -560,13 +560,15 @@ async function boot() {
   syncProcessFlags();
   const expColorThreshold = (sliderVal: number): number => {
     const u = sliderVal / 1000.0;
-    // Exponential scale for CIE76 Delta E: u=0 -> 0.0, u in (0, 1] -> 0.01 * (259 / 0.01)^u (0.01 .. 259.0)
-    return u <= 0 ? 0.0 : 0.01 * Math.pow(25900.0, u);
+    // Exponential scale for 2015 weighted-RGB Color::dist(): u=0 -> 0.0, u in (0, 1] -> 1e-4 * 7500^u (0.0001 .. 0.750)
+    // Default sliderVal = 258 -> 0.0010 (exact 2015 ContourColorDist / decimate_flat threshold)
+    return u <= 0 ? 0.0 : 0.0001 * Math.pow(7500.0, u);
   };
   const fmtColorThreshold = (v: number): string => {
+    if (v === 0) return '0.0000';
+    if (v < 0.01) return v.toFixed(4);
     if (v < 0.1) return v.toFixed(3);
-    if (v < 10.0) return v.toFixed(2);
-    return v.toFixed(1);
+    return v.toFixed(2);
   };
 
   const syncContourCol = (redraw: boolean) => {

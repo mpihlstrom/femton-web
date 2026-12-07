@@ -10,7 +10,7 @@ void Complex::color_to_line() {
                 e->w = e->j->w = 1.0;
                 continue;
             }
-            auto cdist = e->t->color.dist(e->j->t->color);
+            auto cdist = e->t->color.dist_2015(e->j->t->color);
             if(cdist <= color_dist_th)
                 e->w = e->j->w = 0;
             else
@@ -291,7 +291,7 @@ int automata_counter = 0;
 
 bool Complex::contour_tri(Edge const* e) const {
     if (!e || !e->j || epadding(e) || jpadding(e)) return false;
-    return e->t->color.dist(e->j->t->color) > color_dist_th;
+    return e->t->color.dist_2015(e->j->t->color) > color_dist_th;
 }
 
 bool Complex::merge_edge(Edge* e) {
@@ -336,14 +336,14 @@ void Complex::edger_flat() {
             if (epadding(e) || jpadding(e))
                 continue;
 
-            // 2018 chaos flow configuration (blend.cpp edger_flat) operating on Tri::color.
-            // Swap e->t <-> e->j->t vs 2018 source so our Y-up WebGL mesh matches the exact
-            // visual chirality of 2018's Y-down SDL/glOrtho reflection (bright on right of e).
-            if (e->j->t->color.i() - e->t->color.i() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
+            // 2015-07-16 HEAD chaos flow configuration (blend.cpp edger_flat) operating on Tri::color.
+            // Swap e->t <-> e->j->t vs 2015 source so our Y-up WebGL mesh matches the exact
+            // visual chirality of 2015's Y-down SDL/glOrtho reflection (bright on right of e).
+            if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
+                v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
+                e->j->t->color += (e->t->color - e->j->t->color) * 0.5;
             }
         }
         if (count < 1)
@@ -374,7 +374,7 @@ void Complex::edger_flat() {
 
 void Complex::blend_flat(Node& n) {
     if (n.invalid()) return;
-    const double blendlen = units_per_pixel;
+    const double blendlen = 300.0;
     std::vector<Edge*> star;
     for (auto e : n) star.push_back(e);
 
@@ -446,7 +446,7 @@ void Complex::decimate_flat(Node& n) {
             min_d2 = d2;
             mergee = e;
         }
-        if (e->t->color.dist(e->j->t->color) > merge_color_dist_th) {
+        if (e->t->color.dist_2015(e->j->t->color) > merge_color_dist_th) {
             return;
         }
     }

@@ -150,9 +150,7 @@ void Core::remove(Edge* e) {
     e->t->retire();
     j->t->retire();
     n->type = s->type;
-    //n->n = s->n;
-    n->color = s->color;
-    //n->w_ = s->w_;
+    // Match 2015 core.cpp:47-48: moving node n keeps its own color when absorbing s
     s->status = Node::Dead;
 
     //myDebug() << "node removed.";

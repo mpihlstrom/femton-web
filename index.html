@@ -116,13 +116,13 @@
             <label title="2018 decimate_flat: collapse vertices in flat Tri::color stars (within Merge ΔE)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
             <label title="2018 delaunay(n): constrained Delaunay around each node (constrained by Tri::color contours)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
           </div>
-          <label class="slider-row" title="Delta E 1976 threshold on Tri::color for contours (0.13 ≈ 2018 ContourColorDist 0.001)">
-            <span>Contour ΔE <strong id="val-contour-col">0.13</strong></span>
-            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="253" />
+          <label class="slider-row" title="2015 weighted-RGB color distance threshold on Tri::color for contours (0–0.75; default 0.0010 = 2015 ContourColorDist)">
+            <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
+            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="258" />
           </label>
-          <label class="slider-row" title="Delta E 1976 threshold on Tri::color for decimate_flat vertex collapse (0.13 ≈ 2018 0.001)">
-            <span>Merge ΔE <strong id="val-merge-col">0.13</strong></span>
-            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="253" />
+          <label class="slider-row" title="2015 weighted-RGB color distance threshold on Tri::color for decimate_flat (0–0.75; default 0.0010)">
+            <span>Merge col <strong id="val-merge-col">0.0010</strong></span>
+            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="258" />
           </label>
           <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors for Brush purge">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
