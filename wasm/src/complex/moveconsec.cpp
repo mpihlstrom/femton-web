@@ -516,9 +516,8 @@ void Core::rectify_primed() {
 
 //Biggest first.
 bool Flip::comp(Flip* f, Flip* s) {
-    //The actual value of n/d is not needed when comparing the two quotients.
-    //This allows us to compute n_1*d_2 - n_2*d_1 instead. [todo?: big integer]
-    int64_t qd = f->n*s->d - s->n*f->d;
+    // Exact 128-bit quotient comparison to prevent overflow at 334 units/pixel scale.
+    __int128 qd = (__int128)f->n * (__int128)s->d - (__int128)s->n * (__int128)f->d;
     if(qd != 0) return qd < 0;
 
     //This is the second time I've derived these tests of degenerate cases.

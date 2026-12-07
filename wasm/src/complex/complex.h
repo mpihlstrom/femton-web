@@ -62,6 +62,17 @@ struct Complex {
     double automata_scale;
     bool norm_smooth;
 
+    // 2018 edger_flat() + process() parameters
+    double units_per_pixel;
+    double refract_len_px;
+    double min_edge_length_sq;
+    int64_t refract_split_area_min;
+    bool do_refracture;
+    bool do_blend;
+    bool do_decimate;
+    bool do_delaunay;
+    int iteration_count;
+
     friend struct State;
     Complex(bool configure = false);
     //Complex(string filename);
@@ -77,7 +88,7 @@ struct Complex {
     Node* split(Tri& t, Vec3 u);
     Node* split(Tri& t, Vec2 coord);
     Node* split_edge(Tri& t, Vec2 coord);
-    Node* split_edge(Edge const* e, double q);
+    Node* split_edge(Edge const* e, double q, int64_t ma = 0);
 
     Node* line_split_node(Node* n, Vec2 p1);
 
@@ -104,6 +115,20 @@ struct Complex {
 
     void refract(int iter = 1);
     bool automata();
+
+    // 2018 edger_flat() + process() reconstruction (operating on Tri::color while rendering Node::color)
+    bool contour_tri(Edge const* e) const;
+    bool merge_edge(Edge* e);
+    void edger_flat();
+    void process();
+    void process(Node& n);
+    void blend_flat(Node& n);
+    void refracture_flat(Node& n);
+    void minlengthmerge(Node& n);
+    void decimate_flat(Node& n);
+    bool redelaunay_tri(Edge* e, int depth = 0);
+    void delaunay_tri(Node& n);
+    void randomize_entries();
 
     void create_contours();
 

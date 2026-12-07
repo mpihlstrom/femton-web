@@ -10,8 +10,8 @@ void Complex::color_to_line() {
                 e->w = e->j->w = 1.0;
                 continue;
             }
-            auto cdist = edge_color_dist(e);
-            if(cdist < color_dist_th)
+            auto cdist = e->t->color.dist(e->j->t->color);
+            if(cdist <= color_dist_th)
                 e->w = e->j->w = 0;
             else
                 e->w = e->j->w = cdist;
@@ -289,12 +289,44 @@ Edge* idx(std::vector<Edge*> *cnt, int i) {
 
 int automata_counter = 0;
 
-bool Complex::automata()
-{
-    ++automata_counter;
+bool Complex::contour_tri(Edge const* e) const {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return false;
+    return e->t->color.dist(e->j->t->color) > color_dist_th;
+}
 
-    // 1. Chaos flow configuration (from 2018 blend.cpp edger_flat) on all nodes
+bool Complex::merge_edge(Edge* e) {
+    if (!e || !e->n || !e->nxt || !e->nxt->n) return false;
+    Node& n = *e->n;
+    if (n.invalid() || n.type == Node::Corner) return false;
+    if (e->nxt->n->type == Node::Padding) return false;
+    if (n.type == Node::Border && e != n.border()) return false;
+    move_consec(n, e->nxt->n->cp);
+    return true;
+}
+
+void Complex::randomize_entries() {
+    uint32_t rng = 0x9E3779B9u;
     for (auto n : ns) {
+        if (n->invalid() || n->type != Node::Floating) continue;
+        int cnt = 0;
+        for (auto e : *n) { (void)e; ++cnt; }
+        if (cnt <= 1) continue;
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        int target = (int)(rng % (uint32_t)cnt);
+        int k = 0;
+        for (auto e : *n) {
+            if (k == target) {
+                n->setentry(e);
+                break;
+            }
+            ++k;
+        }
+    }
+}
+
+void Complex::edger_flat() {
+    for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+        Node* n = *it;
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
 
@@ -304,6 +336,7 @@ bool Complex::automata()
             if (epadding(e) || jpadding(e))
                 continue;
 
+            // 2018 chaos flow configuration (blend.cpp edger_flat) operating on Tri::color
             if (e->t->color.i() - e->j->t->color.i() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
                 ++count;
@@ -314,44 +347,181 @@ bool Complex::automata()
         if (count < 1)
             continue;
 
+        Vec2i target;
         if (!norm_smooth) {
             v /= (double)count;
-            move(*n, (Vec2(n->cp) + v * automata_scale).round());
+            target = (Vec2(n->cp) + v * automata_scale).round();
         } else if (v.l2() > 1e-12) {
             v.norm();
-            move(*n, (Vec2(n->cp) + v * (automata_scale * 20.0)).round());
+            target = (Vec2(n->cp) + v * (automata_scale * 20.0)).round();
+        } else {
+            continue;
+        }
+
+        if (move_mode == Consec) {
+            move_consec(*n, target);
+        } else {
+            move(*n, target);
         }
     }
 
-    move_nodes();
-    color_to_line();
+    if (move_mode != Consec) {
+        move_nodes();
+    }
+}
 
-    // 2. Global contour split_line (same min_split_length = ev_quant * 3 as Brush::split_line)
-    const double min_split_length = ev_quant * 3.0;
-    auto candidates = trigons;
-    for (auto t : Eutris(&candidates)) {
-        for (auto e : *t) {
-            if (!e->line())
-                continue;
-            if (flip_delaunay(e)) {
-                candidates.push_back(e->t);
-                candidates.push_back(e->j->t);
-            }
-            if (e->v().length() < min_split_length * 2.0)
-                continue;
-            if (Node* new_n = split_edge(e, 0.5)) {
-                for (auto i : *new_n)
-                    candidates.push_back(i->t);
+void Complex::blend_flat(Node& n) {
+    if (n.invalid()) return;
+    const double blendlen = units_per_pixel;
+    std::vector<Edge*> star;
+    for (auto e : n) star.push_back(e);
+
+    for (auto e : star) {
+        if (n.invalid()) return;
+        if (e->t->invalid() || e->n != &n) continue;
+        if (epadding(e) || jpadding(e)) continue;
+        if (!e->nxt || !e->nxt->j || jpadding(e->nxt)) continue;
+
+        if (contour_tri(e->nxt)) {
+            double len = Vec2(e->nxt->n->cp - e->nxt->j->prv->n->cp).l2();
+            if (len > blendlen) {
+                // 2018 split(e, dr) -> femton-web split_edge(e, 1.0 - dr, ma)
+                split_edge(e->nxt->j->nxt, 1.0 - (blendlen / len), refract_split_area_min);
+            } else {
+                e->t->color += (e->j->t->color - e->t->color) * 0.5;
             }
         }
     }
+}
 
-    // 3. Same canvas treatment as Brush::treat_canvas()
-    color_to_line();
-    if (move_mode != KineticDelaunay && move_mode != Hybrid) {
-        delaunify();
+void Complex::refracture_flat(Node& n) {
+    if (n.invalid()) return;
+    const double max_len = units_per_pixel * refract_len_px;
+    std::vector<Edge*> star;
+    for (auto e : n) star.push_back(e);
+
+    for (auto e : star) {
+        if (n.invalid()) return;
+        if (e->t->invalid() || e->n != &n) continue;
+        if (epadding(e) || jpadding(e)) continue;
+
+        double len = Vec2(e->nxt->n->cp - e->n->cp).l2();
+        if (len > max_len && contour_tri(e)) {
+            split_edge(e, 0.5, refract_split_area_min);
+        }
     }
-    purge();
+}
+
+void Complex::minlengthmerge(Node& n) {
+    if (n.invalid() || n.type == Node::Corner) return;
+    for (int guard = 0; guard < 64 && !n.invalid() && n.type != Node::Corner; ++guard) {
+        Edge* short_e = nullptr;
+        for (auto e : n) {
+            if (e->nxt->n->type == Node::Padding) continue;
+            if (n.type == Node::Border && e != n.border()) continue;
+            Vec2i dv = e->nxt->n->cp - e->n->cp;
+            double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+            if (d2 < min_edge_length_sq) {
+                short_e = e;
+                break;
+            }
+        }
+        if (!short_e) break;
+        if (!merge_edge(short_e)) break;
+    }
+}
+
+void Complex::decimate_flat(Node& n) {
+    if (n.invalid() || n.type == Node::Corner) return;
+
+    Edge* mergee = nullptr;
+    double min_d2 = 1e300;
+    for (auto e : n) {
+        if (epadding(e) || jpadding(e)) continue;
+        Vec2i dv = e->nxt->n->cp - e->n->cp;
+        double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+        if (d2 < min_d2) {
+            min_d2 = d2;
+            mergee = e;
+        }
+        if (e->t->color.dist(e->j->t->color) > merge_color_dist_th) {
+            return;
+        }
+    }
+    if (n.type == Node::Border) {
+        mergee = n.border();
+    }
+    if (mergee) {
+        merge_edge(mergee);
+    }
+}
+
+bool Complex::redelaunay_tri(Edge* e, int depth) {
+    if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
+    if (contour_tri(e)) return false;
+
+    Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
+    if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
+        return false;
+
+    if (jt_inside_circumcircle(e)) {
+        Core::dflip(e, false, 1.0);
+        ++last_delaunay_flips;
+        ++total_delaunay_flips;
+        redelaunay_tri(e, depth + 1);
+        redelaunay_tri(e->prv, depth + 1);
+        redelaunay_tri(e->nxt->j->prv, depth + 1);
+        redelaunay_tri(e->nxt->j->nxt, depth + 1);
+        return true;
+    }
+    return false;
+}
+
+void Complex::delaunay_tri(Node& n) {
+    if (n.invalid()) return;
+    int flips = 0;
+    Node::iterator j = n.begin();
+    while (j != n.end() && flips < 64) {
+        if (redelaunay_tri(*j, 0)) {
+            ++flips;
+            if (n.invalid()) return;
+            j = n.begin();
+        } else {
+            ++j;
+        }
+    }
+}
+
+void Complex::process(Node& n) {
+    if (n.invalid()) return;
+    if (do_blend) blend_flat(n);
+    if (do_refracture) refracture_flat(n);
+    minlengthmerge(n);
+    if (do_decimate) decimate_flat(n);
+    if (do_delaunay && move_mode != KineticDelaunay && move_mode != Hybrid) delaunay_tri(n);
+}
+
+void Complex::process() {
+    for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+        Node* n = *it;
+        if (!n->invalid()) {
+            process(*n);
+        }
+    }
+}
+
+bool Complex::automata()
+{
+    ++automata_counter;
+    ++iteration_count;
+    last_delaunay_flips = 0;
+
+    // 2018 op.cpp iterate() when facecolor == true:
+    //   1. edger_flat() (chaos flow on Tri::color)
+    //   2. process()    (blend_flat, refracture_flat, minlengthmerge, decimate_flat, delaunay_tri)
+    edger_flat();
+    process();
+    waste();
     color_to_line();
 
     return true;

@@ -191,7 +191,7 @@ Node* Complex::split_edge(Tri &t, Vec2 u2) {
 Splits a pair along a given edge.
 calculates and stores trigon areas.
 maintains entry edges within the trigon pair that is split. */
-Node* Complex::split_edge(Edge const* e, double f) {
+Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     if(e->nxt->n->type == Node::Padding)
         return nullptr;
     if(isnan(f) || isinf(f))
@@ -204,7 +204,6 @@ Node* Complex::split_edge(Edge const* e, double f) {
 
     Node *p = e->n, *q = j->prv->n, *r = j->n, *s = e->prv->n;
 
-    const int64_t ma = 0;
     //Pre-calculate areas (successful split).
     int64_t ar1, ar2, ar3, ar4;
     if((ar1 = Vec2i::area(p->p_(), opi, s->p_())) <= ma || (ar2 = Vec2i::area(opi, r->p_(), s->p_())) <= ma || (ar3 = Vec2i::area(p->p_(), q->p_(), opi)) <= ma || (ar4 = Vec2i::area(opi, q->p_(), r->p_())) <= ma)

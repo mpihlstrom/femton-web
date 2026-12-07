@@ -67,8 +67,8 @@ async function boot() {
 
   const settings: RenderSettings = {
     surface: true,
-    gaussian: true,
-    painting: true,
+    gaussian: false,
+    painting: false,
     nodes: false,
     edges: false,
     controlNet: false,
@@ -78,6 +78,13 @@ async function boot() {
     minGaussianQ: 0.0,
     contrastScale: 25.0,
     drawCursor: false,
+  };
+
+  let autoIterate = false;
+  const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
+  const syncRunUI = () => {
+    btnRunAutomata.textContent = autoIterate ? 'Stop' : 'Run';
+    btnRunAutomata.classList.toggle('active', autoIterate);
   };
 
   let meshNeedsUpload = true;
@@ -118,7 +125,8 @@ async function boot() {
     const stats = engine.getStats();
     const flips = engine.getFlipStats();
     const cam = engine.getCamera();
-    statusStats.textContent = `Nodes: ${stats.nodes} · Trigons: ${stats.trigons}`;
+    const iter = engine.getIterationCount();
+    statusStats.textContent = `Iter: ${iter} · Nodes: ${stats.nodes} · Trigons: ${stats.trigons}`;
     statusFlips.textContent = `Flips: ${flips.totalDelaunay} Del · ${flips.totalCollinear} Col`;
     statusZoom.textContent = `Zoom: ${cam.zoom.toFixed(2)}×`;
   };
@@ -192,6 +200,8 @@ async function boot() {
 
   const applyLoadedImage = () => {
     if (!loadedImgElement) return;
+    autoIterate = false;
+    syncRunUI();
     const maxDim = Number(selectMaxDim.value) || 0;
     const { rgba, width, height } = sampleImageToRgba(loadedImgElement, maxDim);
     if (engine.loadImage(rgba, width, height)) {
@@ -240,11 +250,11 @@ async function boot() {
     }
   };
 
-  // Load default image (eclipse.jpg at 256 px), falling back to out.qua if unavailable
+  // Load default image (cameraman.bmp at native 256x256), falling back to eclipse.jpg / out.qua
   let loadedDefault = false;
   try {
-    await loadImageUrl('images/eclipse.jpg');
-    selectImage.value = 'images/eclipse.jpg';
+    await loadImageUrl('images/cameraman.bmp');
+    selectImage.value = 'images/cameraman.bmp';
     loadedDefault = true;
   } catch {
     loadedDefault = await loadPresetUrl('presets/out.qua');
@@ -525,6 +535,29 @@ async function boot() {
     engine.automata();
     markDirty(true);
   });
+  btnRunAutomata.addEventListener('click', () => {
+    autoIterate = !autoIterate;
+    syncRunUI();
+  });
+  syncRunUI();
+
+  const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
+  const cbProcBlend = document.getElementById('cb-proc-blend') as HTMLInputElement;
+  const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
+  const cbProcDelaunay = document.getElementById('cb-proc-delaunay') as HTMLInputElement;
+  const syncProcessFlags = () => {
+    engine.setProcessFlags(
+      cbProcRefract.checked,
+      cbProcBlend.checked,
+      cbProcDecimate.checked,
+      cbProcDelaunay.checked
+    );
+  };
+  cbProcRefract.addEventListener('change', syncProcessFlags);
+  cbProcBlend.addEventListener('change', syncProcessFlags);
+  cbProcDecimate.addEventListener('change', syncProcessFlags);
+  cbProcDelaunay.addEventListener('change', syncProcessFlags);
+  syncProcessFlags();
   const expColorThreshold = (sliderVal: number): number => {
     const u = sliderVal / 1000.0;
     // Exponential scale for CIE76 Delta E: u=0 -> 0.0, u in (0, 1] -> 0.01 * (259 / 0.01)^u (0.01 .. 259.0)
@@ -565,16 +598,16 @@ async function boot() {
 
   const syncRefractLen = () => {
     const u = Number(sliderRefractLen.value) / 1000.0;
-    // Exponential scale: 3.2 (0.1 px @ 256px) .. 614.4 (2x original 307.2); default u=0.736 -> 153.6 (0.5x original)
-    const v = 3.2 * Math.pow(192.0, u);
-    valRefractLen.textContent = v < 100.0 ? v.toFixed(1) : Math.round(v).toString();
+    // Exponential scale in pixels: 0.10 px .. 10.0 px (default u=0.651 -> 2.00 px = 2018 UnitsPerPixel * 2)
+    const v = 0.1 * Math.pow(100.0, u);
+    valRefractLen.textContent = `${v.toFixed(2)} px`;
     engine.setRefractLen(v);
   };
   sliderRefractLen.addEventListener('input', syncRefractLen);
   syncRefractLen();
 
   document.getElementById('btn-purge')?.addEventListener('click', () => {
-    engine.purge();
+    engine.process();
     markDirty(true);
   });
 
@@ -763,9 +796,12 @@ async function boot() {
         markDirty(true);
         break;
       case 'q':
-      case 'Q':
         engine.automata();
         markDirty(true);
+        break;
+      case 'Q':
+        autoIterate = !autoIterate;
+        syncRunUI();
         break;
       case 'n':
       case 'N':
@@ -823,8 +859,9 @@ async function boot() {
     }
   });
 
-  // Main render & brush timer loop
+  // Main render, brush timer, and continuous automata loop
   let lastTimerMs = 0;
+  let lastAutoMs = 0;
   const tick = (now: number) => {
     const btns = engine.getMouseButtons();
     if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
@@ -853,6 +890,10 @@ async function boot() {
       renderer.render(engine, settings, true);
       frameNeedsRender = false;
       syncStatsUI();
+    } else if (autoIterate && !btns.left && !btns.right && now - lastAutoMs >= 16) {
+      lastAutoMs = now;
+      engine.automata();
+      markDirty(true);
     }
 
     requestAnimationFrame(tick);

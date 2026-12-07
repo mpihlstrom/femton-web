@@ -101,33 +101,42 @@
         <section class="panel-group">
           <h3>Triangulation</h3>
           <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
-            <button id="mode-concur" class="seg-btn active" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
-            <button id="mode-consec" class="seg-btn" title="Consecutive vertex edge-semantic mode">Consec</button>
+            <button id="mode-concur" class="seg-btn" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
+            <button id="mode-consec" class="seg-btn active" title="Consecutive vertex edge-semantic mode (2018 default)">Consec</button>
             <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
             <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
           </div>
           <div class="btn-row">
-            <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
-            <button id="btn-automata" title="Chaos flow on all nodes + global split_line, color_to_line, delaunify, purge (Q)">Automata</button>
+            <button id="btn-automata" title="Single 2018 chaos flow iteration: edger_flat() + process() (Q)">Step (Q)</button>
+            <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
           </div>
-          <label class="slider-row" title="General Delta E 1976 color distance threshold for contour/line edges (0–259, exponential scale)">
-            <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
-            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="562" />
+          <div class="check-grid">
+            <label title="2018 refracture_flat: split contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
+            <label title="2018 blend(n): optional contour-orthogonal Tri::color blend (off in main.conf)"><input id="cb-proc-blend" type="checkbox" /> blend</label>
+            <label title="2018 decimate_flat: collapse vertices in flat Tri::color stars (within Merge ΔE)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
+            <label title="2018 delaunay(n): constrained Delaunay around each node (constrained by Tri::color contours)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
+          </div>
+          <label class="slider-row" title="Delta E 1976 threshold on Tri::color for contours (0.13 ≈ 2018 ContourColorDist 0.001)">
+            <span>Contour ΔE <strong id="val-contour-col">0.13</strong></span>
+            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="253" />
           </label>
-          <label class="slider-row" title="Maximum Delta E 1976 color distance from star mean color to allow vertex merge (0–259, exponential scale)">
-            <span>Merge ΔE <strong id="val-merge-col">0.050</strong></span>
-            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="158" />
+          <label class="slider-row" title="Delta E 1976 threshold on Tri::color for decimate_flat vertex collapse (0.13 ≈ 2018 0.001)">
+            <span>Merge ΔE <strong id="val-merge-col">0.13</strong></span>
+            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="253" />
           </label>
-          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors to allow vertex merge (inverted exponential scale for high-range precision)">
+          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors for Brush purge">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
             <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
           </label>
-          <label class="slider-row" title="Refraction / contour-split length threshold in canvas units (min 3.2 = 0.1 px @ 256px, default 153.6, max 614.4; exponential scale)">
-            <span>Refract len <strong id="val-refract-len">154</strong></span>
-            <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="736" />
+          <label class="slider-row" title="2018 refracture_flat split length threshold in pixels (default 2.00 px = UnitsPerPixel * 2; range 0.10–10.0 px)">
+            <span>Refract len <strong id="val-refract-len">2.00 px</strong></span>
+            <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="651" />
           </label>
           <div class="btn-row">
-            <button id="btn-purge" title="Merge eligible star vertices using color + cross-product criteria">Purge</button>
+            <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
+            <button id="btn-purge" title="Run 2018 process() (refract, minlengthmerge, decimate, delaunay)">Process</button>
+          </div>
+          <div class="btn-row">
             <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize</button>
           </div>
         </section>
@@ -136,8 +145,8 @@
           <h3>Layers</h3>
           <div class="check-grid">
             <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
-            <label title="F4"><input id="layer-gaussian" type="checkbox" checked /> gaussian</label>
-            <label title="F5"><input id="layer-painting" type="checkbox" checked /> painting</label>
+            <label title="F4"><input id="layer-gaussian" type="checkbox" /> gaussian</label>
+            <label title="F5"><input id="layer-painting" type="checkbox" /> painting</label>
             <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
             <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
             <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
@@ -158,8 +167,9 @@
             <span>Sample</span>
             <select id="select-image">
               <option value="">— pick image —</option>
+              <option value="images/cameraman.bmp" selected>cameraman.bmp</option>
               <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
-              <option value="images/eclipse.jpg" selected>eclipse.jpg</option>
+              <option value="images/eclipse.jpg">eclipse.jpg</option>
               <option value="images/pepper3.png">pepper3.png</option>
             </select>
           </label>

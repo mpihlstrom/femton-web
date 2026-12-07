@@ -41,21 +41,30 @@ static std::vector<EdgeVertex> g_edges_buf;
 static std::vector<uint8_t> g_export_buf;
 static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
 static double g_merge_cos_thresh = 0.996;
-static double g_merge_color_dist_th = 0.05;
-static double g_color_dist_th = 3.0;
-static double g_refract_len = 0.0125 * 4096.0 * Brush::min_split_len_factor; // 153.6 (half of original 307.2)
+static double g_merge_color_dist_th = 0.13;
+static double g_color_dist_th = 0.13;
+static double g_refract_len_px = 2.0; // 2018 refracture_flat: UnitsPerPixel * 2
 static double g_rule_scale = 0.90;
 static bool g_norm_smooth = false;
+static bool g_do_refracture = true;
+static bool g_do_blend = false;
+static bool g_do_decimate = true;
+static bool g_do_delaunay = true;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
     c->color_dist_th = g_color_dist_th;
     c->merge_cos_thresh = g_merge_cos_thresh;
     c->merge_color_dist_th = g_merge_color_dist_th;
-    c->ev_quant = g_refract_len / (double)Brush::min_split_len_factor;
+    c->refract_len_px = g_refract_len_px;
+    c->ev_quant = (g_refract_len_px * c->units_per_pixel) / (double)Brush::min_split_len_factor;
     c->ar_quant = c->ev_quant * c->ev_quant;
     c->automata_scale = g_rule_scale;
     c->norm_smooth = g_norm_smooth;
+    c->do_refracture = g_do_refracture;
+    c->do_blend = g_do_blend;
+    c->do_decimate = g_do_decimate;
+    c->do_delaunay = g_do_delaunay;
 }
 
 static void init_default_canvas() {
@@ -117,12 +126,12 @@ void femton_init() {
     mousetool = &brush;
 
     init_default_canvas();
-    com->move_mode = Complex::Concur;
+    com->move_mode = Complex::Consec;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void femton_new_canvas() {
-    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
     init_default_canvas();
     com->move_mode = prev_mode;
 }
@@ -453,8 +462,35 @@ EMSCRIPTEN_KEEPALIVE
 void femton_automata() {
     if (!com) return;
     com->automata();
-    com->waste();
     request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_process() {
+    if (!com) return;
+    com->process();
+    com->waste();
+    com->color_to_line();
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay) {
+    g_do_refracture = (refracture != 0);
+    g_do_blend = (blend != 0);
+    g_do_decimate = (decimate != 0);
+    g_do_delaunay = (delaunay != 0);
+    if (com) {
+        com->do_refracture = g_do_refracture;
+        com->do_blend = g_do_blend;
+        com->do_decimate = g_do_decimate;
+        com->do_delaunay = g_do_delaunay;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_iteration_count() {
+    return com ? com->iteration_count : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -512,18 +548,19 @@ double femton_get_color_dist_th() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_refract_len(double v) {
-    if (v < 3.2) v = 3.2;
-    if (v > 614.4) v = 614.4;
-    g_refract_len = v;
+    if (v < 0.1) v = 0.1;
+    if (v > 10.0) v = 10.0;
+    g_refract_len_px = v;
     if (com) {
-        com->ev_quant = v / (double)Brush::min_split_len_factor;
+        com->refract_len_px = v;
+        com->ev_quant = (v * com->units_per_pixel) / (double)Brush::min_split_len_factor;
         com->ar_quant = com->ev_quant * com->ev_quant;
     }
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_refract_len() {
-    return com ? (com->ev_quant * (double)Brush::min_split_len_factor) : g_refract_len;
+    return com ? com->refract_len_px : g_refract_len_px;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -547,12 +584,13 @@ void femton_prepare_frame() {
         Vec2 pb = nb.ppcp(curt);
         Vec2 pc = nc.ppcp(curt);
 
-        Col tca = t.ea().c;
-        Col tcb = t.eb().c;
-        Col tcc = t.ec().c;
-        Col nca = na.entry() ? na.entry()->c : tca;
-        Col ncb = nb.entry() ? nb.entry()->c : tcb;
-        Col ncc = nc.entry() ? nc.entry()->c : tcc;
+        // Render linearly interpolated Node::color (Tri::color and Edge::c are maintained under the hood)
+        Col tca = na.color;
+        Col tcb = nb.color;
+        Col tcc = nc.color;
+        Col nca = na.color;
+        Col ncb = nb.color;
+        Col ncc = nc.color;
 
         Vec2 ga = na.g();
         Vec2 gb = nb.g();
@@ -634,7 +672,7 @@ void femton_get_stats(int* out2) {
 EMSCRIPTEN_KEEPALIVE
 int femton_load_image(const uint8_t* rgba, int w, int h) {
     if (!rgba || w < 1 || h < 1) return 0;
-    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
     Complex* new_com = image_mesh::build_khalimsky_pixel_mesh(rgba, w, h);
     if (!new_com) return 0;
     delete com;
@@ -651,7 +689,7 @@ int femton_load_image(const uint8_t* rgba, int w, int h) {
 EMSCRIPTEN_KEEPALIVE
 int femton_load_qua(const uint8_t* data, int len) {
     if (!data || len <= 0) return 0;
-    Complex::Move prev_mode = com ? com->move_mode : Complex::Concur;
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
     Complex* new_com = State::load_from_memory(data, (size_t)len);
     if (!new_com) return 0;
     delete com;
