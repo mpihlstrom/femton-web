@@ -340,10 +340,10 @@ void Complex::edger_flat() {
             // Swap e->t <-> e->j->t vs 2015 source so our Y-up WebGL mesh matches the exact
             // visual chirality of 2015's Y-down SDL/glOrtho reflection (bright on right of e).
             if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp);
+                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * 0.5;
+                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
             }
         }
         if (count < 1)
