@@ -48,7 +48,7 @@ static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
 static bool g_reverse_flow = false;
-static int g_color_render_mode = 0; // 0=Node::color, 1=Edge::c, 2=Tri::color
+static int g_color_render_mode = 1; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
 static bool g_do_blend = false;
 static bool g_do_decimate = true;

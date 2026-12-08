@@ -10,7 +10,7 @@ void Complex::color_to_line() {
                 e->w = e->j->w = 1.0;
                 continue;
             }
-            auto cdist = e->t->color.dist_2015(e->j->t->color);
+            auto cdist = edge_color_dist_2015(e);
             if(cdist <= color_dist_th)
                 e->w = e->j->w = 0;
             else
@@ -33,8 +33,8 @@ bool Complex::can_merge_star(Node* n) const
         return false;
 
     // Common local edge length scale for the star so 3D surface normals
-    // using signed CIELAB L* (intensity() in [0, 1]) are exact and scale-invariant
-    // (a planar L* gradient yields cosine == 1.0 even on irregular triangles).
+    // using signed 2015 weighted-RGB intensity (intensity_2015() in [0, 1]) are exact
+    // and scale-invariant (a planar intensity gradient yields cosine == 1.0 even on irregular triangles).
     double len_sum = 0.0;
     for (auto e : star) {
         len_sum += Vec2(e->nxt->n->cp - e->n->cp).l2();
@@ -52,8 +52,8 @@ bool Complex::can_merge_star(Node* n) const
         Vec2 ge = Vec2(e->n->cp - g->n->cp) * inv_len;
         if (ef.l2() < 1e-12 || ge.l2() < 1e-12) return false;
 
-        Vec3 v1(ef, f->c.intensity() - e->c.intensity());
-        Vec3 v2(ge, e->c.intensity() - g->c.intensity());
+        Vec3 v1(ef, f->c.intensity_2015() - e->c.intensity_2015());
+        Vec3 v2(ge, e->c.intensity_2015() - g->c.intensity_2015());
         Vec3 cp = v1 ^ v2;
         if (cp.length() < 1e-12) return false;
         cp.norm();
@@ -113,11 +113,11 @@ bool Complex::can_merge_star(Node* n) const
         return false;
 
     // Criterion (1): every regular half-edge e is within merge_color_dist_th of the
-    // area-weighted mean color of the star.
+    // area-weighted mean color of the star (using 2015 weighted-RGB distance).
     double inv_w = 1.0 / w_sum;
     Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
     for (auto e : star) {
-        if (e->c.dist(avg_col) > merge_color_dist_th)
+        if (e->c.dist_2015(avg_col) > merge_color_dist_th)
             return false;
     }
 
@@ -289,11 +289,9 @@ Edge* idx(std::vector<Edge*> *cnt, int i) {
 
 int automata_counter = 0;
 
-bool Complex::contour_tri(Edge const* e) const {
-    // Match HEAD 2015-07-16 complex.h:13: compare e->t->color and e->j->t->color directly
-    // (including across border edges where j->t is Black padding, so refracture_flat splits border edges).
-    if (!e || !e->j || !e->t || !e->j->t) return false;
-    return e->t->color.dist_2015(e->j->t->color) > color_dist_th;
+bool Complex::contour_edge(Edge const* e) const {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return false;
+    return edge_color_dist_2015(e) > color_dist_th;
 }
 
 bool Complex::merge_edge(Edge* e) {
@@ -338,17 +336,18 @@ void Complex::edger_flat() {
             if (epadding(e) || jpadding(e))
                 continue;
 
-            // 2015-07-16 HEAD chaos flow configuration (blend.cpp edger_flat) operating on Tri::color.
-            // Default (reverse_flow == false) swaps e->t <-> e->j->t so our Y-up WebGL mesh matches
-            // 2015's Y-down visual chirality; reverse_flow == true mirrors the swirl handedness
+            // Chaos flow operating purely on half-edge colors Edge::c (e vs e->sprv()).
+            // Default (reverse_flow == false) swaps e <-> e->sprv() so our Y-up WebGL mesh matches
+            // 2015's Y-down visual chirality; reverse_flow == true uses literal e vs e->sprv()
             // while keeping darker->brighter diffusion identical.
-            Tri* t_hi = reverse_flow ? e->t : e->j->t;
-            Tri* t_lo = reverse_flow ? e->j->t : e->t;
-            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
+            Edge* sp = e->sprv();
+            Edge* e_hi = reverse_flow ? e : sp;
+            Edge* e_lo = reverse_flow ? sp : e;
+            if (e_hi->c.intensity_2015() - e_lo->c.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                t_hi->color += (t_lo->color - t_hi->color) * diffuse_rate;
+                e_hi->c += (e_lo->c - e_hi->c) * diffuse_rate;
             }
         }
         if (count < 1)
@@ -389,13 +388,14 @@ void Complex::blend_flat(Node& n) {
         if (epadding(e) || jpadding(e)) continue;
         if (!e->nxt || !e->nxt->j || jpadding(e->nxt)) continue;
 
-        if (contour_tri(e->nxt)) {
+        if (contour_edge(e->nxt)) {
             double len = Vec2(e->nxt->n->cp - e->nxt->j->prv->n->cp).l2();
             if (len > blendlen) {
                 // 2018 split(e, dr) -> femton-web split_edge(e, 1.0 - dr, ma)
                 split_edge(e->nxt->j->nxt, 1.0 - (blendlen / len), refract_split_area_min);
             } else {
-                e->t->color += (e->j->t->color - e->t->color) * 0.5;
+                e->c += (e->sprv()->c - e->c) * 0.5;
+                e->nxt->c += (e->j->c - e->nxt->c) * 0.5;
             }
         }
     }
@@ -410,12 +410,13 @@ void Complex::refracture_flat(Node& n) {
     for (auto e : star) {
         if (n.invalid()) return;
         if (e->t->invalid() || e->n != &n) continue;
-        // Match HEAD 2015-07-16 blend.cpp:309-320: only skip padding-triangle edges, NOT border edges
-        // whose twin j->t is Padding (so stretched border edges > 2*UPP split just like in (copy).fem).
         if (epadding(e) || e->nxt->n->type == Node::Padding) continue;
 
         double len = Vec2(e->nxt->n->cp - e->n->cp).l2();
-        if (len > max_len && contour_tri(e)) {
+        bool is_contour = jpadding(e)
+            ? (e->c.dist_2015(e->nxt->c) > color_dist_th)
+            : contour_edge(e);
+        if (len > max_len && is_contour) {
             split_edge(e, 0.5, refract_split_area_min);
         }
     }
@@ -442,25 +443,22 @@ void Complex::minlengthmerge(Node& n) {
 
 void Complex::decimate_flat(Node& n) {
     if (n.invalid() || n.type == Node::Corner) return;
+    if (!can_merge_star(&n)) return;
 
     Edge* mergee = nullptr;
-    double min_d2 = 1e300;
-    for (auto e : n) {
-        // Match HEAD 2015-07-16 blend.cpp:295: skip only padding(e), NOT jpadding(e), so border nodes
-        // adjacent to Black padding are preserved just like in (copy).fem.
-        if (epadding(e)) continue;
-        Vec2i dv = e->nxt->n->cp - e->n->cp;
-        double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
-        if (d2 < min_d2) {
-            min_d2 = d2;
-            mergee = e;
-        }
-        if (e->t->color.dist_2015(e->j->t->color) > merge_color_dist_th) {
-            return;
-        }
-    }
     if (n.type == Node::Border) {
         mergee = n.border();
+    } else {
+        double min_d2 = 1e300;
+        for (auto e : n) {
+            if (epadding(e) || e->nxt->n->type == Node::Padding) continue;
+            Vec2i dv = e->nxt->n->cp - e->n->cp;
+            double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+            if (d2 < min_d2) {
+                min_d2 = d2;
+                mergee = e;
+            }
+        }
     }
     if (mergee) {
         merge_edge(mergee);
@@ -469,7 +467,7 @@ void Complex::decimate_flat(Node& n) {
 
 bool Complex::redelaunay_tri(Edge* e, int depth) {
     if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
-    if (contour_tri(e)) return false;
+    if (contour_edge(e)) return false;
 
     Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
     if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
@@ -527,9 +525,9 @@ bool Complex::automata()
     ++iteration_count;
     last_delaunay_flips = 0;
 
-    // 2018 op.cpp iterate() when facecolor == true:
-    //   1. edger_flat() (chaos flow on Tri::color)
-    //   2. process()    (blend_flat, refracture_flat, minlengthmerge, decimate_flat, delaunay_tri)
+    // Half-edge Edge::c chaos flow + process() pipeline:
+    //   1. edger_flat() (chaos flow on Edge::c: e vs e->sprv())
+    //   2. process()    (blend_flat, refracture_flat, minlengthmerge, decimate_flat, delaunay_tri — all on Edge::c)
     edger_flat();
     process();
     waste();

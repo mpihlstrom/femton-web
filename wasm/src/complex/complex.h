@@ -10,16 +10,19 @@
 #define epadding(e) (e->t->type == Tri::Padding)
 #define jpadding(e) (epadding(e->j))
 #define ejpadding(e) (epadding((e)) || epadding((e)->j))
-inline double edge_color_dist(Edge const* e) {
-    if (!e || !e->j) return 0.0;
+inline double edge_color_dist_2015(Edge const* e) {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
     Edge const* j = e->j;
     // Edge AB (e: A->B) is adjacent to DE (j: D->E) with A == E and B == D.
-    // Compare half-edge colors at A vs E and B vs D; edge is a contour if either exceeds threshold.
-    double d_ae = e->c.dist(j->nxt->c);
-    double d_bd = e->nxt->c.dist(j->c);
+    // Compare half-edge colors at A vs E (e->c vs e->sprv()->c) and B vs D (e->nxt->c vs j->c).
+    double d_ae = e->c.dist_2015(j->nxt->c);
+    double d_bd = e->nxt->c.dist_2015(j->c);
     return d_ae > d_bd ? d_ae : d_bd;
 }
-#define contour(e) (edge_color_dist(e) > ContourColorDist)
+inline double edge_color_dist(Edge const* e) {
+    return edge_color_dist_2015(e);
+}
+#define contour(e) (edge_color_dist_2015(e) > ContourColorDist)
 
 template<typename S> struct Euiterator {
     typedef std::list<S*> Eumetries;
@@ -118,8 +121,8 @@ struct Complex {
     void refract(int iter = 1);
     bool automata();
 
-    // 2018 edger_flat() + process() reconstruction (operating on Tri::color while rendering Node::color)
-    bool contour_tri(Edge const* e) const;
+    // Half-edge Edge::c chaos flow + process() pipeline (Tri::color has zero effect)
+    bool contour_edge(Edge const* e) const;
     bool merge_edge(Edge* e);
     void edger_flat();
     void process();

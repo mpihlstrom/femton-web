@@ -79,7 +79,7 @@
             <span>Rule <strong id="val-rule">0.90</strong></span>
             <input id="slider-rule" type="range" min="0" max="2000" step="10" value="900" />
           </label>
-          <label class="slider-row" title="Tri::color diffusion rate in chaos flow else-branch (0.00–1.00; 2015 HEAD=0.50, Sept=0.15)">
+          <label class="slider-row" title="Half-edge Edge::c diffusion rate in chaos flow else-branch (0.00–1.00; default 0.35)">
             <span>Diffuse <strong id="val-diffuse">0.35</strong></span>
             <input id="slider-diffuse" type="range" min="0" max="1000" step="5" value="350" />
           </label>
@@ -97,7 +97,7 @@
             <label><input type="checkbox" data-action="contrast" /> contrast</label>
             <label><input type="checkbox" data-action="blur" /> blur</label>
             <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
-            <label title="Chaos flow rule operating on Tri::color under the hood while rendering Edge::c"><input type="checkbox" data-action="rule" /> rule</label>
+            <label title="Chaos flow rule operating on half-edge colors Edge::c (e vs e->sprv())"><input type="checkbox" data-action="rule" /> rule</label>
             <label title="Normalize displacement vector in chaos flow (v.norm() * scale * 20 instead of v / count * scale)"><input id="cb-norm-smooth" type="checkbox" /> norm</label>
           </div>
         </section>
@@ -111,25 +111,25 @@
             <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
           </div>
           <div class="btn-row-3">
-            <button id="btn-automata" title="Single 2018 chaos flow iteration: edger_flat() + process() (Q)">Step (Q)</button>
+            <button id="btn-automata" title="Single half-edge Edge::c chaos flow iteration: edger_flat() + process() (Q)">Step (Q)</button>
             <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
-            <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e->t and e->j->t in both branches)">Spin ↺</button>
+            <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e and e->sprv() in both branches)">Spin ↺</button>
           </div>
           <div class="check-grid">
-            <label title="2018 refracture_flat: split contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
-            <label title="2018 blend(n): optional contour-orthogonal Tri::color blend (off in main.conf)"><input id="cb-proc-blend" type="checkbox" /> blend</label>
-            <label title="2018 decimate_flat: collapse vertices in flat Tri::color stars (within Merge ΔE)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
-            <label title="2018 delaunay(n): constrained Delaunay around each node (constrained by Tri::color contours)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
+            <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
+            <label title="blend_flat: optional contour-orthogonal Edge::c blend"><input id="cb-proc-blend" type="checkbox" /> blend</label>
+            <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
+            <label title="delaunay_tri: constrained Delaunay around each node (constrained by Edge::c contours)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
           </div>
-          <label class="slider-row" title="2015 weighted-RGB color distance threshold on Tri::color for contours (0–0.75; default 0.0010 = 2015 ContourColorDist)">
+          <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for contours (0–0.75; default 0.0010)">
             <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
             <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="258" />
           </label>
-          <label class="slider-row" title="2015 weighted-RGB color distance threshold on Tri::color for decimate_flat (0–0.75; default 0.0010)">
+          <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for decimate/purge (0–0.75; default 0.0010)">
             <span>Merge col <strong id="val-merge-col">0.0010</strong></span>
             <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="258" />
           </label>
-          <label class="slider-row" title="Minimum cosine similarity of star cross-product vectors for Brush purge">
+          <label class="slider-row" title="Minimum cosine similarity of star intensity normals for Edge::c decimate/purge">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
             <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
           </label>
@@ -149,9 +149,9 @@
         <section class="panel-group">
           <h3>Layers</h3>
           <div class="btn-row-3" role="group" aria-label="Surface color attribute">
-            <button id="render-col-node" class="seg-btn active" title="Render linearly interpolated Node::color">Node</button>
-            <button id="render-col-edge" class="seg-btn" title="Render linearly interpolated half-edge Edge::c">Edge</button>
-            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (the chaos flow field under the hood)">Tri</button>
+            <button id="render-col-node" class="seg-btn" title="Render linearly interpolated Node::color">Node</button>
+            <button id="render-col-edge" class="seg-btn active" title="Render linearly interpolated half-edge Edge::c (active chaos flow field)">Edge</button>
+            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (unused by chaos flow)">Tri</button>
           </div>
           <div class="check-grid">
             <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>

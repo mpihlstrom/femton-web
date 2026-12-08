@@ -252,8 +252,7 @@ void Brush::rule()
     auto r = view->uni_can_s(radius);
     double dir_sign = (right && !left) ? -1.0 : 1.0;
 
-    // Chaos flow configuration (from 2018 blend.cpp edger_flat):
-    // Operates under the hood on Tri::color while rendering still uses Edge::c.
+    // Chaos flow operating purely on half-edge colors Edge::c (e vs e->sprv()).
     for (auto n : com->ns) {
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
@@ -266,13 +265,14 @@ void Brush::rule()
             if (epadding(e) || jpadding(e))
                 continue;
 
-            Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
-            Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
-            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
+            Edge* sp = e->sprv();
+            Edge* e_hi = com->reverse_flow ? e : sp;
+            Edge* e_lo = com->reverse_flow ? sp : e;
+            if (e_hi->c.intensity_2015() - e_lo->c.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                t_hi->color += (t_lo->color - t_hi->color) * com->diffuse_rate;
+                e_hi->c += (e_lo->c - e_hi->c) * com->diffuse_rate;
             }
         }
         if (count < 1)

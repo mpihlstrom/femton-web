@@ -91,11 +91,11 @@ void Core::inherit_collapse_color(Edge* e, Node* moving, Node* target) {
     if (cnt < 2) return;
     double inv = 1.0 / (double)cnt;
     Col avg(sr * inv, sg * inv, sb * inv, sa * inv);
-    double th = com ? com->color_dist_th : 3.0;
+    double th = com ? std::max(com->color_dist_th, com->merge_color_dist_th) : 0.001;
     for (auto i = moving->begin(); i != moving->begin(); ++i) {
         Edge* ne = *i;
         if (!ne->t || ne->t->invalid()) continue;
-        if (ne->c.dist(avg) > th) return;
+        if (ne->c.dist_2015(avg) > th) return;
     }
 
     // 2. Determine target endpoint half-edge colors on the two sides of the collapsing edge e
@@ -112,7 +112,7 @@ void Core::inherit_collapse_color(Edge* e, Node* moving, Node* target) {
         target_col = t_e1->c;
     } else {
         // Only inherit across a non-contour collapsing edge at target
-        if (t_e1->c.dist(t_e2->c) > th) return;
+        if (t_e1->c.dist_2015(t_e2->c) > th) return;
         target_col = Col::lerp(t_e1->c, t_e2->c, 0.5);
     }
 
