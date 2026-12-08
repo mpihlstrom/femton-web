@@ -252,8 +252,7 @@ void Brush::rule()
     auto r = view->uni_can_s(radius);
     double dir_sign = (right && !left) ? -1.0 : 1.0;
 
-    // Chaos flow operating purely on half-edge colors Edge::c (e vs e->j->prv,
-    // or mirrored to e->prv when reverse_flow is toggled).
+    // Chaos flow operating on Tri::color under the hood while rendering & mesh ops use Edge::c.
     for (auto n : com->ns) {
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
@@ -266,12 +265,13 @@ void Brush::rule()
             if (epadding(e) || jpadding(e))
                 continue;
 
-            Edge* opp = com->reverse_flow ? e->prv : e->j->prv;
-            if (e->c.intensity_2015() - opp->c.intensity_2015() > 0.0) {
+            Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
+            Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
+            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->c += (opp->c - e->c) * com->diffuse_rate;
+                t_hi->color += (t_lo->color - t_hi->color) * com->diffuse_rate;
             }
         }
         if (count < 1)

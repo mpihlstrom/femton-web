@@ -336,14 +336,17 @@ void Complex::edger_flat() {
             if (epadding(e) || jpadding(e))
                 continue;
 
-            // Chaos flow operating purely on half-edge colors Edge::c (e vs e->j->prv,
-            // or mirrored to e->prv when reverse_flow is toggled).
-            Edge* opp = reverse_flow ? e->prv : e->j->prv;
-            if (e->c.intensity_2015() - opp->c.intensity_2015() > 0.0) {
+            // Chaos flow operating on Tri::color under the hood while contours, refract,
+            // decimate/purge, Delaunay, and rendering operate on half-edge colors Edge::c.
+            // Default (reverse_flow == false) swaps e->t <-> e->j->t so Y-up WebGL matches
+            // 2015's Y-down chirality; reverse_flow == true mirrors swirl handedness.
+            Tri* t_hi = reverse_flow ? e->t : e->j->t;
+            Tri* t_lo = reverse_flow ? e->j->t : e->t;
+            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->c += (opp->c - e->c) * diffuse_rate;
+                t_hi->color += (t_lo->color - t_hi->color) * diffuse_rate;
             }
         }
         if (count < 1)
