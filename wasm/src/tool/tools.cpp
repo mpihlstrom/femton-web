@@ -267,10 +267,10 @@ void Brush::rule()
                 continue;
 
             if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
+                v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
+                e->j->t->color += (e->t->color - e->j->t->color) * com->diffuse_rate;
             }
         }
         if (count < 1)

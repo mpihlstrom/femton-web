@@ -62,12 +62,16 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
     int64_t half_h = (span_h + 1) / 2;
     c->_canvas = Vec2i(half_w, half_h);
 
-    // 1. Create (W + 2) x (H + 2) nodes: interior nodes = pixel centers, border clamped
+    // 1. Create (W + 2) x (H + 2) nodes in exact 2015 image.cpp traversal order:
+    //    column-major (gx: 0..CW), top-to-bottom (j: 0..CH => gy: CH..0 in Y-up).
+    //    Because Consec sweeps c->nodes sequentially, matching this order reproduces 2015's
+    //    exact directional sweep behavior.
     std::vector<Node*> grid((size_t)GW * (size_t)GH, nullptr);
-    for (int gy = 0; gy < GH; ++gy) {
-        int64_t py = min_y + (int64_t)gy * cell;
-        for (int gx = 0; gx < GW; ++gx) {
-            int64_t px = min_x + (int64_t)gx * cell;
+    for (int gx = 0; gx < GW; ++gx) {
+        int64_t px = min_x + (int64_t)gx * cell;
+        for (int gy_top = 0; gy_top < GH; ++gy_top) {
+            int gy = CH - gy_top;
+            int64_t py = min_y + (int64_t)gy * cell;
             bool on_x = (gx == 0 || gx == CW);
             bool on_y = (gy == 0 || gy == CH);
             Node::Type nt = Node::Floating;
@@ -89,15 +93,32 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
     };
 
     // 2. Create 2 triangles per cell with alternating Khalimsky diagonals.
-    //    Tri::color follows 2018 image.cpp (clamped pixel(cx, cy)); Edge::c follows corner Node::color.
+    //    Tri::color follows HEAD 2015-07-16 image.cpp:58-63:
+    //      - Interior cells (cx < W, cy >= 1) take pixel(cx, cy - 1) [2015 pixel(i, j) where j=0 is top].
+    //      - Rightmost (cx == CW - 1) and bottommost (cy == 0) cell strips get Color::random()
+    //        (invisible in Node::color rendering, but active in Tri::color chaos flow!).
+    //    Edge::c follows corner Node::color under the hood.
     std::vector<CellEdges> cells((size_t)CW * (size_t)CH);
     auto cell_at = [&](int cx, int cy) -> CellEdges& {
         return cells[(size_t)cy * (size_t)CW + (size_t)cx];
     };
 
+    uint32_t col_rng = 0x20150719u;
+    auto rand_col = [&]() -> Col {
+        auto next_u = [&]() -> double {
+            col_rng ^= col_rng << 13;
+            col_rng ^= col_rng >> 17;
+            col_rng ^= col_rng << 5;
+            return (double)(col_rng % 1000u) / 1000.0;
+        };
+        return Col(next_u(), next_u(), next_u(), 1.0);
+    };
+
     for (int cy = 0; cy < CH; ++cy) {
         for (int cx = 0; cx < CW; ++cx) {
-            Col tcol = sample_rgba(rgba, W, H, std::min(cx, W - 1), std::min(cy, H - 1));
+            Col tcol = (cx == CW - 1 || cy == 0)
+                ? rand_col()
+                : sample_rgba(rgba, W, H, cx, cy - 1);
 
             Node* bl = grid_node(cx,     cy);
             Node* br = grid_node(cx + 1, cy);

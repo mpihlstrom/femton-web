@@ -43,6 +43,8 @@ async function boot() {
   const valSmooth = document.getElementById('val-smooth') as HTMLElement;
   const sliderRule = document.getElementById('slider-rule') as HTMLInputElement;
   const valRule = document.getElementById('val-rule') as HTMLElement;
+  const sliderDiffuse = document.getElementById('slider-diffuse') as HTMLInputElement;
+  const valDiffuse = document.getElementById('val-diffuse') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
   const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
   const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
@@ -474,6 +476,14 @@ async function boot() {
   };
   sliderRule.addEventListener('input', syncRuleScale);
   syncRuleScale();
+
+  const syncDiffuse = () => {
+    const v = Number(sliderDiffuse.value) / 1000.0;
+    valDiffuse.textContent = v.toFixed(2);
+    engine.setDiffuseRate(v);
+  };
+  sliderDiffuse.addEventListener('input', syncDiffuse);
+  syncDiffuse();
 
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);

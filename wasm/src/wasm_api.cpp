@@ -45,6 +45,7 @@ static double g_merge_color_dist_th = 0.001;
 static double g_color_dist_th = 0.001;
 static double g_refract_len_px = 2.0; // 2015 refracture_flat: UnitsPerPixel * 2
 static double g_rule_scale = 0.90;
+static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
 static bool g_do_refracture = true;
 static bool g_do_blend = false;
@@ -60,6 +61,7 @@ static void apply_complex_params(Complex* c) {
     c->ev_quant = (g_refract_len_px * c->units_per_pixel) / (double)Brush::min_split_len_factor;
     c->ar_quant = c->ev_quant * c->ev_quant;
     c->automata_scale = g_rule_scale;
+    c->diffuse_rate = g_diffuse_rate;
     c->norm_smooth = g_norm_smooth;
     c->do_refracture = g_do_refracture;
     c->do_blend = g_do_blend;
@@ -311,6 +313,19 @@ void femton_set_rule_scale(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_rule_scale() {
     return brush.rule_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_diffuse_rate(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_diffuse_rate = v;
+    if (com) com->diffuse_rate = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_diffuse_rate() {
+    return com ? com->diffuse_rate : g_diffuse_rate;
 }
 
 EMSCRIPTEN_KEEPALIVE

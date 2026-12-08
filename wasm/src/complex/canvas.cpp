@@ -290,7 +290,9 @@ Edge* idx(std::vector<Edge*> *cnt, int i) {
 int automata_counter = 0;
 
 bool Complex::contour_tri(Edge const* e) const {
-    if (!e || !e->j || epadding(e) || jpadding(e)) return false;
+    // Match HEAD 2015-07-16 complex.h:13: compare e->t->color and e->j->t->color directly
+    // (including across border edges where j->t is Black padding, so refracture_flat splits border edges).
+    if (!e || !e->j || !e->t || !e->j->t) return false;
     return e->t->color.dist_2015(e->j->t->color) > color_dist_th;
 }
 
@@ -340,10 +342,10 @@ void Complex::edger_flat() {
             // Swap e->t <-> e->j->t vs 2015 source so our Y-up WebGL mesh matches the exact
             // visual chirality of 2015's Y-down SDL/glOrtho reflection (bright on right of e).
             if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp) * 0.2;
+                v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * (0.5 * 0.3);
+                e->j->t->color += (e->t->color - e->j->t->color) * diffuse_rate;
             }
         }
         if (count < 1)
@@ -405,7 +407,9 @@ void Complex::refracture_flat(Node& n) {
     for (auto e : star) {
         if (n.invalid()) return;
         if (e->t->invalid() || e->n != &n) continue;
-        if (epadding(e) || jpadding(e)) continue;
+        // Match HEAD 2015-07-16 blend.cpp:309-320: only skip padding-triangle edges, NOT border edges
+        // whose twin j->t is Padding (so stretched border edges > 2*UPP split just like in (copy).fem).
+        if (epadding(e) || e->nxt->n->type == Node::Padding) continue;
 
         double len = Vec2(e->nxt->n->cp - e->n->cp).l2();
         if (len > max_len && contour_tri(e)) {
@@ -439,7 +443,9 @@ void Complex::decimate_flat(Node& n) {
     Edge* mergee = nullptr;
     double min_d2 = 1e300;
     for (auto e : n) {
-        if (epadding(e) || jpadding(e)) continue;
+        // Match HEAD 2015-07-16 blend.cpp:295: skip only padding(e), NOT jpadding(e), so border nodes
+        // adjacent to Black padding are preserved just like in (copy).fem.
+        if (epadding(e)) continue;
         Vec2i dv = e->nxt->n->cp - e->n->cp;
         double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
         if (d2 < min_d2) {

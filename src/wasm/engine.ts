@@ -85,6 +85,8 @@ interface FemtonWasmModule {
   _femton_get_smooth_scale(): number;
   _femton_set_rule_scale(v: number): void;
   _femton_get_rule_scale(): number;
+  _femton_set_diffuse_rate(v: number): void;
+  _femton_get_diffuse_rate(): number;
   _femton_set_norm_smooth(enabled: number): void;
   _femton_get_norm_smooth(): number;
   _femton_get_cursor_radius(): number;
@@ -262,6 +264,14 @@ export class FemtonEngine {
 
   getRuleScale(): number {
     return this.mod._femton_get_rule_scale();
+  }
+
+  setDiffuseRate(v: number): void {
+    this.mod._femton_set_diffuse_rate(v);
+  }
+
+  getDiffuseRate(): number {
+    return this.mod._femton_get_diffuse_rate();
   }
 
   setNormSmooth(enabled: boolean): void {

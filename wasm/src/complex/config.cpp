@@ -24,6 +24,7 @@ Complex::Complex(bool configure) :
     merge_cos_thresh(0.996),
     merge_color_dist_th(0.001),
     automata_scale(0.90),
+    diffuse_rate(0.35),
     norm_smooth(false),
     units_per_pixel(333.0),
     refract_len_px(2.0),

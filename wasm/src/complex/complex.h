@@ -60,6 +60,7 @@ struct Complex {
     double merge_cos_thresh;
     double merge_color_dist_th;
     double automata_scale;
+    double diffuse_rate;
     bool norm_smooth;
 
     // 2018 edger_flat() + process() parameters
