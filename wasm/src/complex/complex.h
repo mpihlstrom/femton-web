@@ -122,8 +122,9 @@ struct Complex {
     void refract(int iter = 1);
     bool automata();
 
-    // Half-edge Edge::c chaos flow + process() pipeline (Tri::color has zero effect)
+    // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
     bool contour_edge(Edge const* e) const;
+    bool quad_is_planar(Edge const* e) const;
     bool merge_edge(Edge* e);
     void edger_flat();
     void process();

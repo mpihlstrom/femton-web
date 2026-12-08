@@ -464,9 +464,62 @@ void Complex::decimate_flat(Node& n) {
     }
 }
 
+static inline Vec3 tri_poly_edge(Vec2i pa, double ia, Vec2i pb, double ib, Vec2i pc, double ic, double zscale) {
+    Vec3 u(Vec2(pb - pa), (ib - ia) * zscale);
+    Vec3 v(Vec2(pc - pa), (ic - ia) * zscale);
+    return u ^ v;
+}
+
+static inline Vec3 tri_poly_edge(Tri const* t, double zscale) {
+    return tri_poly_edge(
+        t->a.n->cp, t->a.c.intensity_2015(),
+        t->b.n->cp, t->b.c.intensity_2015(),
+        t->c.n->cp, t->c.c.intensity_2015(),
+        zscale
+    );
+}
+
+bool Complex::quad_is_planar(Edge const* e) const {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return false;
+    Edge const* j = e->j;
+    Vec2i pA = e->n->cp;
+    Vec2i pB = e->nxt->n->cp;
+    Vec2i pC = e->prv->n->cp;
+    Vec2i pD = j->prv->n->cp;
+
+    // Scale-invariant local edge length for the quad (matching can_merge_star)
+    double mean_len = (
+        Vec2(pB - pA).l2() +
+        Vec2(pC - pB).l2() +
+        Vec2(pA - pC).l2() +
+        Vec2(pD - pA).l2() +
+        Vec2(pB - pD).l2()
+    ) * 0.2;
+    if (mean_len < 1e-12) return false;
+
+    Vec3 n1 = tri_poly_edge(
+        pA, e->c.intensity_2015(),
+        pB, e->nxt->c.intensity_2015(),
+        pC, e->prv->c.intensity_2015(),
+        mean_len
+    );
+    Vec3 n2 = tri_poly_edge(
+        pB, j->c.intensity_2015(),
+        pA, j->nxt->c.intensity_2015(),
+        pD, j->prv->c.intensity_2015(),
+        mean_len
+    );
+    double l1 = n1.length();
+    double l2 = n2.length();
+    if (l1 < 1e-12 || l2 < 1e-12) return false;
+    n1 /= l1;
+    n2 /= l2;
+    return n1.dot(n2) >= merge_cos_thresh;
+}
+
 bool Complex::redelaunay_tri(Edge* e, int depth) {
     if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
-    if (contour_edge(e)) return false;
+    if (contour_edge(e) || !quad_is_planar(e)) return false;
 
     Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
     if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
@@ -501,21 +554,6 @@ void Complex::delaunay_tri(Node& n) {
 }
 
 // --- Data-Dependent Triangulation (2015 sederberg.cpp / Yu-Morse-Sederberg 2001) on Edge::c ---
-
-static inline Vec3 tri_poly_edge(Vec2i pa, double ia, Vec2i pb, double ib, Vec2i pc, double ic, double zscale) {
-    Vec3 u(Vec2(pb - pa), (ib - ia) * zscale);
-    Vec3 v(Vec2(pc - pa), (ic - ia) * zscale);
-    return u ^ v;
-}
-
-static inline Vec3 tri_poly_edge(Tri const* t, double zscale) {
-    return tri_poly_edge(
-        t->a.n->cp, t->a.c.intensity_2015(),
-        t->b.n->cp, t->b.c.intensity_2015(),
-        t->c.n->cp, t->c.c.intensity_2015(),
-        zscale
-    );
-}
 
 // Normalized Yu-Morse-Sederberg cost function (2015 sederberg.cpp:27-33):
 // Normalizing p = u ^ v cancels out the 2*area factor (area-invariant) and bounds the
@@ -673,7 +711,7 @@ bool Complex::jt_inside_circumcircle(Edge* e) {
 }
 
 bool Complex::constrained(Edge* e) {
-    return e->line();
+    return e->line() || contour_edge(e) || !quad_is_planar(e);
 }
 
 bool Complex::flip_delaunay(Edge* e, bool constrained) {

@@ -119,7 +119,7 @@
             <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
             <label title="blend_flat: optional contour-orthogonal Edge::c blend"><input id="cb-proc-blend" type="checkbox" /> blend</label>
             <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
-            <label title="delaunay_tri: constrained Delaunay around each node (constrained by Edge::c contours)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
+            <label title="delaunay_tri: constrained Delaunay on C0 &amp; planar Edge::c quads (constrained by contours &amp; Merge cos)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
             <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
           </div>
           <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for contours (0–0.75; default 0.0010)">
@@ -130,7 +130,7 @@
             <span>Merge col <strong id="val-merge-col">0.0010</strong></span>
             <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="258" />
           </label>
-          <label class="slider-row" title="Minimum cosine similarity of star intensity normals for Edge::c decimate/purge">
+          <label class="slider-row" title="Minimum cosine similarity of intensity normals for Edge::c decimate/purge and planar CDT flips">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
             <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
           </label>
