@@ -291,6 +291,14 @@ Node* Complex::remove(Cross* c)
     jt->retire();
 
     if (s->type > n->type) n->type = s->type;
+    if (n->type == Node::Border || n->type == Node::Corner) {
+        for (auto be : *n) {
+            if (!epadding(be) && jpadding(be)) {
+                n->setentry(be);
+                break;
+            }
+        }
+    }
     s->status = Node::Dead;
     return n;
 }

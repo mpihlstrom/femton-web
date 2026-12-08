@@ -46,9 +46,11 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode)
 
     Complex* c = new Complex(false);
 
-    // Exact 2015-07-16 HEAD complex.conf units:
-    //   "Units per pixel": 333, "Min edge length": 1, "Min refraction area": 50
-    const int64_t cell = 333;
+    // Use an even cell stride (334, matching ~333 UnitsPerPixel) so CW*cell and CH*cell
+    // are ALWAYS even for any image size W x H in both PixelQuads and PixelCenters modes.
+    // That guarantees exact symmetric canvas bounds [-_canvas, +_canvas] on all 4 borders
+    // so Concur clipping never allows interior nodes to cross past the left/bottom border into Padding.
+    const int64_t cell = 334;
     c->units_per_pixel = (double)cell;
     c->min_edge_length_sq = 1.0; // HEAD complex.conf: "Min edge length" : 1
     c->refract_split_area_min = 50;
@@ -60,10 +62,10 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode)
 
     int64_t span_w = (int64_t)CW * cell;
     int64_t span_h = (int64_t)CH * cell;
-    int64_t min_x = -(span_w / 2);
-    int64_t min_y = -(span_h / 2);
-    int64_t half_w = (span_w + 1) / 2;
-    int64_t half_h = (span_h + 1) / 2;
+    int64_t half_w = span_w / 2;
+    int64_t half_h = span_h / 2;
+    int64_t min_x = -half_w;
+    int64_t min_y = -half_h;
     c->_canvas = Vec2i(half_w, half_h);
 
     // 1. Create GW x GH nodes in column-major, top-to-bottom sweep order
