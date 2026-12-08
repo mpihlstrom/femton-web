@@ -97,7 +97,7 @@
             <label><input type="checkbox" data-action="contrast" /> contrast</label>
             <label><input type="checkbox" data-action="blur" /> blur</label>
             <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
-            <label title="Chaos flow rule operating on half-edge colors Edge::c (e vs e->sprv())"><input type="checkbox" data-action="rule" /> rule</label>
+            <label title="Chaos flow rule operating on half-edge colors Edge::c (e vs e->j->prv)"><input type="checkbox" data-action="rule" /> rule</label>
             <label title="Normalize displacement vector in chaos flow (v.norm() * scale * 20 instead of v / count * scale)"><input id="cb-norm-smooth" type="checkbox" /> norm</label>
           </div>
         </section>
@@ -113,7 +113,7 @@
           <div class="btn-row-3">
             <button id="btn-automata" title="Single half-edge Edge::c chaos flow iteration: edger_flat() + process() (Q)">Step (Q)</button>
             <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
-            <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e and e->sprv() in both branches)">Spin ↺</button>
+            <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (mirrors e->j->prv to e->prv)">Spin ↺</button>
           </div>
           <div class="check-grid">
             <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>

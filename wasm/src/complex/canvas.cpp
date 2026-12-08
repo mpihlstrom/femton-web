@@ -336,18 +336,14 @@ void Complex::edger_flat() {
             if (epadding(e) || jpadding(e))
                 continue;
 
-            // Chaos flow operating purely on half-edge colors Edge::c (e vs e->sprv()).
-            // Default (reverse_flow == false) swaps e <-> e->sprv() so our Y-up WebGL mesh matches
-            // 2015's Y-down visual chirality; reverse_flow == true uses literal e vs e->sprv()
-            // while keeping darker->brighter diffusion identical.
-            Edge* sp = e->sprv();
-            Edge* e_hi = reverse_flow ? e : sp;
-            Edge* e_lo = reverse_flow ? sp : e;
-            if (e_hi->c.intensity_2015() - e_lo->c.intensity_2015() > 0.0) {
+            // Chaos flow operating purely on half-edge colors Edge::c (e vs e->j->prv,
+            // or mirrored to e->prv when reverse_flow is toggled).
+            Edge* opp = reverse_flow ? e->prv : e->j->prv;
+            if (e->c.intensity_2015() - opp->c.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e_hi->c += (e_lo->c - e_hi->c) * diffuse_rate;
+                e->c += (opp->c - e->c) * diffuse_rate;
             }
         }
         if (count < 1)
