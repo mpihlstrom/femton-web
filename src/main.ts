@@ -60,6 +60,7 @@ async function boot() {
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
   const selectImage = document.getElementById('select-image') as HTMLSelectElement;
   const selectMaxDim = document.getElementById('select-max-dim') as HTMLSelectElement;
+  const selectImageMode = document.getElementById('select-image-mode') as HTMLSelectElement;
   const inputFileImage = document.getElementById('input-file-image') as HTMLInputElement;
 
   let loadedImgElement: HTMLImageElement | null = null;
@@ -205,8 +206,9 @@ async function boot() {
     autoIterate = false;
     syncRunUI();
     const maxDim = Number(selectMaxDim.value) || 0;
+    const meshMode: 0 | 1 = Number(selectImageMode.value) === 1 ? 1 : 0;
     const { rgba, width, height } = sampleImageToRgba(loadedImgElement, maxDim);
-    if (engine.loadImage(rgba, width, height)) {
+    if (engine.loadImage(rgba, width, height, meshMode)) {
       resizeCanvas();
       markDirty(true);
       syncStatsUI();
@@ -728,6 +730,12 @@ async function boot() {
   });
 
   selectMaxDim.addEventListener('change', () => {
+    if (loadedImgElement) {
+      applyLoadedImage();
+    }
+  });
+
+  selectImageMode.addEventListener('change', () => {
     if (loadedImgElement) {
       applyLoadedImage();
     }

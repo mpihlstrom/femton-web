@@ -6,12 +6,18 @@
 namespace image_mesh {
 
 // Construct a Khalimsky triangulation from a W x H RGBA pixel image.
-// The mesh has (W + 1) x (H + 1) grid vertices so that every pixel (px, py)
-// becomes a quad split into 2 triangles (with alternating Khalimsky diagonal
-// (px + py) & 1), where all 6 half-edges of the two triangles carry that
-// pixel's color. Zooming in therefore looks like crisp nearest-neighbor
-// pixels, while each triangle retains 3 independent half-edge colors ready
-// for Principle of Visual Retention linear interpolation during flips.
-Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H);
+//   mode == 0 (PixelQuads):
+//     W x H pixel quads ((W + 1) x (H + 1) nodes); all 6 half-edges of pixel (px, py)
+//     carry pixel(px, py) so Edge::c has sharp pixel boundaries immediately at Iter 0.
+//   mode == 1 (PixelCenters):
+//     (W + 1) x (H + 1) cells ((W + 2) x (H + 2) nodes); interior nodes (1..W, 1..H) sit
+//     at pixel centers with Node::color = pixel(gx-1, gy-1) and Edge::c = e->n->color,
+//     so Node rendering and Edge rendering are identical at Iter 0.
+enum ImageMeshMode {
+    PixelQuads = 0,
+    PixelCenters = 1
+};
+
+Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode = PixelQuads);
 
 } // namespace image_mesh

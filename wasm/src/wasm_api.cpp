@@ -726,10 +726,10 @@ void femton_get_stats(int* out2) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-int femton_load_image(const uint8_t* rgba, int w, int h) {
+int femton_load_image(const uint8_t* rgba, int w, int h, int mode) {
     if (!rgba || w < 1 || h < 1) return 0;
     Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
-    Complex* new_com = image_mesh::build_khalimsky_pixel_mesh(rgba, w, h);
+    Complex* new_com = image_mesh::build_khalimsky_pixel_mesh(rgba, w, h, mode);
     if (!new_com) return 0;
     delete com;
     com = new_com;

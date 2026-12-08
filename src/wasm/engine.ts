@@ -137,7 +137,7 @@ interface FemtonWasmModule {
   _femton_get_edges_vertex_count(): number;
   _femton_get_stats(outPtr: number): void;
 
-  _femton_load_image(rgbaPtr: number, w: number, h: number): number;
+  _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
   _femton_load_qua(ptr: number, len: number): number;
   _femton_export_qua(): number;
   _femton_get_export_ptr(): number;
@@ -464,11 +464,11 @@ export class FemtonEngine {
     return { nodes: u[off + 0], trigons: u[off + 1] };
   }
 
-  loadImage(rgba: Uint8Array, w: number, h: number): boolean {
+  loadImage(rgba: Uint8Array, w: number, h: number, mode: 0 | 1 = 0): boolean {
     const ptr = this.mod._malloc(rgba.byteLength);
     try {
       this.mod.HEAPU8.set(rgba, ptr);
-      return this.mod._femton_load_image(ptr, w, h) !== 0;
+      return this.mod._femton_load_image(ptr, w, h, mode) !== 0;
     } finally {
       this.mod._free(ptr);
     }

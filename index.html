@@ -195,6 +195,13 @@
               <option value="0">Original</option>
             </select>
           </label>
+          <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step Q). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
+            <span>Mesh</span>
+            <select id="select-image-mode">
+              <option value="0" selected>Pixel quads (sharp Edge)</option>
+              <option value="1">Pixel centers (Node = Edge)</option>
+            </select>
+          </label>
           <div class="btn-row">
             <button id="btn-load-image" title="Import pixel image as Khalimsky half-edge color mesh">Load Image…</button>
             <button id="btn-reload-image" title="Re-import current image to reset mesh">Reload</button>

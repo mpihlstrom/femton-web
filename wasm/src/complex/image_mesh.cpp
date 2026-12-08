@@ -31,13 +31,18 @@ inline Col sample_rgba(const uint8_t* rgba, int W, int H, int px, int py_bottom_
 
 } // namespace
 
-// Pixel-quad Khalimsky triangulation for half-edge Edge::c chaos flow:
-//   - A W x H pixel image produces W x H pixel quads (2 triangles per pixel) and (W + 1) x (H + 1) nodes.
-//   - All 6 half-edges inside pixel (px, py) are initialized to pixel(px, py) so every pixel boundary
-//     carries an immediate Edge::c step across e vs e->sprv() and renders crisp pixels at Iter 0 in Edge mode.
-//   - Node::color is initialized to the average of adjacent pixels (for optional Node view only).
-Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
+// Khalimsky triangulation from a W x H RGBA image:
+//   mode == PixelQuads (0):
+//     W x H pixel quads ((W + 1) x (H + 1) nodes). All 6 half-edges inside pixel (cx, cy)
+//     carry pixel(cx, cy) so Edge::c has sharp pixel steps immediately at Iter 0.
+//   mode == PixelCenters (1):
+//     (W + 1) x (H + 1) cells ((W + 2) x (H + 2) nodes). Interior nodes (1..W, 1..H) sit
+//     at pixel centers with Node::color = pixel(gx - 1, gy - 1) and e->c = e->n->color,
+//     so Node rendering and Edge rendering are identical at Iter 0.
+Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode) {
     if (!rgba || W < 1 || H < 1) return nullptr;
+
+    const bool vertex_centered = (mode == PixelCenters);
 
     Complex* c = new Complex(false);
 
@@ -48,10 +53,10 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
     c->min_edge_length_sq = 1.0; // HEAD complex.conf: "Min edge length" : 1
     c->refract_split_area_min = 50;
 
-    const int CW = W;
-    const int CH = H;
-    const int GW = CW + 1; // W + 1
-    const int GH = CH + 1; // H + 1
+    const int CW = vertex_centered ? (W + 1) : W;
+    const int CH = vertex_centered ? (H + 1) : H;
+    const int GW = CW + 1;
+    const int GH = CH + 1;
 
     int64_t span_w = (int64_t)CW * cell;
     int64_t span_h = (int64_t)CH * cell;
@@ -61,7 +66,7 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
     int64_t half_h = (span_h + 1) / 2;
     c->_canvas = Vec2i(half_w, half_h);
 
-    // 1. Create (W + 1) x (H + 1) nodes in column-major, top-to-bottom sweep order
+    // 1. Create GW x GH nodes in column-major, top-to-bottom sweep order
     //    matching 2015 image.cpp traversal order for Consec sweeps.
     std::vector<Node*> grid((size_t)GW * (size_t)GH, nullptr);
     for (int gx = 0; gx < GW; ++gx) {
@@ -75,21 +80,26 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
             if (on_x && on_y) nt = Node::Corner;
             else if (on_x || on_y) nt = Node::Border;
 
-            // Average incident pixel colors for Node::color (used only if user toggles Node debug view)
-            double sr = 0.0, sg = 0.0, sb = 0.0;
-            int scnt = 0;
-            for (int dy = -1; dy <= 0; ++dy) {
-                for (int dx = -1; dx <= 0; ++dx) {
-                    int sx = gx + dx;
-                    int sy = gy + dy;
-                    if (sx >= 0 && sx < W && sy >= 0 && sy < H) {
-                        Col pc = sample_rgba(rgba, W, H, sx, sy);
-                        sr += pc.r; sg += pc.g; sb += pc.b;
-                        ++scnt;
+            Col ncol;
+            if (vertex_centered) {
+                ncol = sample_rgba(rgba, W, H, gx - 1, gy - 1);
+            } else {
+                // Average incident pixel colors for Node::color (used only if user toggles Node view)
+                double sr = 0.0, sg = 0.0, sb = 0.0;
+                int scnt = 0;
+                for (int dy = -1; dy <= 0; ++dy) {
+                    for (int dx = -1; dx <= 0; ++dx) {
+                        int sx = gx + dx;
+                        int sy = gy + dy;
+                        if (sx >= 0 && sx < W && sy >= 0 && sy < H) {
+                            Col pc = sample_rgba(rgba, W, H, sx, sy);
+                            sr += pc.r; sg += pc.g; sb += pc.b;
+                            ++scnt;
+                        }
                     }
                 }
+                ncol = scnt > 0 ? Col(sr / scnt, sg / scnt, sb / scnt, 1.0) : Col::Black;
             }
-            Col ncol = scnt > 0 ? Col(sr / scnt, sg / scnt, sb / scnt, 1.0) : Col::Black;
 
             Node* n = new Node(Vec2i(px, py), nt, ncol);
             n->w_ = 0.0;
@@ -103,8 +113,7 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
         return grid[(size_t)gy * (size_t)GW + (size_t)gx];
     };
 
-    // 2. Create 2 triangles per pixel with alternating Khalimsky diagonals.
-    //    All 6 half-edges of pixel (cx, cy) receive pixel(cx, cy) in Edge::c.
+    // 2. Create 2 triangles per cell with alternating Khalimsky diagonals.
     std::vector<CellEdges> cells((size_t)CW * (size_t)CH);
     auto cell_at = [&](int cx, int cy) -> CellEdges& {
         return cells[(size_t)cy * (size_t)CW + (size_t)cx];
@@ -112,7 +121,9 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
 
     for (int cy = 0; cy < CH; ++cy) {
         for (int cx = 0; cx < CW; ++cx) {
-            Col pcol = sample_rgba(rgba, W, H, cx, cy);
+            Col tcol = vertex_centered
+                ? sample_rgba(rgba, W, H, cx, cy - 1)
+                : sample_rgba(rgba, W, H, cx, cy);
 
             Node* bl = grid_node(cx,     cy);
             Node* br = grid_node(cx + 1, cy);
@@ -125,8 +136,8 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
 
             if (((cx + cy) & 1) == 0) {
                 // Diagonal bl -- tr
-                t0 = new Tri(bl, br, tr, Tri::Regular, pcol);
-                t1 = new Tri(bl, tr, tl, Tri::Regular, pcol);
+                t0 = new Tri(bl, br, tr, Tri::Regular, tcol);
+                t1 = new Tri(bl, tr, tl, Tri::Regular, tcol);
                 t0->c.link(&t1->a);
                 ce.S = &t0->a; // bl -> br
                 ce.E = &t0->b; // br -> tr
@@ -134,8 +145,8 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
                 ce.W = &t1->c; // tl -> bl
             } else {
                 // Diagonal tl -- br
-                t0 = new Tri(bl, br, tl, Tri::Regular, pcol);
-                t1 = new Tri(br, tr, tl, Tri::Regular, pcol);
+                t0 = new Tri(bl, br, tl, Tri::Regular, tcol);
+                t1 = new Tri(br, tr, tl, Tri::Regular, tcol);
                 t0->b.link(&t1->c);
                 ce.S = &t0->a; // bl -> br
                 ce.E = &t1->a; // br -> tr
@@ -143,13 +154,23 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H) {
                 ce.W = &t0->c; // tl -> bl
             }
 
-            // Initialize all 6 half-edges of this pixel quad to the pixel's color
-            t0->a.c = pcol;
-            t0->b.c = pcol;
-            t0->c.c = pcol;
-            t1->a.c = pcol;
-            t1->b.c = pcol;
-            t1->c.c = pcol;
+            if (vertex_centered) {
+                // Pixel centers: Edge::c matches origin Node::color so Node and Edge views match at Iter 0
+                t0->a.c = t0->a.n->color;
+                t0->b.c = t0->b.n->color;
+                t0->c.c = t0->c.n->color;
+                t1->a.c = t1->a.n->color;
+                t1->b.c = t1->b.n->color;
+                t1->c.c = t1->c.n->color;
+            } else {
+                // Pixel quads: all 6 half-edges of this pixel carry the pixel's color
+                t0->a.c = tcol;
+                t0->b.c = tcol;
+                t0->c.c = tcol;
+                t1->a.c = tcol;
+                t1->b.c = tcol;
+                t1->c.c = tcol;
+            }
 
             c->trigons.push_back(t0);
             c->trigons.push_back(t1);
