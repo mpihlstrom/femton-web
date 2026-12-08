@@ -113,10 +113,11 @@ interface FemtonWasmModule {
   _femton_get_selected_id(): number;
 
   _femton_delaunify(constrained: number): void;
+  _femton_sederberg(converged: number): number;
   _femton_randomize(): void;
   _femton_automata(): void;
   _femton_process(): void;
-  _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number): void;
+  _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number, sederberg: number): void;
   _femton_get_iteration_count(): number;
   _femton_purge(): void;
   _femton_set_merge_cos_thresh(v: number): void;
@@ -370,6 +371,10 @@ export class FemtonEngine {
     this.mod._femton_delaunify(constrained ? 1 : 0);
   }
 
+  sederberg(converged = true): number {
+    return this.mod._femton_sederberg(converged ? 1 : 0);
+  }
+
   randomize(): void {
     this.mod._femton_randomize();
   }
@@ -382,12 +387,13 @@ export class FemtonEngine {
     this.mod._femton_process();
   }
 
-  setProcessFlags(refracture: boolean, blend: boolean, decimate: boolean, delaunay: boolean): void {
+  setProcessFlags(refracture: boolean, blend: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean): void {
     this.mod._femton_set_process_flags(
       refracture ? 1 : 0,
       blend ? 1 : 0,
       decimate ? 1 : 0,
-      delaunay ? 1 : 0
+      delaunay ? 1 : 0,
+      sederberg ? 1 : 0
     );
   }
 

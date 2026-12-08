@@ -35,6 +35,7 @@ Complex::Complex(bool configure) :
     do_blend(false),
     do_decimate(true),
     do_delaunay(true),
+    do_sederberg(false),
     iteration_count(0),
     ns(&nodes),
     ts(&trigons),

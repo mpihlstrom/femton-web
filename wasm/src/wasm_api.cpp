@@ -53,6 +53,7 @@ static bool g_do_refracture = true;
 static bool g_do_blend = false;
 static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
+static bool g_do_sederberg = false;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -70,6 +71,7 @@ static void apply_complex_params(Complex* c) {
     c->do_blend = g_do_blend;
     c->do_decimate = g_do_decimate;
     c->do_delaunay = g_do_delaunay;
+    c->do_sederberg = g_do_sederberg;
 }
 
 static void init_default_canvas() {
@@ -498,22 +500,37 @@ EMSCRIPTEN_KEEPALIVE
 void femton_process() {
     if (!com) return;
     com->process();
+    if (com->do_sederberg && com->move_mode != Complex::KineticDelaunay && com->move_mode != Complex::Hybrid) {
+        com->lawson_simple(false);
+    }
     com->waste();
     com->color_to_line();
     request_redraw();
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay) {
+int femton_sederberg(int converged) {
+    if (!com) return 0;
+    com->last_delaunay_flips = 0;
+    int flips = converged ? com->lawson(false) : com->lawson_simple(false);
+    com->color_to_line();
+    request_redraw();
+    return flips;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay, int sederberg) {
     g_do_refracture = (refracture != 0);
     g_do_blend = (blend != 0);
     g_do_decimate = (decimate != 0);
     g_do_delaunay = (delaunay != 0);
+    g_do_sederberg = (sederberg != 0);
     if (com) {
         com->do_refracture = g_do_refracture;
         com->do_blend = g_do_blend;
         com->do_decimate = g_do_decimate;
         com->do_delaunay = g_do_delaunay;
+        com->do_sederberg = g_do_sederberg;
     }
 }
 

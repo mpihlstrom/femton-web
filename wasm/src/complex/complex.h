@@ -76,6 +76,7 @@ struct Complex {
     bool do_blend;
     bool do_decimate;
     bool do_delaunay;
+    bool do_sederberg;
     int iteration_count;
 
     friend struct State;
@@ -133,6 +134,9 @@ struct Complex {
     void decimate_flat(Node& n);
     bool redelaunay_tri(Edge* e, int depth = 0);
     void delaunay_tri(Node& n);
+    double ddt_flip(Edge* e, bool naive = false);
+    int lawson_simple(bool naive = false);
+    int lawson(bool naive = false, double slack = 0.001, int max_passes = 32);
     void randomize_entries();
 
     void create_contours();

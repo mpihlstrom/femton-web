@@ -543,6 +543,10 @@ async function boot() {
     engine.delaunify(true);
     markDirty(true);
   });
+  document.getElementById('btn-sederberg')?.addEventListener('click', () => {
+    engine.sederberg(true);
+    markDirty(true);
+  });
   document.getElementById('btn-automata')?.addEventListener('click', () => {
     engine.automata();
     markDirty(true);
@@ -569,18 +573,21 @@ async function boot() {
   const cbProcBlend = document.getElementById('cb-proc-blend') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
   const cbProcDelaunay = document.getElementById('cb-proc-delaunay') as HTMLInputElement;
+  const cbProcSederberg = document.getElementById('cb-proc-sederberg') as HTMLInputElement;
   const syncProcessFlags = () => {
     engine.setProcessFlags(
       cbProcRefract.checked,
       cbProcBlend.checked,
       cbProcDecimate.checked,
-      cbProcDelaunay.checked
+      cbProcDelaunay.checked,
+      cbProcSederberg.checked
     );
   };
   cbProcRefract.addEventListener('change', syncProcessFlags);
   cbProcBlend.addEventListener('change', syncProcessFlags);
   cbProcDecimate.addEventListener('change', syncProcessFlags);
   cbProcDelaunay.addEventListener('change', syncProcessFlags);
+  cbProcSederberg.addEventListener('change', syncProcessFlags);
   syncProcessFlags();
   const expColorThreshold = (sliderVal: number): number => {
     const u = sliderVal / 1000.0;
@@ -844,6 +851,11 @@ async function boot() {
       case 'y':
       case 'Y':
         engine.delaunify(true);
+        markDirty(true);
+        break;
+      case 's':
+      case 'S':
+        engine.sederberg(true);
         markDirty(true);
         break;
       case 't':

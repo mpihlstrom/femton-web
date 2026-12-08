@@ -500,6 +500,128 @@ void Complex::delaunay_tri(Node& n) {
     }
 }
 
+// --- Data-Dependent Triangulation (2015 sederberg.cpp / Yu-Morse-Sederberg 2001) on Edge::c ---
+
+static inline Vec3 tri_poly_edge(Vec2i pa, double ia, Vec2i pb, double ib, Vec2i pc, double ic, double zscale) {
+    Vec3 u(Vec2(pb - pa), (ib - ia) * zscale);
+    Vec3 v(Vec2(pc - pa), (ic - ia) * zscale);
+    return u ^ v;
+}
+
+static inline Vec3 tri_poly_edge(Tri const* t, double zscale) {
+    return tri_poly_edge(
+        t->a.n->cp, t->a.c.intensity_2015(),
+        t->b.n->cp, t->b.c.intensity_2015(),
+        t->c.n->cp, t->c.c.intensity_2015(),
+        zscale
+    );
+}
+
+// Normalized Yu-Morse-Sederberg cost function (2015 sederberg.cpp:27-33):
+// Normalizing p = u ^ v cancels out the 2*area factor (area-invariant) and bounds the
+// 2D gradient projection in [0, 1], giving cost = |g1|*|g2| - g1.dot(g2) in [0, 2].
+static inline double scf_norm_edge(Vec3 p1, Vec3 p2) {
+    double l1 = p1.length();
+    double l2 = p2.length();
+    if (l1 < 1e-12 || l2 < 1e-12) return 0.0;
+    p1 /= l1;
+    p2 /= l2;
+    Vec2 g1(p1.x, p1.y);
+    Vec2 g2(p2.x, p2.y);
+    double val = g1.l2() * g2.l2() - g1.dot(g2);
+    return val > 0.0 ? val : 0.0;
+}
+
+double Complex::ddt_flip(Edge* e, bool naive) {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
+    // Applicable strictly when e->c == e->sprv()->c && e->j->c == e->j->sprv()->c (within color_dist_th)
+    if (contour_edge(e)) return 0.0;
+
+    Edge* j = e->j;
+    Node* n1 = e->n;
+    Node* n2 = e->nxt->n;
+    Node* n3 = e->prv->n;
+    Node* n4 = j->prv->n;
+
+    // Quad (n1, n4, n2, n3) must be strictly convex for the diagonal swap n1-n2 -> n3-n4
+    if (Vec2i::area(n1->cp, n4->cp, n3->cp) <= 0 || Vec2i::area(n2->cp, n3->cp, n4->cp) <= 0)
+        return 0.0;
+
+    const double zscale = units_per_pixel;
+    double i_n1 = Col::lerp(e->c, j->nxt->c, 0.5).intensity_2015();
+    double i_n2 = Col::lerp(e->nxt->c, j->c, 0.5).intensity_2015();
+    double i_n3 = e->prv->c.intensity_2015();
+    double i_n4 = j->prv->c.intensity_2015();
+
+    Vec3 p_old1 = tri_poly_edge(e->t, zscale);
+    Vec3 p_old2 = tri_poly_edge(j->t, zscale);
+    Vec3 p_new1 = tri_poly_edge(n1->cp, i_n1, n4->cp, i_n4, n3->cp, i_n3, zscale);
+    Vec3 p_new2 = tri_poly_edge(n2->cp, i_n2, n3->cp, i_n3, n4->cp, i_n4, zscale);
+
+    double cost1 = scf_norm_edge(p_old1, p_old2);
+    double cost2 = scf_norm_edge(p_new1, p_new2);
+
+    if (!naive) {
+        // 5-edge local neighborhood (2015 sederberg.cpp:80-86), skipping padding & sharp contours
+        auto add_outer = [&](Edge* oe, Vec3 const& p_before, Vec3 const& p_after) {
+            if (!oe || !oe->j || jpadding(oe) || contour_edge(oe)) return;
+            Vec3 pn = tri_poly_edge(oe->j->t, zscale);
+            cost1 += scf_norm_edge(p_before, pn);
+            cost2 += scf_norm_edge(p_after, pn);
+        };
+        add_outer(e->prv, p_old1, p_new1); // n3 -> n1
+        add_outer(e->nxt, p_old1, p_new2); // n2 -> n3
+        add_outer(j->nxt, p_old2, p_new1); // n1 -> n4
+        add_outer(j->prv, p_old2, p_new2); // n4 -> n2
+    }
+
+    double costdif = cost2 - cost1;
+    if (costdif < -1e-12) {
+        Core::dflip(e, false, 1.0);
+        ++last_delaunay_flips;
+        ++total_delaunay_flips;
+        return costdif;
+    }
+    return 0.0;
+}
+
+int Complex::lawson_simple(bool naive) {
+    int flips = 0;
+    for (auto t : ts) {
+        if (ddt_flip(&t->a, naive) < 0.0) ++flips;
+        if (ddt_flip(&t->b, naive) < 0.0) ++flips;
+        if (ddt_flip(&t->c, naive) < 0.0) ++flips;
+    }
+    return flips;
+}
+
+int Complex::lawson(bool naive, double slack, int max_passes) {
+    double pre_cost = 0.0;
+    for (auto t : ts) {
+        for (auto e : *t) {
+            if (e < e->j && !epadding(e) && !jpadding(e) && !contour_edge(e)) {
+                pre_cost += scf_norm_edge(tri_poly_edge(e->t, units_per_pixel), tri_poly_edge(e->j->t, units_per_pixel));
+            }
+        }
+    }
+    if (pre_cost <= 1e-12) return 0;
+
+    int total_flips = 0;
+    for (int pass = 0; pass < max_passes; ++pass) {
+        double costdif = 0.0;
+        int flips = 0;
+        for (auto t : ts) {
+            double c;
+            if ((c = ddt_flip(&t->a, naive)) < 0.0) { costdif -= c; ++flips; }
+            if ((c = ddt_flip(&t->b, naive)) < 0.0) { costdif -= c; ++flips; }
+            if ((c = ddt_flip(&t->c, naive)) < 0.0) { costdif -= c; ++flips; }
+        }
+        total_flips += flips;
+        if (flips == 0 || (costdif / pre_cost) <= slack) break;
+    }
+    return total_flips;
+}
+
 void Complex::process(Node& n) {
     if (n.invalid()) return;
     if (do_blend) blend_flat(n);
@@ -524,11 +646,12 @@ bool Complex::automata()
     ++iteration_count;
     last_delaunay_flips = 0;
 
-    // Half-edge Edge::c chaos flow + process() pipeline:
-    //   1. edger_flat() (chaos flow on Edge::c: e vs e->sprv())
-    //   2. process()    (blend_flat, refracture_flat, minlengthmerge, decimate_flat, delaunay_tri — all on Edge::c)
+    // Chaos flow on Tri::color + process() on Edge::c (+ optional Sederberg DDT sweep)
     edger_flat();
     process();
+    if (do_sederberg && move_mode != KineticDelaunay && move_mode != Hybrid) {
+        lawson_simple(false);
+    }
     waste();
     color_to_line();
 
