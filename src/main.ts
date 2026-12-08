@@ -719,6 +719,9 @@ async function boot() {
 
   selectPreset.addEventListener('change', async () => {
     const val = selectPreset.value;
+    if (!val) return;
+    autoIterate = false;
+    syncRunUI();
     if (val === 'new') {
       loadedImgElement = null;
       selectImage.value = '';
