@@ -47,6 +47,7 @@ static double g_refract_len_px = 2.0; // 2015 refracture_flat: UnitsPerPixel * 2
 static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
+static bool g_reverse_flow = false;
 static int g_color_render_mode = 0; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
 static bool g_do_blend = false;
@@ -64,6 +65,7 @@ static void apply_complex_params(Complex* c) {
     c->automata_scale = g_rule_scale;
     c->diffuse_rate = g_diffuse_rate;
     c->norm_smooth = g_norm_smooth;
+    c->reverse_flow = g_reverse_flow;
     c->do_refracture = g_do_refracture;
     c->do_blend = g_do_blend;
     c->do_decimate = g_do_decimate;
@@ -338,6 +340,17 @@ void femton_set_norm_smooth(int enabled) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_norm_smooth() {
     return (com ? com->norm_smooth : g_norm_smooth) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_reverse_flow(int enabled) {
+    g_reverse_flow = (enabled != 0);
+    if (com) com->reverse_flow = g_reverse_flow;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_reverse_flow() {
+    return (com ? com->reverse_flow : g_reverse_flow) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

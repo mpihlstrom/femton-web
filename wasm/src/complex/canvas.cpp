@@ -339,13 +339,16 @@ void Complex::edger_flat() {
                 continue;
 
             // 2015-07-16 HEAD chaos flow configuration (blend.cpp edger_flat) operating on Tri::color.
-            // Swap e->t <-> e->j->t vs 2015 source so our Y-up WebGL mesh matches the exact
-            // visual chirality of 2015's Y-down SDL/glOrtho reflection (bright on right of e).
-            if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
+            // Default (reverse_flow == false) swaps e->t <-> e->j->t so our Y-up WebGL mesh matches
+            // 2015's Y-down visual chirality; reverse_flow == true mirrors the swirl handedness
+            // while keeping darker->brighter diffusion identical.
+            Tri* t_hi = reverse_flow ? e->t : e->j->t;
+            Tri* t_lo = reverse_flow ? e->j->t : e->t;
+            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * diffuse_rate;
+                t_hi->color += (t_lo->color - t_hi->color) * diffuse_rate;
             }
         }
         if (count < 1)

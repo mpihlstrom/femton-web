@@ -551,6 +551,18 @@ async function boot() {
   });
   syncRunUI();
 
+  const btnReverseFlow = document.getElementById('btn-reverse-flow') as HTMLButtonElement;
+  const syncReverseFlowUI = () => {
+    const rev = engine.getReverseFlow();
+    btnReverseFlow.textContent = rev ? 'Spin ↻' : 'Spin ↺';
+    btnReverseFlow.classList.toggle('active', rev);
+  };
+  btnReverseFlow.addEventListener('click', () => {
+    engine.setReverseFlow(!engine.getReverseFlow());
+    syncReverseFlowUI();
+  });
+  syncReverseFlowUI();
+
   const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
   const cbProcBlend = document.getElementById('cb-proc-blend') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;

@@ -26,6 +26,7 @@ Complex::Complex(bool configure) :
     automata_scale(0.90),
     diffuse_rate(0.35),
     norm_smooth(false),
+    reverse_flow(false),
     units_per_pixel(333.0),
     refract_len_px(2.0),
     min_edge_length_sq(1.0),

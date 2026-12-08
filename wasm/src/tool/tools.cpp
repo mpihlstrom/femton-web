@@ -266,11 +266,13 @@ void Brush::rule()
             if (epadding(e) || jpadding(e))
                 continue;
 
-            if (e->j->t->color.intensity_2015() - e->t->color.intensity_2015() > 0.0) {
+            Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
+            Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
+            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
-                e->j->t->color += (e->t->color - e->j->t->color) * com->diffuse_rate;
+                t_hi->color += (t_lo->color - t_hi->color) * com->diffuse_rate;
             }
         }
         if (count < 1)

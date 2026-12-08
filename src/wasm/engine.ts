@@ -89,6 +89,8 @@ interface FemtonWasmModule {
   _femton_get_diffuse_rate(): number;
   _femton_set_norm_smooth(enabled: number): void;
   _femton_get_norm_smooth(): number;
+  _femton_set_reverse_flow(enabled: number): void;
+  _femton_get_reverse_flow(): number;
   _femton_get_cursor_radius(): number;
   _femton_set_cursor_radius(r: number): void;
 
@@ -282,6 +284,14 @@ export class FemtonEngine {
 
   getNormSmooth(): boolean {
     return this.mod._femton_get_norm_smooth() !== 0;
+  }
+
+  setReverseFlow(enabled: boolean): void {
+    this.mod._femton_set_reverse_flow(enabled ? 1 : 0);
+  }
+
+  getReverseFlow(): boolean {
+    return this.mod._femton_get_reverse_flow() !== 0;
   }
 
   getCursorRadius(): number {

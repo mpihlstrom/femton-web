@@ -62,6 +62,7 @@ struct Complex {
     double automata_scale;
     double diffuse_rate;
     bool norm_smooth;
+    bool reverse_flow;
 
     // 2018 edger_flat() + process() parameters
     double units_per_pixel;
