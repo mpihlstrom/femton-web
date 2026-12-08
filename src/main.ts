@@ -629,6 +629,32 @@ async function boot() {
   });
 
   // Layers
+  const btnRenderNode = document.getElementById('render-col-node') as HTMLButtonElement;
+  const btnRenderEdge = document.getElementById('render-col-edge') as HTMLButtonElement;
+  const btnRenderTri = document.getElementById('render-col-tri') as HTMLButtonElement;
+  const syncRenderColorModeUI = () => {
+    const m = engine.getColorRenderMode();
+    btnRenderNode.classList.toggle('active', m === 0);
+    btnRenderEdge.classList.toggle('active', m === 1);
+    btnRenderTri.classList.toggle('active', m === 2);
+  };
+  btnRenderNode.addEventListener('click', () => {
+    engine.setColorRenderMode(0);
+    syncRenderColorModeUI();
+    markDirty(true);
+  });
+  btnRenderEdge.addEventListener('click', () => {
+    engine.setColorRenderMode(1);
+    syncRenderColorModeUI();
+    markDirty(true);
+  });
+  btnRenderTri.addEventListener('click', () => {
+    engine.setColorRenderMode(2);
+    syncRenderColorModeUI();
+    markDirty(true);
+  });
+  syncRenderColorModeUI();
+
   const bindLayer = (id: string, key: keyof Pick<RenderSettings, 'surface' | 'gaussian' | 'painting' | 'nodes' | 'edges' | 'controlNet'>) => {
     const el = document.getElementById(id) as HTMLInputElement;
     el.checked = settings[key];

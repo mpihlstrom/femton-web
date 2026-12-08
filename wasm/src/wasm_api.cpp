@@ -47,6 +47,7 @@ static double g_refract_len_px = 2.0; // 2015 refracture_flat: UnitsPerPixel * 2
 static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
+static int g_color_render_mode = 0; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
 static bool g_do_blend = false;
 static bool g_do_decimate = true;
@@ -579,6 +580,18 @@ double femton_get_refract_len() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_color_render_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 0;
+    g_color_render_mode = mode;
+    request_redraw();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_color_render_mode() {
+    return g_color_render_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_prepare_frame() {
     if (!com) return;
     com->waste();
@@ -599,13 +612,28 @@ void femton_prepare_frame() {
         Vec2 pb = nb.ppcp(curt);
         Vec2 pc = nc.ppcp(curt);
 
-        // Render linearly interpolated Node::color (Tri::color and Edge::c are maintained under the hood)
-        Col tca = na.color;
-        Col tcb = nb.color;
-        Col tcc = nc.color;
-        Col nca = na.color;
-        Col ncb = nb.color;
-        Col ncc = nc.color;
+        Col tca, tcb, tcc, nca, ncb, ncc;
+        if (g_color_render_mode == 1) {
+            // Half-edge color rendering (Edge::c)
+            tca = t.ea().c;
+            tcb = t.eb().c;
+            tcc = t.ec().c;
+            nca = na.entry() ? na.entry()->c : tca;
+            ncb = nb.entry() ? nb.entry()->c : tcb;
+            ncc = nc.entry() ? nc.entry()->c : tcc;
+        } else if (g_color_render_mode == 2) {
+            // Flat trigon color rendering (Tri::color)
+            tca = tcb = tcc = t.color;
+            nca = ncb = ncc = t.color;
+        } else {
+            // Linearly interpolated node color rendering (Node::color)
+            tca = na.color;
+            tcb = nb.color;
+            tcc = nc.color;
+            nca = na.color;
+            ncb = nb.color;
+            ncc = nc.color;
+        }
 
         Vec2 ga = na.g();
         Vec2 gb = nb.g();

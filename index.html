@@ -147,6 +147,11 @@
 
         <section class="panel-group">
           <h3>Layers</h3>
+          <div class="btn-row-3" role="group" aria-label="Surface color attribute">
+            <button id="render-col-node" class="seg-btn active" title="Render linearly interpolated Node::color">Node</button>
+            <button id="render-col-edge" class="seg-btn" title="Render linearly interpolated half-edge Edge::c">Edge</button>
+            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (the chaos flow field under the hood)">Tri</button>
+          </div>
           <div class="check-grid">
             <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
             <label title="F4"><input id="layer-gaussian" type="checkbox" /> gaussian</label>
