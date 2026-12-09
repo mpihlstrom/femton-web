@@ -55,6 +55,7 @@ static bool g_do_blend = false;
 static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
+static bool g_do_mix = false;
 static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
 
@@ -79,6 +80,9 @@ static void apply_complex_params(Complex* c) {
     c->do_decimate = g_do_decimate;
     c->do_delaunay = g_do_delaunay;
     c->do_sederberg = g_do_sederberg;
+    c->do_mix = g_do_mix;
+    c->mix_intensity = brush.mix_intensity;
+    c->mix_contour = brush.mix_contour;
     c->automata_mode = (Complex::AutomataMode)g_automata_mode;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
 }
@@ -284,6 +288,7 @@ void femton_set_mix_intensity(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
     brush.mix_intensity = v;
+    if (com) com->mix_intensity = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -296,6 +301,7 @@ void femton_set_mix_contour(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
     brush.mix_contour = v;
+    if (com) com->mix_contour = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -508,6 +514,11 @@ void femton_automata() {
 EMSCRIPTEN_KEEPALIVE
 void femton_process() {
     if (!com) return;
+    if (com->do_mix) {
+        com->color_to_line();
+        com->mix_global();
+        com->color_to_line();
+    }
     com->process();
     if (com->do_sederberg && com->move_mode != Complex::KineticDelaunay && com->move_mode != Complex::Hybrid) {
         com->lawson_simple(false);
@@ -528,18 +539,20 @@ int femton_sederberg(int converged) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay, int sederberg) {
+void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay, int sederberg, int mix) {
     g_do_refracture = (refracture != 0);
     g_do_blend = (blend != 0);
     g_do_decimate = (decimate != 0);
     g_do_delaunay = (delaunay != 0);
     g_do_sederberg = (sederberg != 0);
+    g_do_mix = (mix != 0);
     if (com) {
         com->do_refracture = g_do_refracture;
         com->do_blend = g_do_blend;
         com->do_decimate = g_do_decimate;
         com->do_delaunay = g_do_delaunay;
         com->do_sederberg = g_do_sederberg;
+        com->do_mix = g_do_mix;
     }
 }
 

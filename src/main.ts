@@ -643,13 +643,15 @@ async function boot() {
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
   const cbProcDelaunay = document.getElementById('cb-proc-delaunay') as HTMLInputElement;
   const cbProcSederberg = document.getElementById('cb-proc-sederberg') as HTMLInputElement;
+  const cbProcMix = document.getElementById('cb-proc-mix') as HTMLInputElement;
   const syncProcessFlags = () => {
     engine.setProcessFlags(
       cbProcRefract.checked,
       cbProcBlend.checked,
       cbProcDecimate.checked,
       cbProcDelaunay.checked,
-      cbProcSederberg.checked
+      cbProcSederberg.checked,
+      cbProcMix.checked
     );
   };
   cbProcRefract.addEventListener('change', syncProcessFlags);
@@ -657,6 +659,7 @@ async function boot() {
   cbProcDecimate.addEventListener('change', syncProcessFlags);
   cbProcDelaunay.addEventListener('change', syncProcessFlags);
   cbProcSederberg.addEventListener('change', syncProcessFlags);
+  cbProcMix.addEventListener('change', syncProcessFlags);
   syncProcessFlags();
   const expColorThreshold = (sliderVal: number): number => {
     const u = sliderVal / 1000.0;

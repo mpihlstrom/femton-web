@@ -401,6 +401,72 @@ void Complex::blend_flat(Node& n) {
     }
 }
 
+void Complex::mix_global() {
+    double s = std::max(0.0, std::min(1.0, mix_intensity));
+    double q = 1.0 - s;
+    double c_mix = std::max(0.0, std::min(1.0, mix_contour));
+
+    if (s > 0.0) {
+        std::vector<Edge*> star_edges;
+        for (auto n : ns) {
+            star_edges.clear();
+            double w_sum = 0.0;
+            double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+
+            for (auto e : *n) {
+                if (!e->t || e->t->invalid()) continue;
+
+                double a_next = (double)e->t->area();
+                if (a_next <= 0.0) continue;
+
+                Edge* sp = e->sprv();
+                double a_prev = (sp && sp->t && !sp->t->invalid()) ? (double)sp->t->area() : 0.0;
+                if (a_prev < 0.0) a_prev = 0.0;
+
+                double w_e = a_next + a_prev;
+                if (w_e <= 0.0) continue;
+
+                star_edges.push_back(e);
+                w_sum += w_e;
+                sr += e->c.r * w_e;
+                sg += e->c.g * w_e;
+                sb += e->c.b * w_e;
+                sa += e->c.a * w_e;
+            }
+
+            if (star_edges.empty() || w_sum <= 1e-12) continue;
+
+            double inv_w = 1.0 / w_sum;
+            Col star_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
+
+            for (auto e : star_edges) {
+                e->c = Col(
+                    e->c.r * q + star_col.r * s,
+                    e->c.g * q + star_col.g * s,
+                    e->c.b * q + star_col.b * s,
+                    e->c.a * q + star_col.a * s
+                );
+            }
+        }
+    }
+
+    // Contour-tangential mixing: if e is a contour edge, blend e->c toward e->nxt->c
+    if (c_mix > 0.0) {
+        std::vector<std::pair<Edge*, Col>> updates;
+        for (auto n : ns) {
+            for (auto e : *n) {
+                if (!e->t || e->t->invalid()) continue;
+                if (!e->line()) continue;
+                if (!e->nxt || e->nxt->n->type == Node::Padding) continue;
+                updates.emplace_back(e, Col::lerp(e->c, e->nxt->c, c_mix));
+            }
+        }
+        for (auto& u : updates) {
+            u.first->c = u.second;
+        }
+    }
+}
+
 void Complex::refracture_flat(Node& n) {
     if (n.invalid()) return;
     const double max_len = units_per_pixel * refract_len_px;
@@ -957,6 +1023,12 @@ bool Complex::automata()
         } else {
             automata_contour_bfs();
         }
+    }
+
+    if (do_mix) {
+        color_to_line();
+        mix_global();
+        color_to_line();
     }
 
     process();

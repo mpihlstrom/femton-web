@@ -88,6 +88,9 @@ struct Complex {
     bool do_decimate;
     bool do_delaunay;
     bool do_sederberg;
+    bool do_mix;
+    double mix_intensity;
+    double mix_contour;
     AutomataMode automata_mode;
     TipMode tip_mode;
     int iteration_count;
@@ -143,6 +146,7 @@ struct Complex {
     void process();
     void process(Node& n);
     void blend_flat(Node& n);
+    void mix_global();
     void refracture_flat(Node& n);
     void minlengthmerge(Node& n);
     void decimate_flat(Node& n);

@@ -117,7 +117,7 @@ interface FemtonWasmModule {
   _femton_randomize(): void;
   _femton_automata(): void;
   _femton_process(): void;
-  _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number, sederberg: number): void;
+  _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number, sederberg: number, mix: number): void;
   _femton_get_iteration_count(): number;
   _femton_set_automata_mode(mode: number): void;
   _femton_get_automata_mode(): number;
@@ -394,13 +394,14 @@ export class FemtonEngine {
     this.mod._femton_process();
   }
 
-  setProcessFlags(refracture: boolean, blend: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean): void {
+  setProcessFlags(refracture: boolean, blend: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean, mix: boolean): void {
     this.mod._femton_set_process_flags(
       refracture ? 1 : 0,
       blend ? 1 : 0,
       decimate ? 1 : 0,
       delaunay ? 1 : 0,
-      sederberg ? 1 : 0
+      sederberg ? 1 : 0,
+      mix ? 1 : 0
     );
   }
 
