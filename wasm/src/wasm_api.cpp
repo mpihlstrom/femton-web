@@ -124,7 +124,7 @@ void femton_init() {
     Root::init_mpzs();
     if (!view) view = new Camera();
     view->reset();
-    view->zrotzoom = Vec2(0.99, 0.0);
+    view->zrotzoom = Vec2(1.0, 0.0);
 
     brush_color = Col::White;
     brush.set_actions(Brush::Mix | Brush::Smooth | Brush::Timer);
@@ -155,7 +155,7 @@ EMSCRIPTEN_KEEPALIVE
 void femton_reset_view() {
     if (view) {
         view->reset();
-        view->zrotzoom = Vec2(0.99, 0.0);
+        view->zrotzoom = Vec2(1.0, 0.0);
     }
     request_redraw();
 }
