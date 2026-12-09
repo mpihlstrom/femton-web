@@ -290,10 +290,10 @@ async function boot() {
     }
   };
 
-  // Load default startup scene (presets/rand.qua), falling back to cameraman.bmp / out.qua
-  let loadedDefault = await loadPresetUrl('presets/rand.qua');
+  // Load default startup scene (presets/rand20.qua), falling back to rand.qua / cameraman.bmp / out.qua
+  let loadedDefault = await loadPresetUrl('presets/rand20.qua');
   if (loadedDefault) {
-    selectPreset.value = 'presets/rand.qua';
+    selectPreset.value = 'presets/rand20.qua';
   } else {
     try {
       await loadImageUrl('images/cameraman.bmp');
@@ -966,9 +966,9 @@ async function boot() {
     autoIterate = false;
     pendingSaveFrame = false;
     syncRunUI();
-    const ok = await loadPresetUrl('presets/rand.qua');
+    const ok = await loadPresetUrl('presets/rand20.qua');
     if (ok) {
-      selectPreset.value = 'presets/rand.qua';
+      selectPreset.value = 'presets/rand20.qua';
     } else {
       loadedImgElement = null;
       selectImage.value = '';
