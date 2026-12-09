@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import path from 'node:path';
+import fs from 'node:fs';
 
 export default defineConfig({
   base: './',
@@ -12,6 +13,44 @@ export default defineConfig({
         server.watcher.on('change', (file) => {
           if (path.resolve(file) === wasmPath) {
             server.ws.send({ type: 'full-reload' });
+          }
+        });
+
+        // Dev-server endpoint to save Run frames directly to data/frames/<run>/<name> without browser download prompts
+        server.middlewares.use('/api/save-frame', (req, res, next) => {
+          if (req.method !== 'POST') {
+            next();
+            return;
+          }
+          try {
+            const url = new URL(req.url || '/', 'http://localhost');
+            const safeRun = (url.searchParams.get('run') || 'run').replace(/[^a-zA-Z0-9._-]/g, '_');
+            const safeName = (url.searchParams.get('name') || 'frame.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+            if (!safeRun || !safeName || safeRun.includes('..') || safeName.includes('..')) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: 'Invalid path parameters' }));
+              return;
+            }
+            const chunks: Buffer[] = [];
+            req.on('data', (chunk: Buffer) => chunks.push(chunk));
+            req.on('end', () => {
+              try {
+                const outDir = path.resolve(__dirname, 'data', 'frames', safeRun);
+                fs.mkdirSync(outDir, { recursive: true });
+                const outPath = path.join(outDir, safeName);
+                fs.writeFileSync(outPath, Buffer.concat(chunks));
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ ok: true, path: `data/frames/${safeRun}/${safeName}` }));
+              } catch (err) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ ok: false, error: String(err) }));
+              }
+            });
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ ok: false, error: String(err) }));
           }
         });
       },

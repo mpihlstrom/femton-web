@@ -121,6 +121,7 @@
             <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
             <label title="delaunay_tri: constrained Delaunay on C0 &amp; planar Edge::c quads (constrained by contours &amp; Merge cos)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
             <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
+            <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
           </div>
           <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for contours (0–0.75; default 0.0010)">
             <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
@@ -213,7 +214,10 @@
 
         <section class="panel-group">
           <h3>Painting</h3>
-          <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
+          <div class="btn-row">
+            <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
+            <button id="btn-pick-frame-dir" title="Pick custom output folder for Run PNG frames (default: data/frames/ on dev server)">Dir…</button>
+          </div>
           <div class="btn-row">
             <button id="btn-save-qua" title="Download .qua file">Save .qua</button>
             <button id="btn-load-qua" title="Open .qua file">Load .qua</button>

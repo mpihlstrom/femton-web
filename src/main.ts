@@ -84,10 +84,44 @@ async function boot() {
   };
 
   let autoIterate = false;
+  let currentRunId = '';
+  let savedFramesInRun = 0;
+  let pendingSaveFrame = false;
+  let savingFrame = false;
+  let customFrameDirHandle: any = null;
+
   const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
+  const cbSaveFrames = document.getElementById('cb-save-frames') as HTMLInputElement;
+  const btnPickFrameDir = document.getElementById('btn-pick-frame-dir') as HTMLButtonElement;
+  const statusHint = document.getElementById('status-hint') as HTMLElement;
+  const defaultStatusHint = statusHint?.textContent || '';
+
+  const makeRunId = () => {
+    const d = new Date();
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return `run-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  };
+
   const syncRunUI = () => {
-    btnRunAutomata.textContent = autoIterate ? 'Stop' : 'Run';
+    btnRunAutomata.textContent = autoIterate
+      ? (cbSaveFrames.checked ? `Stop (${savedFramesInRun})` : 'Stop')
+      : 'Run';
     btnRunAutomata.classList.toggle('active', autoIterate);
+  };
+
+  const toggleAutoIterate = () => {
+    autoIterate = !autoIterate;
+    if (autoIterate) {
+      currentRunId = makeRunId();
+      savedFramesInRun = 0;
+      if (cbSaveFrames.checked) {
+        pendingSaveFrame = true;
+        frameNeedsRender = true;
+      }
+    } else {
+      pendingSaveFrame = false;
+    }
+    syncRunUI();
   };
 
   let meshNeedsUpload = true;
@@ -551,10 +585,7 @@ async function boot() {
     engine.automata();
     markDirty(true);
   });
-  btnRunAutomata.addEventListener('click', () => {
-    autoIterate = !autoIterate;
-    syncRunUI();
-  });
+  btnRunAutomata.addEventListener('click', toggleAutoIterate);
   syncRunUI();
 
   const btnReverseFlow = document.getElementById('btn-reverse-flow') as HTMLButtonElement;
@@ -702,6 +733,62 @@ async function boot() {
   });
 
   // Painting export / save / load / presets / new
+  const canvasToPngBlob = (): Promise<Blob | null> =>
+    new Promise((resolve) => {
+      renderer.render(engine, settings, false);
+      canvas.toBlob((blob) => {
+        renderer.render(engine, settings, true);
+        resolve(blob);
+      }, 'image/png');
+    });
+
+  const saveCurrentCanvasFrame = async (iter: number): Promise<void> => {
+    const blob = await canvasToPngBlob();
+    if (!blob) return;
+    const runId = currentRunId || makeRunId();
+    const name = `frame_${String(iter).padStart(4, '0')}.png`;
+
+    try {
+      if (customFrameDirHandle) {
+        const subDir = await customFrameDirHandle.getDirectoryHandle(runId, { create: true });
+        const fileHandle = await subDir.getFileHandle(name, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        savedFramesInRun++;
+        if (statusHint) statusHint.textContent = `Saved ${customFrameDirHandle.name}/${runId}/${name} (${savedFramesInRun} png)`;
+        syncRunUI();
+        return;
+      }
+
+      const res = await fetch(`/api/save-frame?run=${encodeURIComponent(runId)}&name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png' },
+        body: blob,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        savedFramesInRun++;
+        if (statusHint) statusHint.textContent = `Saved ${data.path} (${savedFramesInRun} png)`;
+        syncRunUI();
+        return;
+      }
+    } catch (err) {
+      console.warn('Direct frame save failed, falling back to download:', err);
+    }
+
+    // Fallback (e.g. static build without dev server or custom directory)
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = `${runId}_${name}`;
+    link.href = url;
+    link.click();
+    URL.revokeObjectURL(url);
+    savedFramesInRun++;
+    if (statusHint) statusHint.textContent = `Downloaded ${runId}_${name} (${savedFramesInRun} png)`;
+    syncRunUI();
+  };
+
   const exportPng = () => {
     renderer.render(engine, settings, false);
     const link = document.createElement('a');
@@ -712,6 +799,34 @@ async function boot() {
   };
 
   document.getElementById('btn-render-png')?.addEventListener('click', exportPng);
+
+  btnPickFrameDir?.addEventListener('click', async () => {
+    const picker = (window as unknown as { showDirectoryPicker?: () => Promise<any> }).showDirectoryPicker;
+    if (!picker) {
+      if (statusHint) statusHint.textContent = 'Folder picker not supported in this browser — using data/frames/ on dev server';
+      return;
+    }
+    try {
+      customFrameDirHandle = await picker();
+      btnPickFrameDir.textContent = customFrameDirHandle.name.slice(0, 10);
+      btnPickFrameDir.title = `Saving Run PNG frames to: ${customFrameDirHandle.name}/<run>/`;
+      btnPickFrameDir.classList.add('active');
+      if (statusHint) statusHint.textContent = `Frame output folder: ${customFrameDirHandle.name}/`;
+    } catch {
+      // User cancelled picker
+    }
+  });
+
+  cbSaveFrames?.addEventListener('change', () => {
+    if (!cbSaveFrames.checked) {
+      pendingSaveFrame = false;
+      if (statusHint) statusHint.textContent = defaultStatusHint;
+    } else if (autoIterate && !currentRunId) {
+      currentRunId = makeRunId();
+      savedFramesInRun = 0;
+    }
+    syncRunUI();
+  });
 
   document.getElementById('btn-save-qua')?.addEventListener('click', () => {
     const data = engine.exportQua();
@@ -873,8 +988,7 @@ async function boot() {
         markDirty(true);
         break;
       case 'Q':
-        autoIterate = !autoIterate;
-        syncRunUI();
+        toggleAutoIterate();
         break;
       case 'n':
       case 'N':
@@ -963,10 +1077,21 @@ async function boot() {
       renderer.render(engine, settings, true);
       frameNeedsRender = false;
       syncStatsUI();
-    } else if (autoIterate && !btns.left && !btns.right && now - lastAutoMs >= 16) {
+      if (pendingSaveFrame && !savingFrame) {
+        pendingSaveFrame = false;
+        savingFrame = true;
+        const iter = engine.getIterationCount();
+        saveCurrentCanvasFrame(iter).finally(() => {
+          savingFrame = false;
+        });
+      }
+    } else if (autoIterate && !savingFrame && !pendingSaveFrame && !btns.left && !btns.right && now - lastAutoMs >= 16) {
       lastAutoMs = now;
       engine.automata();
       markDirty(true);
+      if (cbSaveFrames.checked) {
+        pendingSaveFrame = true;
+      }
     }
 
     requestAnimationFrame(tick);
