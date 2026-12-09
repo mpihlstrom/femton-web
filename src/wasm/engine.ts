@@ -119,6 +119,9 @@ interface FemtonWasmModule {
   _femton_process(): void;
   _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number, sederberg: number): void;
   _femton_get_iteration_count(): number;
+  _femton_set_automata_mode(mode: number): void;
+  _femton_get_automata_mode(): number;
+  _femton_get_contour_count(): number;
   _femton_purge(): void;
   _femton_set_merge_cos_thresh(v: number): void;
   _femton_get_merge_cos_thresh(): number;
@@ -401,6 +404,18 @@ export class FemtonEngine {
 
   getIterationCount(): number {
     return this.mod._femton_get_iteration_count();
+  }
+
+  setAutomataMode(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_automata_mode(mode);
+  }
+
+  getAutomataMode(): 0 | 1 | 2 {
+    return this.mod._femton_get_automata_mode() as 0 | 1 | 2;
+  }
+
+  getContourCount(): number {
+    return this.mod._femton_get_contour_count();
   }
 
   purge(): void {

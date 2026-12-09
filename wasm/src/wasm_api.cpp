@@ -55,6 +55,7 @@ static bool g_do_blend = false;
 static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
+static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -75,6 +76,7 @@ static void apply_complex_params(Complex* c) {
     c->do_decimate = g_do_decimate;
     c->do_delaunay = g_do_delaunay;
     c->do_sederberg = g_do_sederberg;
+    c->automata_mode = (Complex::AutomataMode)g_automata_mode;
 }
 
 static void init_default_canvas() {
@@ -540,6 +542,23 @@ void femton_set_process_flags(int refracture, int blend, int decimate, int delau
 EMSCRIPTEN_KEEPALIVE
 int femton_get_iteration_count() {
     return com ? com->iteration_count : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 0;
+    g_automata_mode = mode;
+    if (com) com->automata_mode = (Complex::AutomataMode)mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_mode() {
+    return com ? (int)com->automata_mode : g_automata_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_contour_count() {
+    return com ? (int)com->cntrs.size() : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

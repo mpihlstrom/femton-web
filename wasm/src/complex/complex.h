@@ -55,6 +55,12 @@ struct Complex {
         Hybrid = 4
     };
 
+    enum AutomataMode {
+        ContourBFS = 0,
+        ContourWall = 1,
+        ChaosFlow = 2
+    };
+
     const int Units;
     double color_dist_th;
     double ev_quant;
@@ -77,6 +83,7 @@ struct Complex {
     bool do_decimate;
     bool do_delaunay;
     bool do_sederberg;
+    AutomataMode automata_mode;
     int iteration_count;
 
     friend struct State;
@@ -141,6 +148,9 @@ struct Complex {
     void randomize_entries();
 
     void create_contours();
+    void create_edge_contours();
+    void automata_contour_bfs();
+    void automata_contour_wall();
 
     void waste();
     Tri* inside(Vec2i const& p) const;

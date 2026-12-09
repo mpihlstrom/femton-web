@@ -590,6 +590,29 @@ async function boot() {
   btnRunAutomata.addEventListener('click', toggleAutoIterate);
   syncRunUI();
 
+  const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
+  const btnAutoWall = document.getElementById('auto-mode-wall') as HTMLButtonElement;
+  const btnAutoChaos = document.getElementById('auto-mode-chaos') as HTMLButtonElement;
+  const syncAutomataModeUI = () => {
+    const m = engine.getAutomataMode();
+    btnAutoBfs?.classList.toggle('active', m === 0);
+    btnAutoWall?.classList.toggle('active', m === 1);
+    btnAutoChaos?.classList.toggle('active', m === 2);
+  };
+  btnAutoBfs?.addEventListener('click', () => {
+    engine.setAutomataMode(0);
+    syncAutomataModeUI();
+  });
+  btnAutoWall?.addEventListener('click', () => {
+    engine.setAutomataMode(1);
+    syncAutomataModeUI();
+  });
+  btnAutoChaos?.addEventListener('click', () => {
+    engine.setAutomataMode(2);
+    syncAutomataModeUI();
+  });
+  syncAutomataModeUI();
+
   const btnReverseFlow = document.getElementById('btn-reverse-flow') as HTMLButtonElement;
   const syncReverseFlowUI = () => {
     const rev = engine.getReverseFlow();

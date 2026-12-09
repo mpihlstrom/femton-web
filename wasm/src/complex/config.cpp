@@ -36,6 +36,7 @@ Complex::Complex(bool configure) :
     do_decimate(true),
     do_delaunay(true),
     do_sederberg(false),
+    automata_mode(ContourBFS),
     iteration_count(0),
     ns(&nodes),
     ts(&trigons),

@@ -1,6 +1,7 @@
 #include "globals.h"
 #include "complex/complex.h"
 #include "contour.h"
+#include <algorithm>
 #include <unordered_set>
 
 void Complex::color_to_line() {
@@ -678,14 +679,264 @@ void Complex::process() {
     }
 }
 
+static inline bool is_interior_line(Edge const* e) {
+    return e && e->j && !epadding(e) && !jpadding(e) && e->line();
+}
+
+void Complex::automata_contour_bfs() {
+    // 1. Collect all nodes incident to interior Edge::c line() edges and build compact adjacency list
+    std::vector<Node*> line_nodes;
+    std::unordered_map<Node*, int> node_idx;
+    line_nodes.reserve(nodes.size() / 2 + 16);
+    node_idx.reserve(nodes.size() / 2 + 16);
+
+    auto get_idx = [&](Node* n) -> int {
+        auto it = node_idx.find(n);
+        if (it != node_idx.end()) return it->second;
+        int id = (int)line_nodes.size();
+        node_idx.emplace(n, id);
+        line_nodes.push_back(n);
+        return id;
+    };
+
+    std::vector<std::vector<int>> adj;
+    for (auto n : ns) {
+        if (n->invalid()) continue;
+        bool has_line = false;
+        for (auto e : *n) {
+            if (is_interior_line(e) && e->nxt->n->type != Node::Padding) {
+                has_line = true;
+                break;
+            }
+        }
+        if (!has_line) continue;
+        int u = get_idx(n);
+        if ((int)adj.size() <= u) adj.resize(u + 1);
+        for (auto e : *n) {
+            if (!is_interior_line(e)) continue;
+            Node* nb = e->nxt->n;
+            if (!nb || nb->invalid() || nb->type == Node::Padding) continue;
+            int v = get_idx(nb);
+            if ((int)adj.size() <= v) adj.resize(v + 1);
+            // Avoid duplicate parallel neighbor entries
+            auto& au = adj[u];
+            if (std::find(au.begin(), au.end(), v) == au.end()) {
+                au.push_back(v);
+            }
+        }
+    }
+
+    const int N = (int)line_nodes.size();
+    if (N == 0) return;
+
+    const int ngh = 4;
+    const int ngh2 = 40;
+    const int max_visited = 2 * ngh2 + 1; // Exact 1D-curve budget (81) so dense grids stay O(N)
+    const double step_unit = (units_per_pixel * refract_len_px) * 0.1;
+
+    std::vector<int> stamp(N, 0);
+    int cur_stamp = 0;
+    std::vector<int> q_node;
+    std::vector<int> q_dist;
+    q_node.reserve(max_visited + 16);
+    q_dist.reserve(max_visited + 16);
+
+    std::vector<std::pair<Node*, Vec2i>> moves;
+    moves.reserve(N);
+
+    for (int u = 0; u < N; ++u) {
+        Node* n = line_nodes[u];
+        if (n->invalid() || n->type != Node::Floating) continue;
+        auto const& au = adj[u];
+        if (au.empty()) continue;
+
+        Vec2 p = n->p();
+
+        // 1-hop Laplacian smoothing vector along incident line() edges
+        Vec2 v0(0.0, 0.0);
+        for (int nb : au) {
+            v0 += line_nodes[nb]->p() - p;
+        }
+        v0 /= (double)au.size();
+
+        // Bounded BFS along interior line() graph up to depth ngh2 (40) / max_visited (81)
+        ++cur_stamp;
+        q_node.clear();
+        q_dist.clear();
+        stamp[u] = cur_stamp;
+        q_node.push_back(u);
+        q_dist.push_back(0);
+
+        Vec2 mid = p;
+        size_t head = 0;
+        while (head < q_node.size() && (int)q_node.size() < max_visited) {
+            int cur = q_node[head];
+            int d = q_dist[head];
+            ++head;
+            if (d >= ngh2) continue;
+            for (int nb : adj[cur]) {
+                if (stamp[nb] == cur_stamp) continue;
+                stamp[nb] = cur_stamp;
+                q_node.push_back(nb);
+                q_dist.push_back(d + 1);
+                mid += line_nodes[nb]->p();
+                if ((int)q_node.size() >= max_visited) break;
+            }
+        }
+        mid /= (double)q_node.size();
+
+        // Near-neighborhood (depth 1..ngh) weighted repulsion target
+        Vec2 pn(0.0, 0.0);
+        double pws = 0.0;
+        for (size_t qi = 1; qi < q_node.size(); ++qi) {
+            if (q_dist[qi] > ngh) break;
+            Vec2 q = line_nodes[q_node[qi]]->p();
+            double pw = (q - mid).dot() / ((q - p).dot() + 1.0);
+            pn += q * pw;
+            pws += pw;
+        }
+        if (pws <= 1e-12) continue;
+        pn /= pws;
+
+        Vec2 v3 = (pn - p).unit0() * (step_unit * 2.2);
+        Vec2 v = (v0 - v3) * (0.6 * automata_scale);
+        Vec2i target = (Vec2(n->cp) + v).round();
+        if (target != n->cp) {
+            moves.emplace_back(n, target);
+        }
+    }
+
+    for (auto const& mv : moves) {
+        if (mv.first->invalid()) continue;
+        if (move_mode == Consec) {
+            move_consec(*mv.first, mv.second);
+        } else {
+            move(*mv.first, mv.second);
+        }
+    }
+    if (move_mode != Consec) {
+        move_nodes();
+    }
+}
+
+void Complex::automata_contour_wall() {
+    create_edge_contours();
+    if (cntrs.empty()) return;
+
+    const int ngh = 4;
+    const int ngh2 = 40;
+    const double step_unit = (units_per_pixel * refract_len_px) * 0.1;
+
+    // Accumulate & average displacement per node so shared walls, branches, and degree-1 tips
+    // receive symmetric averaged motion from all incident face-wall contour walks.
+    std::unordered_map<Node*, Vec2> accum_v;
+    std::unordered_map<Node*, int> accum_cnt;
+    std::vector<Node*> order;
+    accum_v.reserve(nodes.size() / 2 + 16);
+    accum_cnt.reserve(nodes.size() / 2 + 16);
+
+    for (auto cntr_p : cntrs) {
+        Contour& cntr = *cntr_p;
+        int cnt_sz = cntr.count();
+        if (cnt_sz < 2) continue;
+
+        int max_k2 = std::min(cnt_sz / 2, ngh2);
+        int max_k1 = std::min(cnt_sz / 2, ngh);
+
+        for (int i = 0; i < cnt_sz; ++i) {
+            Edge* e = cntr[i];
+            if (!e) continue;
+            Node* n = e->n;
+            if (!n || n->invalid() || n->type != Node::Floating) continue;
+
+            Edge* prev_e = cntr[i - 1];
+            if (!prev_e) continue;
+
+            Vec2 p = n->p();
+            Vec2 v1 = e->v();
+            Vec2 v2 = prev_e->v() * -1.0;
+            Vec2 v0 = (v1 + v2) * 0.5;
+
+            Vec2 mid = p;
+            double midws = 1.0;
+            for (int k = 1; k <= max_k2; ++k) {
+                mid += cntr[i + k]->n->p() + cntr[i - k]->n->p();
+                midws += 2.0;
+            }
+            mid /= midws;
+
+            Vec2 pn(0.0, 0.0);
+            double pws = 0.0;
+            for (int k = 1; k <= max_k1; ++k) {
+                Vec2 q1 = cntr[i + k]->n->p();
+                Vec2 q2 = cntr[i - k]->n->p();
+                double pw1 = (q1 - mid).dot() / ((q1 - p).dot() + 1.0);
+                double pw2 = (q2 - mid).dot() / ((q2 - p).dot() + 1.0);
+                pn += q1 * pw1 + q2 * pw2;
+                pws += pw1 + pw2;
+            }
+            if (pws <= 1e-12) continue;
+            pn /= pws;
+
+            Vec2 v3 = (pn - p).unit0() * (step_unit * 2.2);
+            Vec2 v = (v0 - v3) * (0.6 * automata_scale);
+
+            auto it = accum_cnt.find(n);
+            if (it == accum_cnt.end()) {
+                order.push_back(n);
+                accum_v[n] = v;
+                accum_cnt[n] = 1;
+            } else {
+                accum_v[n] += v;
+                it->second += 1;
+            }
+        }
+    }
+
+    for (Node* n : order) {
+        if (n->invalid()) continue;
+        int cnt = accum_cnt[n];
+        if (cnt <= 0) continue;
+        Vec2 v = accum_v[n] / (double)cnt;
+        Vec2i target = (Vec2(n->cp) + v).round();
+        if (target == n->cp) continue;
+        if (move_mode == Consec) {
+            move_consec(*n, target);
+        } else {
+            move(*n, target);
+        }
+    }
+    if (move_mode != Consec) {
+        move_nodes();
+    }
+}
+
 bool Complex::automata()
 {
     ++automata_counter;
     ++iteration_count;
     last_delaunay_flips = 0;
 
-    // Chaos flow on Tri::color + process() on Edge::c (+ optional Sederberg DDT sweep)
-    edger_flat();
+    if (automata_mode == ChaosFlow) {
+        // Chaos flow on Tri::color + process() on Edge::c (+ optional Sederberg DDT sweep)
+        edger_flat();
+    } else {
+        // Edge::c contour automata (C:\femton rule generalized to arbitrary planar Edge::c line() graphs)
+        color_to_line();
+        if (do_refracture) {
+            for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+                Node* n = *it;
+                if (!n->invalid()) refracture_flat(*n);
+            }
+            color_to_line();
+        }
+        if (automata_mode == ContourWall) {
+            automata_contour_wall();
+        } else {
+            automata_contour_bfs();
+        }
+    }
+
     process();
     if (do_sederberg && move_mode != KineticDelaunay && move_mode != Hybrid) {
         lawson_simple(false);
