@@ -290,14 +290,19 @@ async function boot() {
     }
   };
 
-  // Load default image (cameraman.bmp at native 256x256), falling back to eclipse.jpg / out.qua
-  let loadedDefault = false;
-  try {
-    await loadImageUrl('images/cameraman.bmp');
-    selectImage.value = 'images/cameraman.bmp';
-    loadedDefault = true;
-  } catch {
-    loadedDefault = await loadPresetUrl('presets/out.qua');
+  // Load default startup scene (presets/rand.qua), falling back to cameraman.bmp / out.qua
+  let loadedDefault = await loadPresetUrl('presets/rand.qua');
+  if (loadedDefault) {
+    selectPreset.value = 'presets/rand.qua';
+  } else {
+    try {
+      await loadImageUrl('images/cameraman.bmp');
+      selectImage.value = 'images/cameraman.bmp';
+      loadedDefault = true;
+    } catch {
+      loadedDefault = await loadPresetUrl('presets/out.qua');
+      if (loadedDefault) selectPreset.value = 'presets/out.qua';
+    }
   }
   if (!loadedDefault) {
     selectPreset.value = 'new';
