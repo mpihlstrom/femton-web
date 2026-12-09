@@ -65,7 +65,9 @@ static void apply_complex_params(Complex* c) {
     c->refract_len_px = g_refract_len_px;
     double min_edge_units = g_min_edge_len_px * c->units_per_pixel;
     c->min_edge_length_sq = min_edge_units * min_edge_units;
-    c->ev_quant = (g_refract_len_px * c->units_per_pixel) / (double)Brush::min_split_len_factor;
+    // Match C:\femton ratio: refract splits edges > 10 * ev_quant == refract_len_px * units_per_pixel
+    // On New canvas (units_per_pixel=51.2, refract_len_px=2.0): ev_quant = 10.24 == 0.0025 * 4096 (exact!)
+    c->ev_quant = (g_refract_len_px * c->units_per_pixel) / 10.0;
     c->ar_quant = c->ev_quant * c->ev_quant;
     c->automata_scale = g_rule_scale;
     c->diffuse_rate = g_diffuse_rate;
@@ -621,7 +623,7 @@ void femton_set_refract_len(double v) {
     g_refract_len_px = v;
     if (com) {
         com->refract_len_px = v;
-        com->ev_quant = (v * com->units_per_pixel) / (double)Brush::min_split_len_factor;
+        com->ev_quant = (v * com->units_per_pixel) / 10.0;
         com->ar_quant = com->ev_quant * com->ev_quant;
     }
 }

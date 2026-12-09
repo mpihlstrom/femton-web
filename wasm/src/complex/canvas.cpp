@@ -732,7 +732,7 @@ void Complex::automata_contour_bfs() {
     const int ngh = 4;
     const int ngh2 = 40;
     const int max_visited = 2 * ngh2 + 1; // Exact 1D-curve budget (81) so dense grids stay O(N)
-    const double step_unit = (units_per_pixel * refract_len_px) * 0.1;
+    const double step_unit = ev_quant;
 
     std::vector<int> stamp(N, 0);
     int cur_stamp = 0;
@@ -825,7 +825,7 @@ void Complex::automata_contour_wall() {
 
     const int ngh = 4;
     const int ngh2 = 40;
-    const double step_unit = (units_per_pixel * refract_len_px) * 0.1;
+    const double step_unit = ev_quant;
 
     // Accumulate & average displacement per node so shared walls, branches, and degree-1 tips
     // receive symmetric averaged motion from all incident face-wall contour walks.

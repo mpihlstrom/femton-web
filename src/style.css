@@ -235,6 +235,10 @@ button.active {
   gap: 2px;
 }
 
+.segmented-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .seg-btn {
   border: none;
   background: transparent;

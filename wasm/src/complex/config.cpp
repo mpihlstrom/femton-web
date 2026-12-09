@@ -18,7 +18,7 @@ Complex::Move Complex::str_to_move(std::string str) {
 Complex::Complex(bool configure) :
     Units(1024*4),
     color_dist_th(0.001),
-    ev_quant(0.0125 * Units),
+    ev_quant(0.0025 * Units),
     ar_quant(ev_quant*ev_quant * 1),
     purge_cos_thresh(-0.99995),
     merge_cos_thresh(0.996),
@@ -27,10 +27,10 @@ Complex::Complex(bool configure) :
     diffuse_rate(0.35),
     norm_smooth(false),
     reverse_flow(false),
-    units_per_pixel(333.0),
+    units_per_pixel(0.0025 * Units * 5.0), // 51.2 so Refract len=2.0 -> 102.4 == 10*ev_quant (exact C:\femton New canvas)
     refract_len_px(2.0),
     min_edge_length_sq(1.0),
-    refract_split_area_min(50),
+    refract_split_area_min(0),
     do_refracture(true),
     do_blend(false),
     do_decimate(true),
