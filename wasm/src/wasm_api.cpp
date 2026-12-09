@@ -56,6 +56,7 @@ static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
 static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow
+static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -79,6 +80,7 @@ static void apply_complex_params(Complex* c) {
     c->do_delaunay = g_do_delaunay;
     c->do_sederberg = g_do_sederberg;
     c->automata_mode = (Complex::AutomataMode)g_automata_mode;
+    c->tip_mode = (Complex::TipMode)g_tip_mode;
 }
 
 static void init_default_canvas() {
@@ -561,6 +563,18 @@ int femton_get_automata_mode() {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_contour_count() {
     return com ? (int)com->cntrs.size() : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_tip_mode(int mode) {
+    if (mode < 0 || mode > 3) mode = 0;
+    g_tip_mode = mode;
+    if (com) com->tip_mode = (Complex::TipMode)mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_tip_mode() {
+    return com ? (int)com->tip_mode : g_tip_mode;
 }
 
 EMSCRIPTEN_KEEPALIVE

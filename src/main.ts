@@ -618,6 +618,14 @@ async function boot() {
   });
   syncAutomataModeUI();
 
+  const selectTipMode = document.getElementById('select-tip-mode') as HTMLSelectElement;
+  const syncTipMode = () => {
+    const mode = Math.max(0, Math.min(3, Number(selectTipMode.value) || 0)) as 0 | 1 | 2 | 3;
+    engine.setTipMode(mode);
+  };
+  selectTipMode?.addEventListener('change', syncTipMode);
+  if (selectTipMode) syncTipMode();
+
   const btnReverseFlow = document.getElementById('btn-reverse-flow') as HTMLButtonElement;
   const syncReverseFlowUI = () => {
     const rev = engine.getReverseFlow();
@@ -954,14 +962,26 @@ async function boot() {
     }
   });
 
+  const reloadDefaultNewCanvas = async () => {
+    autoIterate = false;
+    pendingSaveFrame = false;
+    syncRunUI();
+    const ok = await loadPresetUrl('presets/rand.qua');
+    if (ok) {
+      selectPreset.value = 'presets/rand.qua';
+    } else {
+      loadedImgElement = null;
+      selectImage.value = '';
+      engine.newCanvas();
+      engine.resetView();
+      resizeCanvas();
+      selectPreset.value = 'new';
+      markDirty(true);
+    }
+  };
+
   document.getElementById('btn-new-canvas')?.addEventListener('click', () => {
-    loadedImgElement = null;
-    selectImage.value = '';
-    engine.newCanvas();
-    engine.resetView();
-    resizeCanvas();
-    selectPreset.value = 'new';
-    markDirty(true);
+    void reloadDefaultNewCanvas();
   });
 
   // Keyboard shortcuts (matching C:\femton\src\input.cpp & window.cpp)
@@ -1034,13 +1054,7 @@ async function boot() {
         break;
       case 'n':
       case 'N':
-        loadedImgElement = null;
-        selectImage.value = '';
-        engine.newCanvas();
-        engine.resetView();
-        resizeCanvas();
-        selectPreset.value = 'new';
-        markDirty(true);
+        void reloadDefaultNewCanvas();
         break;
       case 'p':
       case 'P':

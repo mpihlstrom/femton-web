@@ -120,6 +120,15 @@
             <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
             <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e->t and e->j->t in both branches)">Spin ↺</button>
           </div>
+          <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS and Wall automata">
+            <span>Tips</span>
+            <select id="select-tip-mode">
+              <option value="0" selected>Free (v0 − v3)</option>
+              <option value="1">Pin (anchored)</option>
+              <option value="2">Grow (−v3 only)</option>
+              <option value="3">Retract (v0 only)</option>
+            </select>
+          </label>
           <div class="check-grid">
             <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
             <label title="blend_flat: optional contour-orthogonal Edge::c blend"><input id="cb-proc-blend" type="checkbox" /> blend</label>
@@ -250,7 +259,7 @@
               <option value="new">Blank B/W split</option>
             </select>
           </label>
-          <button id="btn-new-canvas" title="Create fresh starter canvas (N)">New</button>
+          <button id="btn-new-canvas" title="Reload default rand.qua scene (N)">New</button>
         </section>
       </aside>
     </div>

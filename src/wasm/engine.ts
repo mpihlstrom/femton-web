@@ -122,6 +122,8 @@ interface FemtonWasmModule {
   _femton_set_automata_mode(mode: number): void;
   _femton_get_automata_mode(): number;
   _femton_get_contour_count(): number;
+  _femton_set_tip_mode(mode: number): void;
+  _femton_get_tip_mode(): number;
   _femton_purge(): void;
   _femton_set_merge_cos_thresh(v: number): void;
   _femton_get_merge_cos_thresh(): number;
@@ -416,6 +418,14 @@ export class FemtonEngine {
 
   getContourCount(): number {
     return this.mod._femton_get_contour_count();
+  }
+
+  setTipMode(mode: 0 | 1 | 2 | 3): void {
+    this.mod._femton_set_tip_mode(mode);
+  }
+
+  getTipMode(): 0 | 1 | 2 | 3 {
+    return this.mod._femton_get_tip_mode() as 0 | 1 | 2 | 3;
   }
 
   purge(): void {

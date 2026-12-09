@@ -37,6 +37,7 @@ Complex::Complex(bool configure) :
     do_delaunay(true),
     do_sederberg(false),
     automata_mode(ContourBFS),
+    tip_mode(TipFree),
     iteration_count(0),
     ns(&nodes),
     ts(&trigons),

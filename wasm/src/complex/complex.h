@@ -61,6 +61,13 @@ struct Complex {
         ChaosFlow = 2
     };
 
+    enum TipMode {
+        TipFree = 0,
+        TipPin = 1,
+        TipGrow = 2,
+        TipRetract = 3
+    };
+
     const int Units;
     double color_dist_th;
     double ev_quant;
@@ -84,6 +91,7 @@ struct Complex {
     bool do_delaunay;
     bool do_sederberg;
     AutomataMode automata_mode;
+    TipMode tip_mode;
     int iteration_count;
 
     friend struct State;

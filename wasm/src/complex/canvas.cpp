@@ -750,6 +750,9 @@ void Complex::automata_contour_bfs() {
         auto const& au = adj[u];
         if (au.empty()) continue;
 
+        const bool is_tip = (au.size() == 1);
+        if (is_tip && tip_mode == TipPin) continue;
+
         Vec2 p = n->p();
 
         // 1-hop Laplacian smoothing vector along incident line() edges
@@ -799,7 +802,15 @@ void Complex::automata_contour_bfs() {
         pn /= pws;
 
         Vec2 v3 = (pn - p).unit0() * (step_unit * 2.2);
-        Vec2 v = (v0 - v3) * (0.6 * automata_scale);
+        Vec2 v_raw;
+        if (is_tip && tip_mode == TipGrow) {
+            v_raw = v3 * -1.0;
+        } else if (is_tip && tip_mode == TipRetract) {
+            v_raw = v0;
+        } else {
+            v_raw = v0 - v3;
+        }
+        Vec2 v = v_raw * (0.6 * automata_scale);
         Vec2i target = (Vec2(n->cp) + v).round();
         if (target != n->cp) {
             moves.emplace_back(n, target);
@@ -852,6 +863,9 @@ void Complex::automata_contour_wall() {
             Edge* prev_e = cntr[i - 1];
             if (!prev_e) continue;
 
+            const bool is_tip = (prev_e == e->j);
+            if (is_tip && tip_mode == TipPin) continue;
+
             Vec2 p = n->p();
             Vec2 v1 = e->v();
             Vec2 v2 = prev_e->v() * -1.0;
@@ -879,7 +893,15 @@ void Complex::automata_contour_wall() {
             pn /= pws;
 
             Vec2 v3 = (pn - p).unit0() * (step_unit * 2.2);
-            Vec2 v = (v0 - v3) * (0.6 * automata_scale);
+            Vec2 v_raw;
+            if (is_tip && tip_mode == TipGrow) {
+                v_raw = v3 * -1.0;
+            } else if (is_tip && tip_mode == TipRetract) {
+                v_raw = v0;
+            } else {
+                v_raw = v0 - v3;
+            }
+            Vec2 v = v_raw * (0.6 * automata_scale);
 
             auto it = accum_cnt.find(n);
             if (it == accum_cnt.end()) {
