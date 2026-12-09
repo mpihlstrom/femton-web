@@ -44,6 +44,7 @@ static double g_merge_cos_thresh = 0.996;
 static double g_merge_color_dist_th = 0.001;
 static double g_color_dist_th = 0.001;
 static double g_refract_len_px = 2.0; // 2015 refracture_flat: UnitsPerPixel * 2
+static double g_min_edge_len_px = 1.0 / 334.0; // Euclidean min edge length in pixels (~1 unit default)
 static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
@@ -61,6 +62,8 @@ static void apply_complex_params(Complex* c) {
     c->merge_cos_thresh = g_merge_cos_thresh;
     c->merge_color_dist_th = g_merge_color_dist_th;
     c->refract_len_px = g_refract_len_px;
+    double min_edge_units = g_min_edge_len_px * c->units_per_pixel;
+    c->min_edge_length_sq = min_edge_units * min_edge_units;
     c->ev_quant = (g_refract_len_px * c->units_per_pixel) / (double)Brush::min_split_len_factor;
     c->ar_quant = c->ev_quant * c->ev_quant;
     c->automata_scale = g_rule_scale;
@@ -607,6 +610,22 @@ void femton_set_refract_len(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_refract_len() {
     return com ? com->refract_len_px : g_refract_len_px;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_min_edge_len(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 10.0) v = 10.0;
+    g_min_edge_len_px = v;
+    if (com) {
+        double units = v * com->units_per_pixel;
+        com->min_edge_length_sq = units * units;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_min_edge_len() {
+    return g_min_edge_len_px;
 }
 
 EMSCRIPTEN_KEEPALIVE

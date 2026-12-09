@@ -54,6 +54,8 @@ async function boot() {
   const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
   const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
+  const sliderMinEdge = document.getElementById('slider-min-edge') as HTMLInputElement;
+  const valMinEdge = document.getElementById('val-min-edge') as HTMLElement;
   const sliderContrast = document.getElementById('slider-contrast') as HTMLInputElement;
   const sliderGaussian = document.getElementById('slider-gaussian') as HTMLInputElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
@@ -669,6 +671,18 @@ async function boot() {
   };
   sliderRefractLen.addEventListener('input', syncRefractLen);
   syncRefractLen();
+
+  const syncMinEdge = () => {
+    const u = Number(sliderMinEdge.value) / 1000.0;
+    // Exponential Euclidean distance in pixels: 0 -> 0.000 px, (0, 1] -> 0.002 * 1500^u (0.002 .. 3.00 px)
+    // Default sliderVal = 55 -> ~0.0030 px (~1 unit at 334 units/px)
+    const v = u <= 0 ? 0.0 : 0.002 * Math.pow(1500.0, u);
+    const fmt = v === 0 ? '0.000' : v < 0.01 ? v.toFixed(4) : v < 0.1 ? v.toFixed(3) : v.toFixed(2);
+    valMinEdge.textContent = `${fmt} px`;
+    engine.setMinEdgeLen(v);
+  };
+  sliderMinEdge.addEventListener('input', syncMinEdge);
+  syncMinEdge();
 
   document.getElementById('btn-purge')?.addEventListener('click', () => {
     engine.process();

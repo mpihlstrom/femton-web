@@ -128,6 +128,8 @@ interface FemtonWasmModule {
   _femton_get_color_dist_th(): number;
   _femton_set_refract_len(v: number): void;
   _femton_get_refract_len(): number;
+  _femton_set_min_edge_len(v: number): void;
+  _femton_get_min_edge_len(): number;
   _femton_set_color_render_mode(mode: number): void;
   _femton_get_color_render_mode(): number;
 
@@ -435,6 +437,14 @@ export class FemtonEngine {
 
   getRefractLen(): number {
     return this.mod._femton_get_refract_len();
+  }
+
+  setMinEdgeLen(v: number): void {
+    this.mod._femton_set_min_edge_len(v);
+  }
+
+  getMinEdgeLen(): number {
+    return this.mod._femton_get_min_edge_len();
   }
 
   setColorRenderMode(mode: 0 | 1 | 2): void {
