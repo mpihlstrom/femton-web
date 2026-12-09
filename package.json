@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:wasm": "powershell -ExecutionPolicy Bypass -File scripts/build-wasm.ps1",
+    "build:wasm": "node scripts/build-wasm.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview"
