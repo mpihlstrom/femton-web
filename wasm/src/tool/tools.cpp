@@ -267,7 +267,7 @@ void Brush::rule()
 
             Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
             Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
-            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
+            if (t_hi->color.intensity() - t_lo->color.intensity() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {

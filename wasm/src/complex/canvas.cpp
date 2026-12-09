@@ -11,7 +11,7 @@ void Complex::color_to_line() {
                 e->w = e->j->w = 1.0;
                 continue;
             }
-            auto cdist = edge_color_dist_2015(e);
+            auto cdist = edge_color_dist(e);
             if(cdist <= color_dist_th)
                 e->w = e->j->w = 0;
             else
@@ -34,8 +34,8 @@ bool Complex::can_merge_star(Node* n) const
         return false;
 
     // Common local edge length scale for the star so 3D surface normals
-    // using signed 2015 weighted-RGB intensity (intensity_2015() in [0, 1]) are exact
-    // and scale-invariant (a planar intensity gradient yields cosine == 1.0 even on irregular triangles).
+    // using signed CIELAB L* (intensity() in [0, 1]) are exact and scale-invariant
+    // (a planar L* gradient yields cosine == 1.0 even on irregular triangles).
     double len_sum = 0.0;
     for (auto e : star) {
         len_sum += Vec2(e->nxt->n->cp - e->n->cp).l2();
@@ -53,8 +53,8 @@ bool Complex::can_merge_star(Node* n) const
         Vec2 ge = Vec2(e->n->cp - g->n->cp) * inv_len;
         if (ef.l2() < 1e-12 || ge.l2() < 1e-12) return false;
 
-        Vec3 v1(ef, f->c.intensity_2015() - e->c.intensity_2015());
-        Vec3 v2(ge, e->c.intensity_2015() - g->c.intensity_2015());
+        Vec3 v1(ef, f->c.intensity() - e->c.intensity());
+        Vec3 v2(ge, e->c.intensity() - g->c.intensity());
         Vec3 cp = v1 ^ v2;
         if (cp.length() < 1e-12) return false;
         cp.norm();
@@ -113,12 +113,12 @@ bool Complex::can_merge_star(Node* n) const
     if (w_sum <= 1e-12)
         return false;
 
-    // Criterion (1): every regular half-edge e is within merge_color_dist_th of the
-    // area-weighted mean color of the star (using 2015 weighted-RGB distance).
+    // Criterion (1): every regular half-edge e is within merge_color_dist_th (CIELAB Delta E)
+    // of the area-weighted mean color of the star.
     double inv_w = 1.0 / w_sum;
     Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
     for (auto e : star) {
-        if (e->c.dist_2015(avg_col) > merge_color_dist_th)
+        if (e->c.dist(avg_col) > merge_color_dist_th)
             return false;
     }
 
@@ -292,7 +292,7 @@ int automata_counter = 0;
 
 bool Complex::contour_edge(Edge const* e) const {
     if (!e || !e->j || epadding(e) || jpadding(e)) return false;
-    return edge_color_dist_2015(e) > color_dist_th;
+    return edge_color_dist(e) > color_dist_th;
 }
 
 bool Complex::merge_edge(Edge* e) {
@@ -343,7 +343,7 @@ void Complex::edger_flat() {
             // 2015's Y-down chirality; reverse_flow == true mirrors swirl handedness.
             Tri* t_hi = reverse_flow ? e->t : e->j->t;
             Tri* t_lo = reverse_flow ? e->j->t : e->t;
-            if (t_hi->color.intensity_2015() - t_lo->color.intensity_2015() > 0.0) {
+            if (t_hi->color.intensity() - t_lo->color.intensity() > 0.0) {
                 v += Vec2(e->nxt->n->cp - e->n->cp);
                 ++count;
             } else {
@@ -414,7 +414,7 @@ void Complex::refracture_flat(Node& n) {
 
         double len = Vec2(e->nxt->n->cp - e->n->cp).l2();
         bool is_contour = jpadding(e)
-            ? (e->c.dist_2015(e->nxt->c) > color_dist_th)
+            ? (e->c.dist(e->nxt->c) > color_dist_th)
             : contour_edge(e);
         if (len > max_len && is_contour) {
             split_edge(e, 0.5, refract_split_area_min);
@@ -473,9 +473,9 @@ static inline Vec3 tri_poly_edge(Vec2i pa, double ia, Vec2i pb, double ib, Vec2i
 
 static inline Vec3 tri_poly_edge(Tri const* t, double zscale) {
     return tri_poly_edge(
-        t->a.n->cp, t->a.c.intensity_2015(),
-        t->b.n->cp, t->b.c.intensity_2015(),
-        t->c.n->cp, t->c.c.intensity_2015(),
+        t->a.n->cp, t->a.c.intensity(),
+        t->b.n->cp, t->b.c.intensity(),
+        t->c.n->cp, t->c.c.intensity(),
         zscale
     );
 }
@@ -499,15 +499,15 @@ bool Complex::quad_is_planar(Edge const* e) const {
     if (mean_len < 1e-12) return false;
 
     Vec3 n1 = tri_poly_edge(
-        pA, e->c.intensity_2015(),
-        pB, e->nxt->c.intensity_2015(),
-        pC, e->prv->c.intensity_2015(),
+        pA, e->c.intensity(),
+        pB, e->nxt->c.intensity(),
+        pC, e->prv->c.intensity(),
         mean_len
     );
     Vec3 n2 = tri_poly_edge(
-        pB, j->c.intensity_2015(),
-        pA, j->nxt->c.intensity_2015(),
-        pD, j->prv->c.intensity_2015(),
+        pB, j->c.intensity(),
+        pA, j->nxt->c.intensity(),
+        pD, j->prv->c.intensity(),
         mean_len
     );
     double l1 = n1.length();
@@ -587,10 +587,10 @@ double Complex::ddt_flip(Edge* e, bool naive) {
         return 0.0;
 
     const double zscale = units_per_pixel;
-    double i_n1 = Col::lerp(e->c, j->nxt->c, 0.5).intensity_2015();
-    double i_n2 = Col::lerp(e->nxt->c, j->c, 0.5).intensity_2015();
-    double i_n3 = e->prv->c.intensity_2015();
-    double i_n4 = j->prv->c.intensity_2015();
+    double i_n1 = Col::lerp(e->c, j->nxt->c, 0.5).intensity();
+    double i_n2 = Col::lerp(e->nxt->c, j->c, 0.5).intensity();
+    double i_n3 = e->prv->c.intensity();
+    double i_n4 = j->prv->c.intensity();
 
     Vec3 p_old1 = tri_poly_edge(e->t, zscale);
     Vec3 p_old2 = tri_poly_edge(j->t, zscale);

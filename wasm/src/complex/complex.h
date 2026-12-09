@@ -10,19 +10,17 @@
 #define epadding(e) (e->t->type == Tri::Padding)
 #define jpadding(e) (epadding(e->j))
 #define ejpadding(e) (epadding((e)) || epadding((e)->j))
-inline double edge_color_dist_2015(Edge const* e) {
+inline double edge_color_dist(Edge const* e) {
     if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
     Edge const* j = e->j;
     // Edge AB (e: A->B) is adjacent to DE (j: D->E) with A == E and B == D.
-    // Compare half-edge colors at A vs E (e->c vs e->sprv()->c) and B vs D (e->nxt->c vs j->c).
-    double d_ae = e->c.dist_2015(j->nxt->c);
-    double d_bd = e->nxt->c.dist_2015(j->c);
+    // Compare half-edge colors in CIELAB (CIE76 Delta E) at A vs E (e->c vs e->sprv()->c)
+    // and B vs D (e->nxt->c vs j->c).
+    double d_ae = e->c.dist(j->nxt->c);
+    double d_bd = e->nxt->c.dist(j->c);
     return d_ae > d_bd ? d_ae : d_bd;
 }
-inline double edge_color_dist(Edge const* e) {
-    return edge_color_dist_2015(e);
-}
-#define contour(e) (edge_color_dist_2015(e) > ContourColorDist)
+#define contour(e) (edge_color_dist(e) > ContourColorDist)
 
 template<typename S> struct Euiterator {
     typedef std::list<S*> Eumetries;

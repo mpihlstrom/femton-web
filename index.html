@@ -137,13 +137,13 @@
             <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
             <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
           </div>
-          <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for contours (0–0.75; default 0.0010)">
-            <span>Contour col <strong id="val-contour-col">0.0010</strong></span>
-            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="258" />
+          <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for contours (0–100 ΔE; default 3.00 ΔE)">
+            <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
+            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="492" />
           </label>
-          <label class="slider-row" title="Weighted-RGB color distance threshold on Edge::c for decimate/purge (0–0.75; default 0.0010)">
-            <span>Merge col <strong id="val-merge-col">0.0010</strong></span>
-            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="258" />
+          <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for decimate/purge (0–100 ΔE; default 3.00 ΔE)">
+            <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
+            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
           </label>
           <label class="slider-row" title="Minimum cosine similarity of intensity normals for Edge::c decimate/purge and planar CDT flips">
             <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
