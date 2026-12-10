@@ -402,11 +402,10 @@ void Complex::blend_flat(Node& n) {
 }
 
 void Complex::mix_global() {
-    double s = std::max(0.0, std::min(1.0, mix_intensity));
-    double q = 1.0 - s;
-    double c_mix = std::max(0.0, std::min(1.0, mix_contour));
+    double s = std::max(-1.0, std::min(1.0, mix_intensity));
+    double c_mix = std::max(-1.0, std::min(1.0, mix_contour));
 
-    if (s > 0.0) {
+    if (s != 0.0) {
         std::vector<Edge*> star_edges;
         for (auto n : ns) {
             star_edges.clear();
@@ -440,25 +439,24 @@ void Complex::mix_global() {
             Col star_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
 
             for (auto e : star_edges) {
-                e->c = Col(
-                    e->c.r * q + star_col.r * s,
-                    e->c.g * q + star_col.g * s,
-                    e->c.b * q + star_col.b * s,
-                    e->c.a * q + star_col.a * s
-                );
+                Col c = Col::lerp(e->c, star_col, s);
+                c.clamp();
+                e->c = c;
             }
         }
     }
 
-    // Contour-tangential mixing: if e is a contour edge, blend e->c toward e->nxt->c
-    if (c_mix > 0.0) {
+    // Contour-tangential mixing: if e is a contour edge, blend/extrapolate e->c toward/away from e->nxt->c
+    if (c_mix != 0.0) {
         std::vector<std::pair<Edge*, Col>> updates;
         for (auto n : ns) {
             for (auto e : *n) {
                 if (!e->t || e->t->invalid()) continue;
                 if (!e->line()) continue;
                 if (!e->nxt || e->nxt->n->type == Node::Padding) continue;
-                updates.emplace_back(e, Col::lerp(e->c, e->nxt->c, c_mix));
+                Col c = Col::lerp(e->c, e->nxt->c, c_mix);
+                c.clamp();
+                updates.emplace_back(e, c);
             }
         }
         for (auto& u : updates) {

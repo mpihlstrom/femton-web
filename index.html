@@ -63,13 +63,13 @@
             <span>Blending</span>
             <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
           </label>
-          <label class="slider-row" title="Mix intensity (1 − q) for Brush mix and global rule mix: blends each half-edge e toward the star's area-weighted mean color">
+          <label class="slider-row" title="Mix intensity [-1, 1] for Brush mix and global rule mix: positive blends toward star mean, negative extrapolates away (clamped 0–1)">
             <span>Mix <strong id="val-mix">0.120</strong></span>
-            <input id="slider-mix" type="range" min="0" max="1000" step="5" value="120" />
+            <input id="slider-mix" type="range" min="-1000" max="1000" step="5" value="120" />
           </label>
-          <label class="slider-row" title="Contour-edge mix [0, 1] for Brush mix and global rule mix: when e is a contour, blends e toward e->nxt">
+          <label class="slider-row" title="Contour-edge mix [-1, 1] for Brush mix and global rule mix: positive blends e toward e->nxt, negative extrapolates away (clamped 0–1)">
             <span>Mix cntr <strong id="val-mix-contour">0.365</strong></span>
-            <input id="slider-mix-contour" type="range" min="0" max="1000" step="5" value="365" />
+            <input id="slider-mix-contour" type="range" min="-1000" max="1000" step="5" value="365" />
           </label>
           <label class="slider-row" title="Smooth scale factor [0, 1] applied to mean contour vector in each star">
             <span>Smooth <strong id="val-smooth">0.120</strong></span>

@@ -285,7 +285,7 @@ void femton_set_blend_dist_th(double v) {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_mix_intensity(double v) {
-    if (v < 0.0) v = 0.0;
+    if (v < -1.0) v = -1.0;
     if (v > 1.0) v = 1.0;
     brush.mix_intensity = v;
     if (com) com->mix_intensity = v;
@@ -298,7 +298,7 @@ double femton_get_mix_intensity() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_mix_contour(double v) {
-    if (v < 0.0) v = 0.0;
+    if (v < -1.0) v = -1.0;
     if (v > 1.0) v = 1.0;
     brush.mix_contour = v;
     if (com) com->mix_contour = v;
