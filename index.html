@@ -10,7 +10,7 @@
       <main id="stage">
         <div id="canvas-wrap">
           <canvas id="gl-canvas"></canvas>
-          <div id="drop-overlay">Drop .qua or image file to load</div>
+          <div id="drop-overlay">Drop .qua, .json or image file to load</div>
         </div>
         <footer id="statusbar">
           <span id="status-mode">Mode: Concur (640-bit exact)</span>
@@ -27,6 +27,8 @@
           <span class="brand-sub">WASM + WebGL 2</span>
         </header>
 
+        <div class="sidebar-cols">
+          <div class="sidebar-col">
         <section class="panel-group compact-top">
           <div class="compact-cols">
             <div class="compact-col">
@@ -103,6 +105,46 @@
         </section>
 
         <section class="panel-group">
+          <h3>Layers</h3>
+          <div class="btn-row-3" role="group" aria-label="Surface color attribute">
+            <button id="render-col-node" class="seg-btn" title="Render linearly interpolated Node::color">Node</button>
+            <button id="render-col-edge" class="seg-btn active" title="Render linearly interpolated half-edge Edge::c (used by contours, refract, decimate, delaunay)">Edge</button>
+            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (active chaos flow rule field)">Tri</button>
+          </div>
+          <div class="check-grid">
+            <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
+            <label title="F4"><input id="layer-gaussian" type="checkbox" /> gaussian</label>
+            <label title="F5"><input id="layer-painting" type="checkbox" /> painting</label>
+            <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
+            <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
+            <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
+          </div>
+          <label class="slider-row">
+            <span>Contrast</span>
+            <input id="slider-contrast" type="range" min="1" max="200" value="25" />
+          </label>
+          <label class="slider-row">
+            <span>Blur size</span>
+            <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
+          </label>
+        </section>
+
+        <section class="panel-group">
+          <h3>Config (JSON)</h3>
+          <div class="btn-row">
+            <button id="btn-edit-config" title="View &amp; edit all panel settings as JSON">Edit JSON</button>
+            <button id="btn-reload-config" title="Reload public/config.json from disk and apply to panel">Reload</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-save-config" title="Save current panel settings to public/config.json (or download if static)">Save config</button>
+            <button id="btn-load-config" title="Load settings from a .json file (also supports drag &amp; drop)">Load JSON…</button>
+          </div>
+          <input id="input-file-config" type="file" accept=".json,application/json" hidden />
+        </section>
+          </div>
+
+          <div class="sidebar-col">
+        <section class="panel-group">
           <h3>Triangulation</h3>
           <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
             <button id="mode-concur" class="seg-btn" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
@@ -166,31 +208,6 @@
           <div class="btn-row">
             <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize</button>
           </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Layers</h3>
-          <div class="btn-row-3" role="group" aria-label="Surface color attribute">
-            <button id="render-col-node" class="seg-btn" title="Render linearly interpolated Node::color">Node</button>
-            <button id="render-col-edge" class="seg-btn active" title="Render linearly interpolated half-edge Edge::c (used by contours, refract, decimate, delaunay)">Edge</button>
-            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (active chaos flow rule field)">Tri</button>
-          </div>
-          <div class="check-grid">
-            <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
-            <label title="F4"><input id="layer-gaussian" type="checkbox" /> gaussian</label>
-            <label title="F5"><input id="layer-painting" type="checkbox" /> painting</label>
-            <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
-            <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
-            <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
-          </div>
-          <label class="slider-row">
-            <span>Contrast</span>
-            <input id="slider-contrast" type="range" min="1" max="200" value="25" />
-          </label>
-          <label class="slider-row">
-            <span>Blur size</span>
-            <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
-          </label>
         </section>
 
         <section class="panel-group">
@@ -264,19 +281,8 @@
           </label>
           <button id="btn-new-canvas" title="Reload default scene from config.json (N)">New</button>
         </section>
-
-        <section class="panel-group">
-          <h3>Config (JSON)</h3>
-          <div class="btn-row">
-            <button id="btn-edit-config" title="View &amp; edit all panel settings as JSON">Edit JSON</button>
-            <button id="btn-reload-config" title="Reload public/config.json from disk and apply to panel">Reload</button>
           </div>
-          <div class="btn-row">
-            <button id="btn-save-config" title="Save current panel settings to public/config.json (or download if static)">Save config</button>
-            <button id="btn-load-config" title="Load settings from a .json file (also supports drag &amp; drop)">Load JSON…</button>
-          </div>
-          <input id="input-file-config" type="file" accept=".json,application/json" hidden />
-        </section>
+        </div>
       </aside>
     </div>
 

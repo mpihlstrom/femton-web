@@ -111,7 +111,7 @@ body {
 }
 
 #sidebar {
-  width: 224px;
+  width: 449px;
   flex-shrink: 0;
   background: var(--panel);
   border-left: 1px solid var(--panel-border);
@@ -120,6 +120,47 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.sidebar-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+}
+
+.sidebar-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sidebar-col:first-child {
+  padding-right: 12px;
+  border-right: 1px solid var(--panel-border);
+}
+
+.sidebar-col:last-child {
+  padding-left: 12px;
+}
+
+@media (max-width: 900px) {
+  #sidebar {
+    width: 224px;
+  }
+  .sidebar-cols {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .sidebar-col:first-child {
+    padding-right: 0;
+    border-right: none;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .sidebar-col:last-child {
+    padding-left: 0;
+  }
 }
 
 .brand {
@@ -356,7 +397,7 @@ select {
 .modal-card {
   width: min(640px, 100%);
   max-height: min(85vh, 760px);
-  background: var(--panel-bg);
+  background: var(--panel);
   border: 1px solid var(--panel-border);
   border-radius: 8px;
   padding: 14px;
