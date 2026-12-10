@@ -681,14 +681,6 @@ async function boot() {
     syncStatsUI();
   });
 
-  document.getElementById('btn-delaunay')?.addEventListener('click', () => {
-    engine.delaunify(true);
-    markDirty(true);
-  });
-  document.getElementById('btn-sederberg')?.addEventListener('click', () => {
-    engine.sederberg(true);
-    markDirty(true);
-  });
   document.getElementById('btn-automata')?.addEventListener('click', () => {
     engine.automata();
     markDirty(true);
@@ -802,16 +794,6 @@ async function boot() {
   };
   sliderMinEdge.addEventListener('input', syncMinEdge);
   syncMinEdge();
-
-  document.getElementById('btn-purge')?.addEventListener('click', () => {
-    engine.process();
-    markDirty(true);
-  });
-
-  document.getElementById('btn-randomize')?.addEventListener('click', () => {
-    engine.randomize();
-    markDirty(true);
-  });
 
   // Layers
   const btnRenderNode = document.getElementById('render-col-node') as HTMLButtonElement;
