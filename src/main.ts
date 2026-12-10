@@ -240,76 +240,41 @@ async function boot() {
   };
 
   resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
 
-  // Dynamic multi-column sidebar flow: packs collapsible <details class="panel-group"> sections
-  // into as many 224px columns as needed so vertical scrolling is never required.
-  const sidebarFlow = document.getElementById('sidebar-flow') as HTMLDivElement;
-  const panelGroups = Array.from(sidebarFlow.querySelectorAll<HTMLDetailsElement>(':scope > details.panel-group'));
-  let lastColumnPlan = '';
-
-  const layoutSidebarColumns = () => {
-    const availH = Math.max(120, sidebarFlow.clientHeight - 6);
-    const colGap = 8;
-
-    // Ensure every section is in a 224px column on first run so offsetHeight is measured at exact width
-    if (!sidebarFlow.querySelector('.sidebar-col')) {
-      const initCol = document.createElement('div');
-      initCol.className = 'sidebar-col';
-      for (const g of panelGroups) initCol.appendChild(g);
-      sidebarFlow.appendChild(initCol);
-    }
-
-    const heights = panelGroups.map((g) => g.offsetHeight);
-    const columns: HTMLDetailsElement[][] = [[]];
-    let curH = 0;
-
-    for (let i = 0; i < panelGroups.length; i++) {
-      const h = heights[i];
-      const col = columns[columns.length - 1];
-      const nextH = col.length === 0 ? h : curH + colGap + h;
-      if (col.length > 0 && nextH > availH) {
-        columns.push([panelGroups[i]]);
-        curH = h;
-      } else {
-        col.push(panelGroups[i]);
-        curH = nextH;
+  // Persist open/collapsed state of sidebar <details> categories across refreshes
+  const PANEL_STATE_KEY = 'femton-panel-open-state';
+  const panelGroups = Array.from(document.querySelectorAll<HTMLDetailsElement>('#sidebar > details.panel-group[data-panel]'));
+  try {
+    const raw = localStorage.getItem(PANEL_STATE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as Record<string, unknown>;
+      for (const g of panelGroups) {
+        const key = g.dataset.panel;
+        if (key && typeof saved[key] === 'boolean') {
+          g.open = saved[key];
+        }
       }
     }
-
-    const planKey = columns.map((c) => c.length).join(',');
-    if (planKey === lastColumnPlan) return;
-    lastColumnPlan = planKey;
-
-    const frag = document.createDocumentFragment();
-    for (const colItems of columns) {
-      const colEl = document.createElement('div');
-      colEl.className = 'sidebar-col';
-      for (const g of colItems) colEl.appendChild(g);
-      frag.appendChild(colEl);
-    }
-    sidebarFlow.replaceChildren(frag);
-    resizeCanvas();
-  };
-
-  let sidebarLayoutScheduled = false;
-  const scheduleSidebarLayout = () => {
-    if (sidebarLayoutScheduled) return;
-    sidebarLayoutScheduled = true;
-    requestAnimationFrame(() => {
-      sidebarLayoutScheduled = false;
-      layoutSidebarColumns();
-    });
-  };
-
-  for (const g of panelGroups) {
-    g.addEventListener('toggle', scheduleSidebarLayout);
+  } catch {
+    // Ignore storage errors
   }
-  layoutSidebarColumns();
 
-  window.addEventListener('resize', () => {
-    layoutSidebarColumns();
-    resizeCanvas();
-  });
+  const savePanelState = () => {
+    try {
+      const state: Record<string, boolean> = {};
+      for (const g of panelGroups) {
+        const key = g.dataset.panel;
+        if (key) state[key] = g.open;
+      }
+      localStorage.setItem(PANEL_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+  for (const g of panelGroups) {
+    g.addEventListener('toggle', savePanelState);
+  }
 
   const loadImageElement = (url: string): Promise<HTMLImageElement> =>
     new Promise((resolve, reject) => {
