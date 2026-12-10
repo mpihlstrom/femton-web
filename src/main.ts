@@ -7,6 +7,35 @@ import {
   type ToolIdValue,
 } from './wasm/engine';
 import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
+import {
+  automataModeToString,
+  colorModeToString,
+  expColorThreshold,
+  expMergeCos,
+  expMinEdge,
+  expRefractLen,
+  fmtColorThreshold,
+  fmtMergeCos,
+  fmtMinEdge,
+  invColorThreshold,
+  invMergeCos,
+  invMinEdge,
+  invRefractLen,
+  meshModeToString,
+  moveModeToString,
+  normalizeConfig,
+  parseAutomataMode,
+  parseColorMode,
+  parseMeshMode,
+  parseMoveMode,
+  parseTipMode,
+  parseTool,
+  roundNum,
+  tipModeToString,
+  toolToString,
+  type BrushActionName,
+  type FemtonConfig,
+} from './config';
 
 function rgbToHex(r: number, g: number, b: number): string {
   const c = (v: number) =>
@@ -64,8 +93,14 @@ async function boot() {
   const selectMaxDim = document.getElementById('select-max-dim') as HTMLSelectElement;
   const selectImageMode = document.getElementById('select-image-mode') as HTMLSelectElement;
   const inputFileImage = document.getElementById('input-file-image') as HTMLInputElement;
+  const inputFileConfig = document.getElementById('input-file-config') as HTMLInputElement;
+  const configModal = document.getElementById('config-modal') as HTMLDivElement;
+  const configJsonEditor = document.getElementById('config-json-editor') as HTMLTextAreaElement;
+  const configJsonError = document.getElementById('config-json-error') as HTMLDivElement;
 
   let loadedImgElement: HTMLImageElement | null = null;
+  let configuredLoadPath = 'presets/rand20.qua';
+  let currentBlending = 1.0;
 
   const engine = await FemtonEngine.create();
   const renderer = new FemtonRenderer(canvas);
@@ -290,23 +325,47 @@ async function boot() {
     }
   };
 
-  // Load default startup scene (presets/rand20.qua), falling back to rand.qua / cameraman.bmp / out.qua
-  let loadedDefault = await loadPresetUrl('presets/rand20.qua');
-  if (loadedDefault) {
-    selectPreset.value = 'presets/rand20.qua';
-  } else {
-    try {
-      await loadImageUrl('images/cameraman.bmp');
-      selectImage.value = 'images/cameraman.bmp';
-      loadedDefault = true;
-    } catch {
-      loadedDefault = await loadPresetUrl('presets/out.qua');
-      if (loadedDefault) selectPreset.value = 'presets/out.qua';
+  const loadScenePath = async (scenePath: string): Promise<boolean> => {
+    const trimmed = scenePath.trim();
+    if (!trimmed) return false;
+    autoIterate = false;
+    pendingSaveFrame = false;
+    syncRunUI();
+
+    if (trimmed.toLowerCase() === 'new') {
+      loadedImgElement = null;
+      selectImage.value = '';
+      engine.newCanvas();
+      engine.resetView();
+      resizeCanvas();
+      selectPreset.value = 'new';
+      markDirty(true);
+      syncStatsUI();
+      return true;
     }
-  }
-  if (!loadedDefault) {
-    selectPreset.value = 'new';
-  }
+
+    if (/\.(png|jpe?g|webp|bmp|gif)$/i.test(trimmed)) {
+      try {
+        await loadImageUrl(trimmed);
+        if (Array.from(selectImage.options).some((o) => o.value === trimmed)) {
+          selectImage.value = trimmed;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    // Allow legacy short preset names like "out" -> "presets/out.qua"
+    const normalized = trimmed.includes('/') || trimmed.endsWith('.qua')
+      ? trimmed
+      : `presets/${trimmed}.qua`;
+    const ok = await loadPresetUrl(normalized);
+    if (ok && Array.from(selectPreset.options).some((o) => o.value === normalized)) {
+      selectPreset.value = normalized;
+    }
+    return ok;
+  };
 
   syncColorUI();
   syncModeUI();
@@ -444,6 +503,16 @@ async function boot() {
     canvasWrap.classList.remove('drag-over');
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
+    if (file.type === 'application/json' || /\.json$/i.test(file.name)) {
+      try {
+        const parsed = JSON.parse(await file.text());
+        await applyConfig(parsed, { applyLoad: false });
+        if (statusHint) statusHint.textContent = `Loaded config from ${file.name}`;
+      } catch (err) {
+        if (statusHint) statusHint.textContent = `Config JSON error: ${String(err)}`;
+      }
+      return;
+    }
     if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name)) {
       await loadImageFile(file);
       return;
@@ -484,8 +553,8 @@ async function boot() {
   });
 
   sliderBlend.addEventListener('input', () => {
-    const v = 1.0 - Number(sliderBlend.value) / 1000.0;
-    engine.setBlendDistTh(v);
+    currentBlending = Number(sliderBlend.value) / 1000.0;
+    engine.setBlendDistTh(1.0 - currentBlending);
   });
 
   const syncMixIntensity = () => {
@@ -661,18 +730,6 @@ async function boot() {
   cbProcSederberg.addEventListener('change', syncProcessFlags);
   cbProcMix.addEventListener('change', syncProcessFlags);
   syncProcessFlags();
-  const expColorThreshold = (sliderVal: number): number => {
-    const u = sliderVal / 1000.0;
-    // Exponential scale for CIELAB CIE76 ΔE: u=0 -> 0.0, u in (0, 1] -> 0.1 * 1000^u (0.10 .. 100.0 ΔE)
-    // Default sliderVal = 492 -> 3.00 ΔE (perceptual contour/merge threshold)
-    return u <= 0 ? 0.0 : 0.1 * Math.pow(1000.0, u);
-  };
-  const fmtColorThreshold = (v: number): string => {
-    if (v === 0) return '0.00';
-    if (v < 10) return v.toFixed(2);
-    return v.toFixed(1);
-  };
-
   const syncContourCol = (redraw: boolean) => {
     const v = expColorThreshold(Number(sliderContourCol.value));
     valContourCol.textContent = fmtColorThreshold(v);
@@ -691,19 +748,15 @@ async function boot() {
   syncMergeCol();
 
   const syncMergeCos = () => {
-    const u = Number(sliderMergeCos.value) / 1000.0;
-    // Inverted exponential scale: u=1 -> 1.0000, u in [0, 1) -> 1 - 1e-4 * 3000^(1 - u)  (0.700 .. 0.9999)
-    const v = u >= 1.0 ? 1.0 : 1.0 - 1e-4 * Math.pow(3000.0, 1.0 - u);
-    valMergeCos.textContent = v >= 0.99 ? v.toFixed(4) : v.toFixed(3);
+    const v = expMergeCos(Number(sliderMergeCos.value));
+    valMergeCos.textContent = fmtMergeCos(v);
     engine.setMergeCosThresh(v);
   };
   sliderMergeCos.addEventListener('input', syncMergeCos);
   syncMergeCos();
 
   const syncRefractLen = () => {
-    const u = Number(sliderRefractLen.value) / 1000.0;
-    // Exponential scale in pixels: 0.10 px .. 10.0 px (default u=0.651 -> 2.00 px = 2018 UnitsPerPixel * 2)
-    const v = 0.1 * Math.pow(100.0, u);
+    const v = expRefractLen(Number(sliderRefractLen.value));
     valRefractLen.textContent = `${v.toFixed(2)} px`;
     engine.setRefractLen(v);
   };
@@ -711,12 +764,8 @@ async function boot() {
   syncRefractLen();
 
   const syncMinEdge = () => {
-    const u = Number(sliderMinEdge.value) / 1000.0;
-    // Exponential Euclidean distance in pixels: 0 -> 0.000 px, (0, 1] -> 0.002 * 1500^u (0.002 .. 3.00 px)
-    // Default sliderVal = 55 -> ~0.0030 px (~1 unit at 334 units/px)
-    const v = u <= 0 ? 0.0 : 0.002 * Math.pow(1500.0, u);
-    const fmt = v === 0 ? '0.000' : v < 0.01 ? v.toFixed(4) : v < 0.1 ? v.toFixed(3) : v.toFixed(2);
-    valMinEdge.textContent = `${fmt} px`;
+    const v = expMinEdge(Number(sliderMinEdge.value));
+    valMinEdge.textContent = fmtMinEdge(v);
     engine.setMinEdgeLen(v);
   };
   sliderMinEdge.addEventListener('input', syncMinEdge);
@@ -965,20 +1014,9 @@ async function boot() {
   });
 
   const reloadDefaultNewCanvas = async () => {
-    autoIterate = false;
-    pendingSaveFrame = false;
-    syncRunUI();
-    const ok = await loadPresetUrl('presets/rand20.qua');
-    if (ok) {
-      selectPreset.value = 'presets/rand20.qua';
-    } else {
-      loadedImgElement = null;
-      selectImage.value = '';
-      engine.newCanvas();
-      engine.resetView();
-      resizeCanvas();
-      selectPreset.value = 'new';
-      markDirty(true);
+    const ok = await loadScenePath(configuredLoadPath || 'presets/rand20.qua');
+    if (!ok) {
+      await loadScenePath('new');
     }
   };
 
@@ -986,9 +1024,474 @@ async function boot() {
     void reloadDefaultNewCanvas();
   });
 
+  // --- JSON Config (public/config.json) collect / apply / modal / save / load ---
+
+  const collectConfig = (): FemtonConfig => {
+    const [br, bg, bb] = engine.getBrushColor();
+    const mask = engine.getBrushActions();
+    const actions: Record<BrushActionName, boolean> = {
+      blend: (mask & BrushAction.Blend) !== 0,
+      mix: (mask & BrushAction.Mix) !== 0,
+      drop: (mask & BrushAction.Drop) !== 0,
+      rub: (mask & BrushAction.Rub) !== 0,
+      push: (mask & BrushAction.Push) !== 0,
+      timer: (mask & BrushAction.Timer) !== 0,
+      contrast: (mask & BrushAction.Contrast) !== 0,
+      blur: (mask & BrushAction.Blur) !== 0,
+      smooth: (mask & BrushAction.Smooth) !== 0,
+      rule: (mask & BrushAction.Rule) !== 0,
+    };
+
+    const currentLoad =
+      (loadedImgElement && selectImage.value) ||
+      selectPreset.value ||
+      configuredLoadPath;
+
+    return {
+      load: currentLoad,
+      brush: {
+        tool: toolToString(engine.getTool()),
+        color: rgbToHex(br, bg, bb),
+        blending: roundNum(currentBlending, 4),
+        mix: roundNum(engine.getMixIntensity(), 4),
+        mix_contour: roundNum(engine.getMixContour(), 4),
+        smooth: roundNum(engine.getSmoothScale(), 4),
+        rule: roundNum(engine.getRuleScale(), 4),
+        diffuse: roundNum(engine.getDiffuseRate(), 4),
+        radius: roundNum(engine.getCursorRadius(), 4),
+        norm_smooth: engine.getNormSmooth(),
+        actions,
+      },
+      triangulation: {
+        move_mode: moveModeToString(engine.getMoveMode()),
+        automata_mode: automataModeToString(engine.getAutomataMode()),
+        reverse_flow: engine.getReverseFlow(),
+        tip_mode: tipModeToString(engine.getTipMode()),
+        process: {
+          refract: cbProcRefract.checked,
+          blend: cbProcBlend.checked,
+          decimate: cbProcDecimate.checked,
+          delaunay: cbProcDelaunay.checked,
+          sederberg: cbProcSederberg.checked,
+          mix: cbProcMix.checked,
+        },
+        save_frames: cbSaveFrames.checked,
+        contour_delta_e: roundNum(engine.getColorDistTh(), 4),
+        merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
+        merge_cos: roundNum(engine.getMergeCosThresh(), 6),
+        refract_len_px: roundNum(engine.getRefractLen(), 4),
+        min_edge_px: roundNum(engine.getMinEdgeLen(), 5),
+      },
+      layers: {
+        color_mode: colorModeToString(engine.getColorRenderMode()),
+        surface: settings.surface,
+        gaussian: settings.gaussian,
+        painting: settings.painting,
+        nodes: settings.nodes,
+        edges: settings.edges,
+        mesh: settings.controlNet,
+        contrast: roundNum(settings.contrastScale, 2),
+        blur_size: roundNum(settings.gaussianSize, 2),
+        line_width: roundNum(settings.lineWidth, 4),
+        point_size: roundNum(settings.pointSize, 4),
+      },
+      image_import: {
+        max_dim: Number(selectMaxDim.value) || 0,
+        mesh_mode: meshModeToString(Number(selectImageMode.value) === 1 ? 1 : 0),
+      },
+    };
+  };
+
+  const applyConfig = async (raw: unknown, opts: { applyLoad?: boolean } = {}): Promise<FemtonConfig> => {
+    const cfg = normalizeConfig(raw);
+    let meshChanged = false;
+
+    if (typeof cfg.load === 'string' && cfg.load.trim()) {
+      configuredLoadPath = cfg.load.trim();
+    }
+
+    // 1. Image import settings (apply BEFORE loading an image if applyLoad is true)
+    if (cfg.image_import) {
+      const imp = cfg.image_import;
+      if (typeof imp.max_dim === 'number' && Number.isFinite(imp.max_dim)) {
+        const dimStr = String(Math.max(0, Math.round(imp.max_dim)));
+        if (!Array.from(selectMaxDim.options).some((o) => o.value === dimStr)) {
+          const opt = document.createElement('option');
+          opt.value = dimStr;
+          opt.textContent = dimStr === '0' ? 'Original' : `${dimStr} px`;
+          selectMaxDim.appendChild(opt);
+        }
+        selectMaxDim.value = dimStr;
+      }
+      const mm = parseMeshMode(imp.mesh_mode);
+      if (mm !== undefined) {
+        selectImageMode.value = String(mm);
+      }
+    }
+
+    // 2. Brush & Blending
+    if (cfg.brush) {
+      const b = cfg.brush;
+      const toolId = parseTool(b.tool);
+      if (toolId !== undefined) {
+        engine.setTool(toolId);
+        syncToolUI();
+      }
+      if (typeof b.color === 'string') {
+        const [r, g, bl] = hexToRgb(b.color);
+        engine.setBrushColor(r, g, bl, 1.0);
+        syncColorUI();
+      }
+      if (typeof b.blending === 'number' && Number.isFinite(b.blending)) {
+        currentBlending = Math.max(0, Math.min(1, b.blending));
+        sliderBlend.value = String(Math.round(currentBlending * 1000));
+        engine.setBlendDistTh(1.0 - currentBlending);
+      }
+      if (typeof b.mix === 'number' && Number.isFinite(b.mix)) {
+        const v = Math.max(-1, Math.min(1, b.mix));
+        sliderMix.value = String(Math.round(v * 1000));
+        valMix.textContent = v.toFixed(3);
+        engine.setMixIntensity(v);
+      }
+      if (typeof b.mix_contour === 'number' && Number.isFinite(b.mix_contour)) {
+        const v = Math.max(-1, Math.min(1, b.mix_contour));
+        sliderMixContour.value = String(Math.round(v * 1000));
+        valMixContour.textContent = v.toFixed(3);
+        engine.setMixContour(v);
+      }
+      if (typeof b.smooth === 'number' && Number.isFinite(b.smooth)) {
+        const v = Math.max(0, Math.min(1, b.smooth));
+        sliderSmooth.value = String(Math.round(v * 1000));
+        valSmooth.textContent = v.toFixed(3);
+        engine.setSmoothScale(v);
+      }
+      if (typeof b.rule === 'number' && Number.isFinite(b.rule)) {
+        const v = Math.max(0, Math.min(2, b.rule));
+        sliderRule.value = String(Math.round(v * 1000));
+        valRule.textContent = v.toFixed(2);
+        engine.setRuleScale(v);
+      }
+      if (typeof b.diffuse === 'number' && Number.isFinite(b.diffuse)) {
+        const v = Math.max(0, Math.min(1, b.diffuse));
+        sliderDiffuse.value = String(Math.round(v * 1000));
+        valDiffuse.textContent = v.toFixed(2);
+        engine.setDiffuseRate(v);
+      }
+      if (typeof b.radius === 'number' && Number.isFinite(b.radius)) {
+        const v = Math.max(0.01, Math.min(1.0, b.radius));
+        engine.setCursorRadius(v);
+        sliderRadius.value = String(Math.max(10, Math.min(600, Math.round(v * 1000))));
+      }
+      if (typeof b.norm_smooth === 'boolean') {
+        cbNormSmooth.checked = b.norm_smooth;
+        engine.setNormSmooth(b.norm_smooth);
+      }
+      if (b.actions && typeof b.actions === 'object') {
+        document.querySelectorAll<HTMLInputElement>('input[data-action]').forEach((cb) => {
+          const name = cb.dataset.action as BrushActionName | undefined;
+          if (!name) return;
+          const desired = b.actions?.[name];
+          if (typeof desired !== 'boolean') return;
+          const bit = actionMap[name];
+          if (!bit) return;
+          const cur = (engine.getBrushActions() & bit) !== 0;
+          if (cur !== desired) {
+            engine.toggleBrushAction(bit);
+          }
+          cb.checked = desired;
+        });
+      }
+    }
+
+    // 3. Triangulation
+    if (cfg.triangulation) {
+      const t = cfg.triangulation;
+      const mv = parseMoveMode(t.move_mode);
+      if (mv !== undefined) {
+        engine.setMoveMode(mv);
+        syncModeUI();
+      }
+      const am = parseAutomataMode(t.automata_mode);
+      if (am !== undefined) {
+        engine.setAutomataMode(am);
+        syncAutomataModeUI();
+      }
+      if (typeof t.reverse_flow === 'boolean') {
+        engine.setReverseFlow(t.reverse_flow);
+        syncReverseFlowUI();
+      }
+      const tm = parseTipMode(t.tip_mode);
+      if (tm !== undefined) {
+        selectTipMode.value = String(tm);
+        engine.setTipMode(tm);
+      }
+      if (t.process && typeof t.process === 'object') {
+        if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
+        if (typeof t.process.blend === 'boolean') cbProcBlend.checked = t.process.blend;
+        if (typeof t.process.decimate === 'boolean') cbProcDecimate.checked = t.process.decimate;
+        if (typeof t.process.delaunay === 'boolean') cbProcDelaunay.checked = t.process.delaunay;
+        if (typeof t.process.sederberg === 'boolean') cbProcSederberg.checked = t.process.sederberg;
+        if (typeof t.process.mix === 'boolean') cbProcMix.checked = t.process.mix;
+        syncProcessFlags();
+      }
+      if (typeof t.save_frames === 'boolean') {
+        cbSaveFrames.checked = t.save_frames;
+        if (!t.save_frames) pendingSaveFrame = false;
+        syncRunUI();
+      }
+      if (typeof t.contour_delta_e === 'number' && Number.isFinite(t.contour_delta_e)) {
+        const v = Math.max(0, Math.min(260, t.contour_delta_e));
+        sliderContourCol.value = String(invColorThreshold(v));
+        valContourCol.textContent = fmtColorThreshold(v);
+        engine.setColorDistTh(v);
+        meshChanged = true;
+      }
+      if (typeof t.merge_delta_e === 'number' && Number.isFinite(t.merge_delta_e)) {
+        const v = Math.max(0, Math.min(260, t.merge_delta_e));
+        sliderMergeCol.value = String(invColorThreshold(v));
+        valMergeCol.textContent = fmtColorThreshold(v);
+        engine.setMergeColorDistTh(v);
+      }
+      if (typeof t.merge_cos === 'number' && Number.isFinite(t.merge_cos)) {
+        const v = Math.max(-1, Math.min(1, t.merge_cos));
+        sliderMergeCos.value = String(invMergeCos(v));
+        valMergeCos.textContent = fmtMergeCos(v);
+        engine.setMergeCosThresh(v);
+      }
+      if (typeof t.refract_len_px === 'number' && Number.isFinite(t.refract_len_px)) {
+        const v = Math.max(0.01, Math.min(100, t.refract_len_px));
+        sliderRefractLen.value = String(invRefractLen(v));
+        valRefractLen.textContent = `${v.toFixed(2)} px`;
+        engine.setRefractLen(v);
+      }
+      if (typeof t.min_edge_px === 'number' && Number.isFinite(t.min_edge_px)) {
+        const v = Math.max(0, Math.min(50, t.min_edge_px));
+        sliderMinEdge.value = String(invMinEdge(v));
+        valMinEdge.textContent = fmtMinEdge(v);
+        engine.setMinEdgeLen(v);
+      }
+    }
+
+    // 4. Layers
+    if (cfg.layers) {
+      const l = cfg.layers;
+      const cm = parseColorMode(l.color_mode);
+      if (cm !== undefined) {
+        engine.setColorRenderMode(cm);
+        syncRenderColorModeUI();
+        meshChanged = true;
+      }
+      if (typeof l.surface === 'boolean') settings.surface = cbSurface.checked = l.surface;
+      if (typeof l.gaussian === 'boolean') settings.gaussian = cbGaussian.checked = l.gaussian;
+      if (typeof l.painting === 'boolean') settings.painting = cbPainting.checked = l.painting;
+      if (typeof l.nodes === 'boolean') settings.nodes = cbNodes.checked = l.nodes;
+      if (typeof l.edges === 'boolean') settings.edges = cbEdges.checked = l.edges;
+      if (typeof l.mesh === 'boolean') settings.controlNet = cbMesh.checked = l.mesh;
+      if (typeof l.contrast === 'number' && Number.isFinite(l.contrast)) {
+        const v = Math.max(1, Math.min(200, l.contrast));
+        settings.contrastScale = v;
+        sliderContrast.value = String(Math.round(v));
+      }
+      if (typeof l.blur_size === 'number' && Number.isFinite(l.blur_size)) {
+        const v = Math.max(1, Math.min(30, l.blur_size));
+        settings.gaussianSize = v;
+        sliderGaussian.value = String(Math.round(v));
+      }
+      if (typeof l.line_width === 'number' && Number.isFinite(l.line_width) && l.line_width > 0) {
+        settings.lineWidth = l.line_width;
+      }
+      if (typeof l.point_size === 'number' && Number.isFinite(l.point_size) && l.point_size > 0) {
+        settings.pointSize = l.point_size;
+      }
+    }
+
+    if (opts.applyLoad && cfg.load) {
+      await loadScenePath(cfg.load);
+    }
+
+    markDirty(meshChanged);
+    syncStatsUI();
+    return cfg;
+  };
+
+  const downloadConfigJson = (cfg: FemtonConfig) => {
+    const pretty = JSON.stringify(cfg, null, 2) + '\n';
+    const blob = new Blob([pretty], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'config.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const saveConfigToDisk = async (cfg: FemtonConfig): Promise<boolean> => {
+    const pretty = JSON.stringify(cfg, null, 2) + '\n';
+    try {
+      const res = await fetch('/api/save-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: pretty,
+      });
+      if (res.ok) {
+        if (statusHint) statusHint.textContent = 'Saved public/config.json';
+        return true;
+      }
+    } catch {
+      // Static build without dev-server endpoint; fall back to download
+    }
+    downloadConfigJson(cfg);
+    if (statusHint) statusHint.textContent = 'Downloaded config.json';
+    return false;
+  };
+
+  const fetchDiskConfig = async (): Promise<unknown | null> => {
+    try {
+      const base = new URL(import.meta.env.BASE_URL, window.location.href);
+      const url = new URL(`config.json?t=${Date.now()}`, base).href;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
+
+  const closeConfigModal = () => {
+    configModal.hidden = true;
+    configJsonError.hidden = true;
+    configJsonError.textContent = '';
+  };
+
+  const openConfigModal = () => {
+    configJsonEditor.value = JSON.stringify(collectConfig(), null, 2) + '\n';
+    configJsonError.hidden = true;
+    configJsonError.textContent = '';
+    configModal.hidden = false;
+    configJsonEditor.focus();
+  };
+
+  document.getElementById('btn-edit-config')?.addEventListener('click', openConfigModal);
+
+  document.getElementById('btn-reload-config')?.addEventListener('click', async () => {
+    const raw = await fetchDiskConfig();
+    if (!raw) {
+      if (statusHint) statusHint.textContent = 'Could not load public/config.json';
+      return;
+    }
+    try {
+      await applyConfig(raw, { applyLoad: false });
+      if (statusHint) statusHint.textContent = 'Reloaded public/config.json';
+    } catch (err) {
+      if (statusHint) statusHint.textContent = `config.json error: ${String(err)}`;
+    }
+  });
+
+  document.getElementById('btn-save-config')?.addEventListener('click', async () => {
+    await saveConfigToDisk(collectConfig());
+  });
+
+  document.getElementById('btn-load-config')?.addEventListener('click', () => {
+    inputFileConfig.click();
+  });
+
+  inputFileConfig.addEventListener('change', async () => {
+    const file = inputFileConfig.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      await applyConfig(parsed, { applyLoad: false });
+      if (statusHint) statusHint.textContent = `Loaded config from ${file.name}`;
+    } catch (err) {
+      if (statusHint) statusHint.textContent = `Config JSON error: ${String(err)}`;
+    }
+    inputFileConfig.value = '';
+  });
+
+  document.getElementById('btn-config-apply')?.addEventListener('click', async () => {
+    try {
+      const parsed = JSON.parse(configJsonEditor.value);
+      await applyConfig(parsed, { applyLoad: false });
+      if (statusHint) statusHint.textContent = 'Applied JSON config';
+      closeConfigModal();
+    } catch (err) {
+      configJsonError.textContent = String(err);
+      configJsonError.hidden = false;
+    }
+  });
+
+  document.getElementById('btn-config-save-disk')?.addEventListener('click', async () => {
+    try {
+      const parsed = JSON.parse(configJsonEditor.value);
+      await applyConfig(parsed, { applyLoad: false });
+      await saveConfigToDisk(collectConfig());
+      closeConfigModal();
+    } catch (err) {
+      configJsonError.textContent = String(err);
+      configJsonError.hidden = false;
+    }
+  });
+
+  document.getElementById('btn-config-download')?.addEventListener('click', () => {
+    try {
+      const parsed = JSON.parse(configJsonEditor.value);
+      downloadConfigJson(normalizeConfig(parsed));
+    } catch (err) {
+      configJsonError.textContent = String(err);
+      configJsonError.hidden = false;
+    }
+  });
+
+  document.getElementById('btn-config-close')?.addEventListener('click', closeConfigModal);
+  configModal.addEventListener('click', (e) => {
+    if (e.target === configModal) closeConfigModal();
+  });
+
+  // Load startup config.json (if present) and initial scene
+  let loadedStartupScene = false;
+  const startupConfig = await fetchDiskConfig();
+  if (startupConfig) {
+    try {
+      const cfg = await applyConfig(startupConfig, { applyLoad: false });
+      if (cfg.load) {
+        loadedStartupScene = await loadScenePath(cfg.load);
+      }
+    } catch (err) {
+      console.warn('Failed to apply startup config.json:', err);
+    }
+  }
+  if (!loadedStartupScene) {
+    let loadedDefault = await loadPresetUrl('presets/rand20.qua');
+    if (loadedDefault) {
+      selectPreset.value = 'presets/rand20.qua';
+    } else {
+      try {
+        await loadImageUrl('images/cameraman.bmp');
+        selectImage.value = 'images/cameraman.bmp';
+        loadedDefault = true;
+      } catch {
+        loadedDefault = await loadPresetUrl('presets/out.qua');
+        if (loadedDefault) selectPreset.value = 'presets/out.qua';
+      }
+    }
+    if (!loadedDefault) {
+      selectPreset.value = 'new';
+    }
+  }
+
   // Keyboard shortcuts (matching C:\femton\src\input.cpp & window.cpp)
   window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key === 'Escape' && !configModal.hidden) {
+      closeConfigModal();
+      return;
+    }
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
 
     switch (e.key) {
       case 'b':

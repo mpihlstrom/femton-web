@@ -1,0 +1,64 @@
+{
+  "load": "presets/rand20.qua",
+  "brush": {
+    "tool": "brush",
+    "color": "#ffffff",
+    "blending": 1,
+    "mix": 0.12,
+    "mix_contour": 0.365,
+    "smooth": 0.12,
+    "rule": 0.9,
+    "diffuse": 0.35,
+    "radius": 0.23,
+    "norm_smooth": false,
+    "actions": {
+      "blend": false,
+      "mix": true,
+      "drop": false,
+      "rub": false,
+      "push": false,
+      "timer": true,
+      "contrast": false,
+      "blur": false,
+      "smooth": true,
+      "rule": false
+    }
+  },
+  "triangulation": {
+    "move_mode": "consec",
+    "automata_mode": "bfs",
+    "reverse_flow": false,
+    "tip_mode": "free",
+    "process": {
+      "refract": true,
+      "blend": false,
+      "decimate": true,
+      "delaunay": true,
+      "sederberg": false,
+      "mix": false
+    },
+    "save_frames": false,
+    "contour_delta_e": 3,
+    "merge_delta_e": 3,
+    "merge_cos": 0.996,
+    "refract_len_px": 2,
+    "min_edge_px": 0.003
+  },
+  "layers": {
+    "color_mode": "edge",
+    "surface": true,
+    "gaussian": false,
+    "painting": false,
+    "nodes": false,
+    "edges": false,
+    "mesh": false,
+    "contrast": 25,
+    "blur_size": 10,
+    "line_width": 1,
+    "point_size": 1
+  },
+  "image_import": {
+    "max_dim": 256,
+    "mesh_mode": "pixel_quads"
+  }
+}

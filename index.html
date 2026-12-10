@@ -262,9 +262,39 @@
               <option value="new">Blank B/W split</option>
             </select>
           </label>
-          <button id="btn-new-canvas" title="Reload default rand20.qua scene (N)">New</button>
+          <button id="btn-new-canvas" title="Reload default scene from config.json (N)">New</button>
+        </section>
+
+        <section class="panel-group">
+          <h3>Config (JSON)</h3>
+          <div class="btn-row">
+            <button id="btn-edit-config" title="View &amp; edit all panel settings as JSON">Edit JSON</button>
+            <button id="btn-reload-config" title="Reload public/config.json from disk and apply to panel">Reload</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-save-config" title="Save current panel settings to public/config.json (or download if static)">Save config</button>
+            <button id="btn-load-config" title="Load settings from a .json file (also supports drag &amp; drop)">Load JSON…</button>
+          </div>
+          <input id="input-file-config" type="file" accept=".json,application/json" hidden />
         </section>
       </aside>
+    </div>
+
+    <div id="config-modal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="config-modal-title">
+        <div class="modal-header">
+          <h2 id="config-modal-title">config.json</h2>
+          <span class="modal-hint">Edit public/config.json on disk or here</span>
+        </div>
+        <textarea id="config-json-editor" spellcheck="false"></textarea>
+        <div id="config-json-error" class="modal-error" hidden></div>
+        <div class="modal-actions">
+          <button id="btn-config-apply" class="active" title="Apply JSON settings to the current session">Apply</button>
+          <button id="btn-config-save-disk" title="Apply and save to public/config.json">Save config.json</button>
+          <button id="btn-config-download" title="Download as a .json file">Download .json</button>
+          <button id="btn-config-close" title="Close (Esc)">Close</button>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

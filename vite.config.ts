@@ -53,6 +53,32 @@ export default defineConfig({
             res.end(JSON.stringify({ ok: false, error: String(err) }));
           }
         });
+
+        // Dev-server endpoint to save panel settings directly to public/config.json
+        server.middlewares.use('/api/save-config', (req, res, next) => {
+          if (req.method !== 'POST') {
+            next();
+            return;
+          }
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) => chunks.push(chunk));
+          req.on('end', () => {
+            try {
+              const rawText = Buffer.concat(chunks).toString('utf8');
+              const parsed = JSON.parse(rawText);
+              const pretty = JSON.stringify(parsed, null, 2) + '\n';
+              const outPath = path.resolve(__dirname, 'public', 'config.json');
+              fs.writeFileSync(outPath, pretty, 'utf8');
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ ok: true, path: 'public/config.json' }));
+            } catch (err) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ ok: false, error: String(err) }));
+            }
+          });
+        });
       },
     },
   ],
