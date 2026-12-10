@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,16 @@ const wasmInc = path.join(root, 'wasm', 'include');
 const outDir = path.join(root, 'public');
 fs.mkdirSync(outDir, { recursive: true });
 
-const sources = [
+const cliArgs = new Set(process.argv.slice(2));
+const fastMode = cliArgs.has('--fast');
+const watchMode = cliArgs.has('--watch');
+const cleanMode = cliArgs.has('--clean');
+
+const optFlag = fastMode ? '-O1' : '-O3';
+const profileName = fastMode ? 'o1' : 'o3';
+const objRoot = path.join(root, '.wasm-build', profileName);
+
+const relSources = [
   'common/color.cpp',
   'common/common.cpp',
   'complex/canvas.cpp',
@@ -33,12 +42,13 @@ const sources = [
   'tool/tools.cpp',
   'globals.cpp',
   'wasm_api.cpp',
-].map((rel) => path.join(wasmSrc, rel));
+];
 
 const outJs = path.join(outDir, 'femton.js');
+const outWasm = path.join(outDir, 'femton.wasm');
 
-const flags = [
-  '-O3',
+const compileFlags = [
+  optFlag,
   '-std=c++17',
   `-I${wasmSrc}`,
   `-I${wasmInc}`,
@@ -46,6 +56,10 @@ const flags = [
   '-Wno-unused-variable',
   '-Wno-unused-but-set-variable',
   '-Wno-sign-compare',
+];
+
+const linkFlags = [
+  optFlag,
   '-sMODULARIZE=1',
   '-sEXPORT_ES6=1',
   '-sEXPORT_NAME=createFemtonModule',
@@ -61,13 +75,8 @@ function winQuote(arg) {
   return /[\s"&|<>^()]/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg;
 }
 
-function runWindowsCmd(exe, args, env = process.env) {
-  const cmdLine = [winQuote(exe), ...args.map(winQuote)].join(' ');
-  return spawnSync('cmd.exe', ['/d', '/s', '/c', cmdLine], {
-    stdio: 'inherit',
-    windowsVerbatimArguments: true,
-    env,
-  });
+function shellQuote(arg) {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 function commandWorks(cmd, args = ['--version']) {
@@ -101,20 +110,10 @@ function findEmsdkDir() {
   return null;
 }
 
-function shellQuote(arg) {
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
-}
-
-console.log('Compiling femton WASM core...');
-
-if (commandWorks('em++')) {
-  const res = process.platform === 'win32'
-    ? runWindowsCmd('em++', [...sources, ...flags])
-    : spawnSync('em++', [...sources, ...flags], { stdio: 'inherit' });
-  if (res.status !== 0) {
-    process.exit(res.status ?? 1);
+function resolveToolchain() {
+  if (commandWorks('em++')) {
+    return { mode: 'direct', exe: 'em++', env: process.env };
   }
-} else {
   const emsdk = findEmsdkDir();
   if (!emsdk) {
     console.error('Error: em++ not found in PATH and no emsdk installation detected.');
@@ -131,25 +130,231 @@ if (commandWorks('em++')) {
 
   if (process.platform === 'win32') {
     const envDir = path.join(emsdk.dir, 'upstream', 'emscripten');
-    const empp = fs.existsSync(emsdk.emppPath) ? emsdk.emppPath : 'em++';
+    const exe = fs.existsSync(emsdk.emppPath) ? emsdk.emppPath : 'em++';
     const env = { ...process.env };
     env.EMSDK = emsdk.dir;
     env.PATH = `${emsdk.dir};${envDir};${env.PATH || ''}`;
-    const res = runWindowsCmd(empp, [...sources, ...flags], env);
-    if (res.status !== 0) {
-      process.exit(res.status ?? 1);
+    return { mode: 'direct', exe, env };
+  }
+
+  // On Linux / WSL / macOS, extract env from emsdk_env.sh once
+  if (fs.existsSync(emsdk.envScript)) {
+    const res = spawnSync('bash', ['-c', `EMSDK_QUIET=1 source ${shellQuote(emsdk.envScript)} && env -0`], {
+      encoding: 'utf8',
+    });
+    if (res.status === 0 && res.stdout) {
+      const env = { ...process.env };
+      for (const entry of res.stdout.split('\0')) {
+        const idx = entry.indexOf('=');
+        if (idx > 0) {
+          env[entry.slice(0, idx)] = entry.slice(idx + 1);
+        }
+      }
+      return { mode: 'direct', exe: 'em++', env };
     }
-  } else {
-    // Source emsdk_env.sh cleanly in bash on Linux / WSL / macOS
-    const emppCmd = ['em++', ...sources, ...flags].map(shellQuote).join(' ');
-    const bashCmd = fs.existsSync(emsdk.envScript)
-      ? `EMSDK_QUIET=1 source ${shellQuote(emsdk.envScript)} && ${emppCmd}`
-      : `${shellQuote(emsdk.emppPath)} ${[...sources, ...flags].map(shellQuote).join(' ')}`;
-    const res = spawnSync('bash', ['-c', bashCmd], { stdio: 'inherit' });
-    if (res.status !== 0) {
-      process.exit(res.status ?? 1);
+  }
+
+  return { mode: 'direct', exe: emsdk.emppPath, env: process.env };
+}
+
+function runEmppAsync(toolchain, args) {
+  return new Promise((resolve) => {
+    let child;
+    if (process.platform === 'win32') {
+      const cmdLine = [winQuote(toolchain.exe), ...args.map(winQuote)].join(' ');
+      child = spawn('cmd.exe', ['/d', '/s', '/c', cmdLine], {
+        stdio: 'inherit',
+        windowsVerbatimArguments: true,
+        env: toolchain.env,
+      });
+    } else {
+      child = spawn(toolchain.exe, args, {
+        stdio: 'inherit',
+        env: toolchain.env,
+      });
     }
+    child.on('close', (code) => resolve(code ?? 1));
+    child.on('error', () => resolve(1));
+  });
+}
+
+function parseDepFile(depPath) {
+  if (!fs.existsSync(depPath)) return null;
+  const raw = fs.readFileSync(depPath, 'utf8');
+  // Join line continuations ("\\\r?\n")
+  const joined = raw.replace(/\\\r?\n/g, ' ');
+  // Match ": " (not Windows drive letter "C:\")
+  const sepMatch = /:\s+/.exec(joined);
+  if (!sepMatch) return null;
+  const rhs = joined.slice(sepMatch.index + sepMatch[0].length).trim();
+  const deps = [];
+  let cur = '';
+  for (let i = 0; i < rhs.length; i++) {
+    const ch = rhs[i];
+    if (ch === '\\' && i + 1 < rhs.length && rhs[i + 1] === ' ') {
+      cur += ' ';
+      i++;
+    } else if (/\s/.test(ch)) {
+      if (cur) {
+        deps.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) deps.push(cur);
+  return deps;
+}
+
+function getMtimeMs(filePath) {
+  try {
+    return fs.statSync(filePath).mtimeMs;
+  } catch {
+    return -1;
   }
 }
 
-console.log(`Built ${outJs} and femton.wasm successfully.`);
+function needsRecompile(srcPath, objPath, depPath) {
+  const objMtime = getMtimeMs(objPath);
+  if (objMtime < 0) return true;
+  if (getMtimeMs(srcPath) > objMtime) return true;
+
+  const deps = parseDepFile(depPath);
+  if (!deps) return true;
+  for (const dep of deps) {
+    const depMtime = getMtimeMs(dep);
+    if (depMtime < 0 || depMtime > objMtime) return true;
+  }
+  return false;
+}
+
+async function runPool(items, concurrency, worker) {
+  let nextIdx = 0;
+  let failed = false;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (!failed) {
+      const idx = nextIdx++;
+      if (idx >= items.length) break;
+      const ok = await worker(items[idx]);
+      if (!ok) failed = true;
+    }
+  });
+  await Promise.all(runners);
+  return !failed;
+}
+
+const toolchain = resolveToolchain();
+
+async function buildOnce({ forceClean = false } = {}) {
+  const t0 = Date.now();
+  if (forceClean && fs.existsSync(objRoot)) {
+    fs.rmSync(objRoot, { recursive: true, force: true });
+  }
+  fs.mkdirSync(objRoot, { recursive: true });
+
+  const units = relSources.map((rel) => {
+    const srcPath = path.join(wasmSrc, rel);
+    const objPath = path.join(objRoot, rel.replace(/\.cpp$/, '.o'));
+    const depPath = objPath + '.d';
+    return { rel, srcPath, objPath, depPath };
+  });
+
+  const dirty = units.filter((u) => needsRecompile(u.srcPath, u.objPath, u.depPath));
+
+  if (dirty.length > 0) {
+    const label = dirty.length <= 4
+      ? dirty.map((u) => u.rel).join(', ')
+      : `${dirty.length} / ${units.length} files`;
+    console.log(`Compiling (${optFlag}): ${label}...`);
+
+    const jobs = Math.max(1, Math.min(os.cpus().length, 8));
+    const ok = await runPool(dirty, jobs, async (u) => {
+      fs.mkdirSync(path.dirname(u.objPath), { recursive: true });
+      const args = [
+        '-c',
+        u.srcPath,
+        '-MMD',
+        '-MF',
+        u.depPath,
+        ...compileFlags,
+        '-o',
+        u.objPath,
+      ];
+      const code = await runEmppAsync(toolchain, args);
+      return code === 0;
+    });
+    if (!ok) {
+      console.error('WASM compilation failed.');
+      return false;
+    }
+  }
+
+  // Check if linking is needed
+  const outJsMtime = getMtimeMs(outJs);
+  const outWasmMtime = getMtimeMs(outWasm);
+  const outMtime = Math.min(outJsMtime, outWasmMtime);
+  const maxObjMtime = Math.max(...units.map((u) => getMtimeMs(u.objPath)));
+  const needsLink = dirty.length > 0 || outMtime < 0 || maxObjMtime > outMtime;
+
+  if (!needsLink) {
+    console.log(`WASM (${optFlag}) up to date (${Date.now() - t0} ms).`);
+    return true;
+  }
+
+  console.log(`Linking (${optFlag}) -> public/femton.wasm...`);
+  const linkArgs = [...units.map((u) => u.objPath), ...linkFlags];
+  const linkCode = await runEmppAsync(toolchain, linkArgs);
+  if (linkCode !== 0) {
+    console.error('WASM linking failed.');
+    return false;
+  }
+
+  const elapsed = ((Date.now() - t0) / 1000).toFixed(2);
+  console.log(`Built public/femton.js + femton.wasm (${optFlag}) in ${elapsed}s.`);
+  return true;
+}
+
+const initialOk = await buildOnce({ forceClean: cleanMode });
+if (!watchMode) {
+  process.exit(initialOk ? 0 : 1);
+}
+
+console.log(`Watching wasm/src and wasm/include for changes (${optFlag})... Press Ctrl+C to stop.`);
+
+let timer = null;
+let building = false;
+let rerunQueued = false;
+
+const triggerRebuild = async () => {
+  if (building) {
+    rerunQueued = true;
+    return;
+  }
+  building = true;
+  try {
+    await buildOnce();
+  } finally {
+    building = false;
+    if (rerunQueued) {
+      rerunQueued = false;
+      void triggerRebuild();
+    }
+  }
+};
+
+const onFsChange = (_eventType, filename) => {
+  if (!filename) return;
+  if (!/\.(cpp|cc|c|h|hpp)$/i.test(String(filename))) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = null;
+    void triggerRebuild();
+  }, 150);
+};
+
+for (const dir of [wasmSrc, wasmInc]) {
+  if (fs.existsSync(dir)) {
+    fs.watch(dir, { recursive: true }, onFsChange);
+  }
+}

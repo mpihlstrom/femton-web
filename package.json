@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
+    "build:wasm:fast": "node scripts/build-wasm.mjs --fast",
+    "watch:wasm": "node scripts/build-wasm.mjs --fast --watch",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview"
