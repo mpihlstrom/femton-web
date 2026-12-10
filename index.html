@@ -17,7 +17,7 @@
           <span id="status-stats">Nodes: 0 · Trigons: 0</span>
           <span id="status-flips">Flips: 0 Del · 0 Col</span>
           <span id="status-zoom">Zoom: 1.00×</span>
-          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: cycle mode · F3–F8: layers</span>
+          <span id="status-hint">LMB/RMB: paint &amp; pull · Wheel: radius/zoom · A: cycle mode · F6–F8: layers</span>
         </footer>
       </main>
 
@@ -27,261 +27,261 @@
           <span class="brand-sub">WASM + WebGL 2</span>
         </header>
 
-        <div class="sidebar-cols">
-          <div class="sidebar-col">
-        <section class="panel-group compact-top">
-          <div class="compact-cols">
-            <div class="compact-col">
-              <h3>View</h3>
+        <div id="sidebar-flow" class="sidebar-flow">
+          <details class="panel-group compact-top" open>
+            <summary>Tools &amp; View</summary>
+            <div class="panel-body">
+              <div class="compact-cols">
+                <div class="compact-col">
+                  <h3>View</h3>
+                  <div class="btn-row">
+                    <button id="btn-camera" class="tool-btn compact-btn" data-tool="2" title="Camera tool (C)">Cam</button>
+                    <button id="btn-reset" class="compact-btn" title="Reset camera view (0)">Reset</button>
+                  </div>
+                </div>
+                <div class="compact-col">
+                  <h3>Color</h3>
+                  <div class="color-row">
+                    <label class="color-swatch-wrap" title="Pick brush color">
+                      <input id="input-color" type="color" value="#ffffff" />
+                      <span id="color-swatch"></span>
+                    </label>
+                    <button id="btn-random-color" class="compact-btn" title="Random color (R)">Rand</button>
+                  </div>
+                </div>
+              </div>
+              <div class="compact-col">
+                <h3>Tools</h3>
+                <div class="btn-row-3">
+                  <button id="btn-brush" class="tool-btn compact-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
+                  <button id="btn-pincers" class="tool-btn compact-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
+                  <button id="btn-colorpicker" class="tool-btn compact-btn" data-tool="3" title="Pick color from canvas">Picker</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Blending &amp; Brush</summary>
+            <div class="panel-body">
+              <label class="slider-row">
+                <span>Blending</span>
+                <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
+              </label>
+              <label class="slider-row" title="Mix intensity [-1, 1] for Brush mix and global rule mix: positive blends toward star mean, negative extrapolates away (clamped 0–1)">
+                <span>Mix <strong id="val-mix">0.120</strong></span>
+                <input id="slider-mix" type="range" min="-1000" max="1000" step="5" value="120" />
+              </label>
+              <label class="slider-row" title="Contour-edge mix [-1, 1] for Brush mix and global rule mix: positive blends e toward e->nxt, negative extrapolates away (clamped 0–1)">
+                <span>Mix cntr <strong id="val-mix-contour">0.365</strong></span>
+                <input id="slider-mix-contour" type="range" min="-1000" max="1000" step="5" value="365" />
+              </label>
+              <label class="slider-row" title="Smooth scale factor [0, 1] applied to mean contour vector in each star">
+                <span>Smooth <strong id="val-smooth">0.120</strong></span>
+                <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="120" />
+              </label>
+              <label class="slider-row" title="Displacement scaling for Chaos Flow (0.00–2.00; default 0.90 matching 2015 edger_flat)">
+                <span>Rule <strong id="val-rule">0.90</strong></span>
+                <input id="slider-rule" type="range" min="0" max="2000" step="10" value="900" />
+              </label>
+              <label class="slider-row" title="Tri::color diffusion rate in chaos flow else-branch (0.00–1.00; default 0.35)">
+                <span>Diffuse <strong id="val-diffuse">0.35</strong></span>
+                <input id="slider-diffuse" type="range" min="0" max="1000" step="5" value="350" />
+              </label>
+              <label class="slider-row">
+                <span>Radius</span>
+                <input id="slider-radius" type="range" min="10" max="600" value="230" />
+              </label>
+              <div class="check-grid">
+                <label><input type="checkbox" data-action="blend" /> blend</label>
+                <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" checked /> mix</label>
+                <label><input type="checkbox" data-action="drop" /> drop</label>
+                <label><input type="checkbox" data-action="rub" /> rub</label>
+                <label><input type="checkbox" data-action="push" /> push</label>
+                <label><input type="checkbox" data-action="timer" checked /> timer</label>
+                <label><input type="checkbox" data-action="contrast" /> contrast</label>
+                <label><input type="checkbox" data-action="blur" /> blur</label>
+                <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
+                <label title="Chaos flow rule operating on Tri::color while mesh ops and rendering use Edge::c"><input type="checkbox" data-action="rule" /> rule</label>
+                <label title="Normalize displacement vector in chaos flow (v.norm() * scale * 20 instead of v / count * scale)"><input id="cb-norm-smooth" type="checkbox" /> norm</label>
+              </div>
+            </div>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Layers</summary>
+            <div class="panel-body">
+              <div class="btn-row-3" role="group" aria-label="Surface color attribute">
+                <button id="render-col-node" class="seg-btn" title="Render linearly interpolated Node::color">Node</button>
+                <button id="render-col-edge" class="seg-btn active" title="Render linearly interpolated half-edge Edge::c (used by contours, refract, decimate, delaunay)">Edge</button>
+                <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (active chaos flow rule field)">Tri</button>
+              </div>
+              <div class="check-grid check-grid-3">
+                <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
+                <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
+                <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
+              </div>
+            </div>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Config (JSON)</summary>
+            <div class="panel-body">
               <div class="btn-row">
-                <button id="btn-camera" class="tool-btn compact-btn" data-tool="2" title="Camera tool (C)">Cam</button>
-                <button id="btn-reset" class="compact-btn" title="Reset camera view (0)">Reset</button>
+                <button id="btn-edit-config" title="View &amp; edit all panel settings as JSON">Edit JSON</button>
+                <button id="btn-reload-config" title="Reload public/config.json from disk and apply to panel">Reload</button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-save-config" title="Save current panel settings to public/config.json (or download if static)">Save config</button>
+                <button id="btn-load-config" title="Load settings from a .json file (also supports drag &amp; drop)">Load JSON…</button>
+              </div>
+              <input id="input-file-config" type="file" accept=".json,application/json" hidden />
+            </div>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Triangulation</summary>
+            <div class="panel-body">
+              <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
+                <button id="mode-concur" class="seg-btn" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
+                <button id="mode-consec" class="seg-btn active" title="Consecutive vertex edge-semantic mode (2018 default)">Consec</button>
+                <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
+                <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
+              </div>
+              <div class="segmented segmented-3" role="group" aria-label="Automata rule mode">
+                <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour automata via bounded Graph-BFS (handles loops, trees, open tips)">BFS</button>
+                <button id="auto-mode-wall" class="seg-btn" title="Edge::c contour automata via planar half-edge face-wall walks (closed Contour loops without Concomps)">Wall</button>
+                <button id="auto-mode-chaos" class="seg-btn" title="Chaos flow rule (edger_flat on Tri::color)">Chaos</button>
+              </div>
+              <div class="btn-row-3">
+                <button id="btn-automata" title="Single automata iteration + Edge::c process() (Q)">Step (Q)</button>
+                <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
+                <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e->t and e->j->t in both branches)">Spin ↺</button>
+              </div>
+              <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS and Wall automata">
+                <span>Tips</span>
+                <select id="select-tip-mode">
+                  <option value="0" selected>Free (v0 − v3)</option>
+                  <option value="1">Pin (anchored)</option>
+                  <option value="2">Grow (−v3 only)</option>
+                  <option value="3">Retract (v0 only)</option>
+                </select>
+              </label>
+              <div class="check-grid">
+                <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
+                <label title="blend_flat: optional contour-orthogonal Edge::c blend"><input id="cb-proc-blend" type="checkbox" /> blend</label>
+                <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
+                <label title="delaunay_tri: constrained Delaunay on C0 &amp; planar Edge::c quads (constrained by contours &amp; Merge cos)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
+                <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
+                <label title="Global Edge::c mix (same as Brush mix, controlled by Mix &amp; Mix cntr sliders)"><input id="cb-proc-mix" type="checkbox" /> mix</label>
+                <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
+              </div>
+              <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for contours (0–100 ΔE; default 3.00 ΔE)">
+                <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
+                <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="492" />
+              </label>
+              <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for decimate/purge (0–100 ΔE; default 3.00 ΔE)">
+                <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
+                <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
+              </label>
+              <label class="slider-row" title="Minimum cosine similarity of intensity normals for Edge::c decimate/purge and planar CDT flips">
+                <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
+                <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
+              </label>
+              <label class="slider-row" title="2018 refracture_flat split length threshold in pixels (default 2.00 px = UnitsPerPixel * 2; range 0.10–10.0 px)">
+                <span>Refract len <strong id="val-refract-len">2.00 px</strong></span>
+                <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="651" />
+              </label>
+              <label class="slider-row" title="Euclidean minimum edge length in pixels for minlengthmerge (0.000–3.00 px; default 0.0030 px ≈ 1 unit)">
+                <span>Min edge <strong id="val-min-edge">0.0030 px</strong></span>
+                <input id="slider-min-edge" type="range" min="0" max="1000" step="1" value="55" />
+              </label>
+              <div class="btn-row-3">
+                <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
+                <button id="btn-sederberg" title="Run converged 2015 Sederberg DDT (Lawson LOP on C0 Edge::c edges) (S)">Sederberg</button>
+                <button id="btn-purge" title="Run process() (refract, minlengthmerge, decimate, delaunay, sederberg)">Process</button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize</button>
               </div>
             </div>
-            <div class="compact-col">
-              <h3>Color</h3>
-              <div class="color-row">
-                <label class="color-swatch-wrap" title="Pick brush color">
-                  <input id="input-color" type="color" value="#ffffff" />
-                  <span id="color-swatch"></span>
-                </label>
-                <button id="btn-random-color" class="compact-btn" title="Random color (R)">Rand</button>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Image Import</summary>
+            <div class="panel-body">
+              <label class="select-row">
+                <span>Sample</span>
+                <select id="select-image">
+                  <option value="">— pick image —</option>
+                  <option value="images/cameraman.bmp">cameraman.bmp</option>
+                  <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
+                  <option value="images/eclipse.jpg">eclipse.jpg</option>
+                  <option value="images/pepper3.png">pepper3.png</option>
+                </select>
+              </label>
+              <label class="select-row">
+                <span>Max dim</span>
+                <select id="select-max-dim">
+                  <option value="20">20 px</option>
+                  <option value="48">48 px</option>
+                  <option value="64">64 px</option>
+                  <option value="96">96 px</option>
+                  <option value="128">128 px</option>
+                  <option value="160">160 px</option>
+                  <option value="256" selected>256 px</option>
+                  <option value="0">Original</option>
+                </select>
+              </label>
+              <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step Q). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
+                <span>Mesh</span>
+                <select id="select-image-mode">
+                  <option value="0" selected>Pixel quads (sharp Edge)</option>
+                  <option value="1">Pixel centers (Node = Edge)</option>
+                </select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-load-image" title="Import pixel image as Khalimsky half-edge color mesh">Load Image…</button>
+                <button id="btn-reload-image" title="Re-import current image to reset mesh">Reload</button>
               </div>
+              <input id="input-file-image" type="file" accept="image/*" hidden />
             </div>
-          </div>
-          <div class="compact-col">
-            <h3>Tools</h3>
-            <div class="btn-row-3">
-              <button id="btn-brush" class="tool-btn compact-btn active" data-tool="0" title="Brush tool (B)">Brush</button>
-              <button id="btn-pincers" class="tool-btn compact-btn" data-tool="1" title="Split &amp; drag vertices (X)">Pincers</button>
-              <button id="btn-colorpicker" class="tool-btn compact-btn" data-tool="3" title="Pick color from canvas">Picker</button>
+          </details>
+
+          <details class="panel-group" open>
+            <summary>Painting</summary>
+            <div class="panel-body">
+              <div class="btn-row">
+                <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
+                <button id="btn-pick-frame-dir" title="Pick custom output folder for Run PNG frames (default: data/frames/ on dev server)">Dir…</button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-save-qua" title="Download .qua file">Save .qua</button>
+                <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
+              </div>
+              <input id="input-file-qua" type="file" accept=".qua" hidden />
+              <label class="select-row">
+                <span>Preset</span>
+                <select id="select-preset">
+                  <option value="">— pick preset —</option>
+                  <option value="presets/rand20.qua" selected>rand20.qua (20 px)</option>
+                  <option value="presets/rand.qua">rand.qua (48 px)</option>
+                  <option value="presets/cameraman_2015.qua">cameraman_2015.qua (2015-07-19)</option>
+                  <option value="presets/out.qua">out.qua</option>
+                  <option value="presets/life.qua">life.qua</option>
+                  <option value="presets/ja.qua">ja.qua</option>
+                  <option value="presets/stress_init.qua">stress_init.qua</option>
+                  <option value="presets/stress_concur.qua">stress_concur.qua</option>
+                  <option value="presets/stress_hybrid.qua">stress_hybrid.qua</option>
+                  <option value="presets/stress4_init.qua">stress4_init.qua</option>
+                  <option value="presets/stress4_concur.qua">stress4_concur.qua</option>
+                  <option value="presets/stress4_hybrid.qua">stress4_hybrid.qua</option>
+                  <option value="new">Blank B/W split</option>
+                </select>
+              </label>
+              <button id="btn-new-canvas" title="Reload default scene from config.json (N)">New</button>
             </div>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Blending &amp; Brush</h3>
-          <label class="slider-row">
-            <span>Blending</span>
-            <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
-          </label>
-          <label class="slider-row" title="Mix intensity [-1, 1] for Brush mix and global rule mix: positive blends toward star mean, negative extrapolates away (clamped 0–1)">
-            <span>Mix <strong id="val-mix">0.120</strong></span>
-            <input id="slider-mix" type="range" min="-1000" max="1000" step="5" value="120" />
-          </label>
-          <label class="slider-row" title="Contour-edge mix [-1, 1] for Brush mix and global rule mix: positive blends e toward e->nxt, negative extrapolates away (clamped 0–1)">
-            <span>Mix cntr <strong id="val-mix-contour">0.365</strong></span>
-            <input id="slider-mix-contour" type="range" min="-1000" max="1000" step="5" value="365" />
-          </label>
-          <label class="slider-row" title="Smooth scale factor [0, 1] applied to mean contour vector in each star">
-            <span>Smooth <strong id="val-smooth">0.120</strong></span>
-            <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="120" />
-          </label>
-          <label class="slider-row" title="Displacement scaling for Chaos Flow (0.00–2.00; default 0.90 matching 2015 edger_flat)">
-            <span>Rule <strong id="val-rule">0.90</strong></span>
-            <input id="slider-rule" type="range" min="0" max="2000" step="10" value="900" />
-          </label>
-          <label class="slider-row" title="Tri::color diffusion rate in chaos flow else-branch (0.00–1.00; default 0.35)">
-            <span>Diffuse <strong id="val-diffuse">0.35</strong></span>
-            <input id="slider-diffuse" type="range" min="0" max="1000" step="5" value="350" />
-          </label>
-          <label class="slider-row">
-            <span>Radius</span>
-            <input id="slider-radius" type="range" min="10" max="600" value="230" />
-          </label>
-          <div class="check-grid">
-            <label><input type="checkbox" data-action="blend" /> blend</label>
-            <label title="Blend each half-edge e toward the star's area-weighted mean color"><input type="checkbox" data-action="mix" checked /> mix</label>
-            <label><input type="checkbox" data-action="drop" /> drop</label>
-            <label><input type="checkbox" data-action="rub" /> rub</label>
-            <label><input type="checkbox" data-action="push" /> push</label>
-            <label><input type="checkbox" data-action="timer" checked /> timer</label>
-            <label><input type="checkbox" data-action="contrast" /> contrast</label>
-            <label><input type="checkbox" data-action="blur" /> blur</label>
-            <label><input type="checkbox" data-action="smooth" checked /> smooth</label>
-            <label title="Chaos flow rule operating on Tri::color while mesh ops and rendering use Edge::c"><input type="checkbox" data-action="rule" /> rule</label>
-            <label title="Normalize displacement vector in chaos flow (v.norm() * scale * 20 instead of v / count * scale)"><input id="cb-norm-smooth" type="checkbox" /> norm</label>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Layers</h3>
-          <div class="btn-row-3" role="group" aria-label="Surface color attribute">
-            <button id="render-col-node" class="seg-btn" title="Render linearly interpolated Node::color">Node</button>
-            <button id="render-col-edge" class="seg-btn active" title="Render linearly interpolated half-edge Edge::c (used by contours, refract, decimate, delaunay)">Edge</button>
-            <button id="render-col-tri" class="seg-btn" title="Render flat Tri::color (active chaos flow rule field)">Tri</button>
-          </div>
-          <div class="check-grid">
-            <label title="F3"><input id="layer-surface" type="checkbox" checked /> surface</label>
-            <label title="F4"><input id="layer-gaussian" type="checkbox" /> gaussian</label>
-            <label title="F5"><input id="layer-painting" type="checkbox" /> painting</label>
-            <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
-            <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
-            <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
-          </div>
-          <label class="slider-row">
-            <span>Contrast</span>
-            <input id="slider-contrast" type="range" min="1" max="200" value="25" />
-          </label>
-          <label class="slider-row">
-            <span>Blur size</span>
-            <input id="slider-gaussian" type="range" min="1" max="30" value="10" />
-          </label>
-        </section>
-
-        <section class="panel-group">
-          <h3>Config (JSON)</h3>
-          <div class="btn-row">
-            <button id="btn-edit-config" title="View &amp; edit all panel settings as JSON">Edit JSON</button>
-            <button id="btn-reload-config" title="Reload public/config.json from disk and apply to panel">Reload</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-save-config" title="Save current panel settings to public/config.json (or download if static)">Save config</button>
-            <button id="btn-load-config" title="Load settings from a .json file (also supports drag &amp; drop)">Load JSON…</button>
-          </div>
-          <input id="input-file-config" type="file" accept=".json,application/json" hidden />
-        </section>
-          </div>
-
-          <div class="sidebar-col">
-        <section class="panel-group">
-          <h3>Triangulation</h3>
-          <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
-            <button id="mode-concur" class="seg-btn" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
-            <button id="mode-consec" class="seg-btn active" title="Consecutive vertex edge-semantic mode (2018 default)">Consec</button>
-            <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
-            <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
-          </div>
-          <div class="segmented segmented-3" role="group" aria-label="Automata rule mode">
-            <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour automata via bounded Graph-BFS (handles loops, trees, open tips)">BFS</button>
-            <button id="auto-mode-wall" class="seg-btn" title="Edge::c contour automata via planar half-edge face-wall walks (closed Contour loops without Concomps)">Wall</button>
-            <button id="auto-mode-chaos" class="seg-btn" title="Chaos flow rule (edger_flat on Tri::color)">Chaos</button>
-          </div>
-          <div class="btn-row-3">
-            <button id="btn-automata" title="Single automata iteration + Edge::c process() (Q)">Step (Q)</button>
-            <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
-            <button id="btn-reverse-flow" class="seg-btn" title="Reverse chaos flow swirl chirality (swaps e->t and e->j->t in both branches)">Spin ↺</button>
-          </div>
-          <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS and Wall automata">
-            <span>Tips</span>
-            <select id="select-tip-mode">
-              <option value="0" selected>Free (v0 − v3)</option>
-              <option value="1">Pin (anchored)</option>
-              <option value="2">Grow (−v3 only)</option>
-              <option value="3">Retract (v0 only)</option>
-            </select>
-          </label>
-          <div class="check-grid">
-            <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
-            <label title="blend_flat: optional contour-orthogonal Edge::c blend"><input id="cb-proc-blend" type="checkbox" /> blend</label>
-            <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
-            <label title="delaunay_tri: constrained Delaunay on C0 &amp; planar Edge::c quads (constrained by contours &amp; Merge cos)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
-            <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
-            <label title="Global Edge::c mix (same as Brush mix, controlled by Mix &amp; Mix cntr sliders)"><input id="cb-proc-mix" type="checkbox" /> mix</label>
-            <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
-          </div>
-          <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for contours (0–100 ΔE; default 3.00 ΔE)">
-            <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
-            <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="492" />
-          </label>
-          <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for decimate/purge (0–100 ΔE; default 3.00 ΔE)">
-            <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
-            <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
-          </label>
-          <label class="slider-row" title="Minimum cosine similarity of intensity normals for Edge::c decimate/purge and planar CDT flips">
-            <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
-            <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
-          </label>
-          <label class="slider-row" title="2018 refracture_flat split length threshold in pixels (default 2.00 px = UnitsPerPixel * 2; range 0.10–10.0 px)">
-            <span>Refract len <strong id="val-refract-len">2.00 px</strong></span>
-            <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="651" />
-          </label>
-          <label class="slider-row" title="Euclidean minimum edge length in pixels for minlengthmerge (0.000–3.00 px; default 0.0030 px ≈ 1 unit)">
-            <span>Min edge <strong id="val-min-edge">0.0030 px</strong></span>
-            <input id="slider-min-edge" type="range" min="0" max="1000" step="1" value="55" />
-          </label>
-          <div class="btn-row-3">
-            <button id="btn-delaunay" title="Constrained Delaunay (Y)">Delaunay</button>
-            <button id="btn-sederberg" title="Run converged 2015 Sederberg DDT (Lawson LOP on C0 Edge::c edges) (S)">Sederberg</button>
-            <button id="btn-purge" title="Run process() (refract, minlengthmerge, decimate, delaunay, sederberg)">Process</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-randomize" title="Randomize triangle colors (U)">Randomize</button>
-          </div>
-        </section>
-
-        <section class="panel-group">
-          <h3>Image Import</h3>
-          <label class="select-row">
-            <span>Sample</span>
-            <select id="select-image">
-              <option value="">— pick image —</option>
-              <option value="images/cameraman.bmp">cameraman.bmp</option>
-              <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
-              <option value="images/eclipse.jpg">eclipse.jpg</option>
-              <option value="images/pepper3.png">pepper3.png</option>
-            </select>
-          </label>
-          <label class="select-row">
-            <span>Max dim</span>
-            <select id="select-max-dim">
-              <option value="20">20 px</option>
-              <option value="48">48 px</option>
-              <option value="64">64 px</option>
-              <option value="96">96 px</option>
-              <option value="128">128 px</option>
-              <option value="160">160 px</option>
-              <option value="256" selected>256 px</option>
-              <option value="0">Original</option>
-            </select>
-          </label>
-          <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step Q). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
-            <span>Mesh</span>
-            <select id="select-image-mode">
-              <option value="0" selected>Pixel quads (sharp Edge)</option>
-              <option value="1">Pixel centers (Node = Edge)</option>
-            </select>
-          </label>
-          <div class="btn-row">
-            <button id="btn-load-image" title="Import pixel image as Khalimsky half-edge color mesh">Load Image…</button>
-            <button id="btn-reload-image" title="Re-import current image to reset mesh">Reload</button>
-          </div>
-          <input id="input-file-image" type="file" accept="image/*" hidden />
-        </section>
-
-        <section class="panel-group">
-          <h3>Painting</h3>
-          <div class="btn-row">
-            <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
-            <button id="btn-pick-frame-dir" title="Pick custom output folder for Run PNG frames (default: data/frames/ on dev server)">Dir…</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-save-qua" title="Download .qua file">Save .qua</button>
-            <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
-          </div>
-          <input id="input-file-qua" type="file" accept=".qua" hidden />
-          <label class="select-row">
-            <span>Preset</span>
-            <select id="select-preset">
-              <option value="">— pick preset —</option>
-              <option value="presets/rand20.qua" selected>rand20.qua (20 px)</option>
-              <option value="presets/rand.qua">rand.qua (48 px)</option>
-              <option value="presets/cameraman_2015.qua">cameraman_2015.qua (2015-07-19)</option>
-              <option value="presets/out.qua">out.qua</option>
-              <option value="presets/life.qua">life.qua</option>
-              <option value="presets/ja.qua">ja.qua</option>
-              <option value="presets/stress_init.qua">stress_init.qua</option>
-              <option value="presets/stress_concur.qua">stress_concur.qua</option>
-              <option value="presets/stress_hybrid.qua">stress_hybrid.qua</option>
-              <option value="presets/stress4_init.qua">stress4_init.qua</option>
-              <option value="presets/stress4_concur.qua">stress4_concur.qua</option>
-              <option value="presets/stress4_hybrid.qua">stress4_hybrid.qua</option>
-              <option value="new">Blank B/W split</option>
-            </select>
-          </label>
-          <button id="btn-new-canvas" title="Reload default scene from config.json (N)">New</button>
-        </section>
-          </div>
+          </details>
         </div>
       </aside>
     </div>

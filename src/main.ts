@@ -85,8 +85,6 @@ async function boot() {
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
   const sliderMinEdge = document.getElementById('slider-min-edge') as HTMLInputElement;
   const valMinEdge = document.getElementById('val-min-edge') as HTMLElement;
-  const sliderContrast = document.getElementById('slider-contrast') as HTMLInputElement;
-  const sliderGaussian = document.getElementById('slider-gaussian') as HTMLInputElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
   const selectImage = document.getElementById('select-image') as HTMLSelectElement;
@@ -242,7 +240,76 @@ async function boot() {
   };
 
   resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
+
+  // Dynamic multi-column sidebar flow: packs collapsible <details class="panel-group"> sections
+  // into as many 224px columns as needed so vertical scrolling is never required.
+  const sidebarFlow = document.getElementById('sidebar-flow') as HTMLDivElement;
+  const panelGroups = Array.from(sidebarFlow.querySelectorAll<HTMLDetailsElement>(':scope > details.panel-group'));
+  let lastColumnPlan = '';
+
+  const layoutSidebarColumns = () => {
+    const availH = Math.max(120, sidebarFlow.clientHeight - 6);
+    const colGap = 8;
+
+    // Ensure every section is in a 224px column on first run so offsetHeight is measured at exact width
+    if (!sidebarFlow.querySelector('.sidebar-col')) {
+      const initCol = document.createElement('div');
+      initCol.className = 'sidebar-col';
+      for (const g of panelGroups) initCol.appendChild(g);
+      sidebarFlow.appendChild(initCol);
+    }
+
+    const heights = panelGroups.map((g) => g.offsetHeight);
+    const columns: HTMLDetailsElement[][] = [[]];
+    let curH = 0;
+
+    for (let i = 0; i < panelGroups.length; i++) {
+      const h = heights[i];
+      const col = columns[columns.length - 1];
+      const nextH = col.length === 0 ? h : curH + colGap + h;
+      if (col.length > 0 && nextH > availH) {
+        columns.push([panelGroups[i]]);
+        curH = h;
+      } else {
+        col.push(panelGroups[i]);
+        curH = nextH;
+      }
+    }
+
+    const planKey = columns.map((c) => c.length).join(',');
+    if (planKey === lastColumnPlan) return;
+    lastColumnPlan = planKey;
+
+    const frag = document.createDocumentFragment();
+    for (const colItems of columns) {
+      const colEl = document.createElement('div');
+      colEl.className = 'sidebar-col';
+      for (const g of colItems) colEl.appendChild(g);
+      frag.appendChild(colEl);
+    }
+    sidebarFlow.replaceChildren(frag);
+    resizeCanvas();
+  };
+
+  let sidebarLayoutScheduled = false;
+  const scheduleSidebarLayout = () => {
+    if (sidebarLayoutScheduled) return;
+    sidebarLayoutScheduled = true;
+    requestAnimationFrame(() => {
+      sidebarLayoutScheduled = false;
+      layoutSidebarColumns();
+    });
+  };
+
+  for (const g of panelGroups) {
+    g.addEventListener('toggle', scheduleSidebarLayout);
+  }
+  layoutSidebarColumns();
+
+  window.addEventListener('resize', () => {
+    layoutSidebarColumns();
+    resizeCanvas();
+  });
 
   const loadImageElement = (url: string): Promise<HTMLImageElement> =>
     new Promise((resolve, reject) => {
@@ -808,7 +875,7 @@ async function boot() {
   });
   syncRenderColorModeUI();
 
-  const bindLayer = (id: string, key: keyof Pick<RenderSettings, 'surface' | 'gaussian' | 'painting' | 'nodes' | 'edges' | 'controlNet'>) => {
+  const bindLayer = (id: string, key: keyof Pick<RenderSettings, 'nodes' | 'edges' | 'controlNet'>) => {
     const el = document.getElementById(id) as HTMLInputElement;
     el.checked = settings[key];
     el.addEventListener('change', () => {
@@ -817,21 +884,9 @@ async function boot() {
     });
     return el;
   };
-  const cbSurface = bindLayer('layer-surface', 'surface');
-  const cbGaussian = bindLayer('layer-gaussian', 'gaussian');
-  const cbPainting = bindLayer('layer-painting', 'painting');
   const cbNodes = bindLayer('layer-nodes', 'nodes');
   const cbEdges = bindLayer('layer-edges', 'edges');
   const cbMesh = bindLayer('layer-mesh', 'controlNet');
-
-  sliderContrast.addEventListener('input', () => {
-    settings.contrastScale = Number(sliderContrast.value);
-    markDirty(false);
-  });
-  sliderGaussian.addEventListener('input', () => {
-    settings.gaussianSize = Number(sliderGaussian.value);
-    markDirty(false);
-  });
 
   // Painting export / save / load / presets / new
   const canvasToPngBlob = (): Promise<Blob | null> =>
@@ -1084,14 +1139,9 @@ async function boot() {
       },
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
-        surface: settings.surface,
-        gaussian: settings.gaussian,
-        painting: settings.painting,
         nodes: settings.nodes,
         edges: settings.edges,
         mesh: settings.controlNet,
-        contrast: roundNum(settings.contrastScale, 2),
-        blur_size: roundNum(settings.gaussianSize, 2),
         line_width: roundNum(settings.lineWidth, 4),
         point_size: roundNum(settings.pointSize, 4),
       },
@@ -1281,21 +1331,17 @@ async function boot() {
         syncRenderColorModeUI();
         meshChanged = true;
       }
-      if (typeof l.surface === 'boolean') settings.surface = cbSurface.checked = l.surface;
-      if (typeof l.gaussian === 'boolean') settings.gaussian = cbGaussian.checked = l.gaussian;
-      if (typeof l.painting === 'boolean') settings.painting = cbPainting.checked = l.painting;
+      if (typeof l.surface === 'boolean') settings.surface = l.surface;
+      if (typeof l.gaussian === 'boolean') settings.gaussian = l.gaussian;
+      if (typeof l.painting === 'boolean') settings.painting = l.painting;
       if (typeof l.nodes === 'boolean') settings.nodes = cbNodes.checked = l.nodes;
       if (typeof l.edges === 'boolean') settings.edges = cbEdges.checked = l.edges;
       if (typeof l.mesh === 'boolean') settings.controlNet = cbMesh.checked = l.mesh;
       if (typeof l.contrast === 'number' && Number.isFinite(l.contrast)) {
-        const v = Math.max(1, Math.min(200, l.contrast));
-        settings.contrastScale = v;
-        sliderContrast.value = String(Math.round(v));
+        settings.contrastScale = Math.max(1, Math.min(200, l.contrast));
       }
       if (typeof l.blur_size === 'number' && Number.isFinite(l.blur_size)) {
-        const v = Math.max(1, Math.min(30, l.blur_size));
-        settings.gaussianSize = v;
-        sliderGaussian.value = String(Math.round(v));
+        settings.gaussianSize = Math.max(1, Math.min(30, l.blur_size));
       }
       if (typeof l.line_width === 'number' && Number.isFinite(l.line_width) && l.line_width > 0) {
         settings.lineWidth = l.line_width;
@@ -1572,21 +1618,6 @@ async function boot() {
         break;
       case '-':
         settings.lineWidth = Math.max(0.1, settings.lineWidth / 1.1);
-        markDirty(false);
-        break;
-      case 'F3':
-        e.preventDefault();
-        settings.surface = cbSurface.checked = !settings.surface;
-        markDirty(false);
-        break;
-      case 'F4':
-        e.preventDefault();
-        settings.gaussian = cbGaussian.checked = !settings.gaussian;
-        markDirty(false);
-        break;
-      case 'F5':
-        e.preventDefault();
-        settings.painting = cbPainting.checked = !settings.painting;
         markDirty(false);
         break;
       case 'F6':
