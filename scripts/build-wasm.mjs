@@ -18,7 +18,7 @@ const watchMode = cliArgs.has('--watch');
 const cleanMode = cliArgs.has('--clean');
 
 const optFlag = fastMode ? '-O1' : '-O3';
-const profileName = fastMode ? 'o1' : 'o3';
+const profileName = `${fastMode ? 'o1' : 'o3'}-${process.platform}`;
 const objRoot = path.join(root, '.wasm-build', profileName);
 
 const relSources = [
@@ -99,9 +99,13 @@ function findEmsdkDir() {
       const envScript = process.platform === 'win32'
         ? path.join(dir, 'emsdk_env.bat')
         : path.join(dir, 'emsdk_env.sh');
-      const emppPath = process.platform === 'win32'
-        ? path.join(dir, 'upstream', 'emscripten', 'em++.bat')
-        : path.join(dir, 'upstream', 'emscripten', 'em++');
+      const emppCandidates = process.platform === 'win32'
+        ? [
+            path.join(dir, 'upstream', 'emscripten', 'em++.exe'),
+            path.join(dir, 'upstream', 'emscripten', 'em++.bat'),
+          ]
+        : [path.join(dir, 'upstream', 'emscripten', 'em++')];
+      const emppPath = emppCandidates.find((p) => fs.existsSync(p)) || emppCandidates[0];
       if (fs.existsSync(envScript) || fs.existsSync(emppPath)) {
         return { dir, envScript, emppPath };
       }
@@ -110,9 +114,16 @@ function findEmsdkDir() {
   return null;
 }
 
+function prependPath(env, dirs) {
+  const sep = process.platform === 'win32' ? ';' : ':';
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+  const existing = env[pathKey] || '';
+  env[pathKey] = [...dirs.filter((d) => d && fs.existsSync(d)), existing].filter(Boolean).join(sep);
+}
+
 function resolveToolchain() {
   if (commandWorks('em++')) {
-    return { mode: 'direct', exe: 'em++', env: process.env };
+    return { exe: 'em++', useCmd: process.platform === 'win32', env: { ...process.env } };
   }
   const emsdk = findEmsdkDir();
   if (!emsdk) {
@@ -130,11 +141,13 @@ function resolveToolchain() {
 
   if (process.platform === 'win32') {
     const envDir = path.join(emsdk.dir, 'upstream', 'emscripten');
+    const binDir = path.join(emsdk.dir, 'upstream', 'bin');
     const exe = fs.existsSync(emsdk.emppPath) ? emsdk.emppPath : 'em++';
     const env = { ...process.env };
     env.EMSDK = emsdk.dir;
-    env.PATH = `${emsdk.dir};${envDir};${env.PATH || ''}`;
-    return { mode: 'direct', exe, env };
+    prependPath(env, [emsdk.dir, envDir, binDir]);
+    const useCmd = !exe.toLowerCase().endsWith('.exe');
+    return { exe, useCmd, env };
   }
 
   // On Linux / WSL / macOS, extract env from emsdk_env.sh once
@@ -150,17 +163,17 @@ function resolveToolchain() {
           env[entry.slice(0, idx)] = entry.slice(idx + 1);
         }
       }
-      return { mode: 'direct', exe: 'em++', env };
+      return { exe: 'em++', useCmd: false, env };
     }
   }
 
-  return { mode: 'direct', exe: emsdk.emppPath, env: process.env };
+  return { exe: emsdk.emppPath, useCmd: false, env: { ...process.env } };
 }
 
 function runEmppAsync(toolchain, args) {
   return new Promise((resolve) => {
     let child;
-    if (process.platform === 'win32') {
+    if (toolchain.useCmd) {
       const cmdLine = [winQuote(toolchain.exe), ...args.map(winQuote)].join(' ');
       child = spawn('cmd.exe', ['/d', '/s', '/c', cmdLine], {
         stdio: 'inherit',
@@ -173,8 +186,16 @@ function runEmppAsync(toolchain, args) {
         env: toolchain.env,
       });
     }
-    child.on('close', (code) => resolve(code ?? 1));
-    child.on('error', () => resolve(1));
+    child.on('close', (code, signal) => {
+      if (code !== 0) {
+        console.error(`[em++] exited with code=${code} signal=${signal ?? 'none'} (exe=${toolchain.exe})`);
+      }
+      resolve(code ?? 1);
+    });
+    child.on('error', (err) => {
+      console.error(`[em++] failed to spawn ${toolchain.exe}:`, err);
+      resolve(1);
+    });
   });
 }
 
