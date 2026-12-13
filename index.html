@@ -75,7 +75,7 @@
               <span>Mix cntr <strong id="val-mix-contour">0.365</strong></span>
               <input id="slider-mix-contour" type="range" min="-1000" max="1000" step="5" value="365" />
             </label>
-            <label class="slider-row" title="Smooth scale factor [0, 1] applied to mean contour vector in each star">
+            <label class="slider-row" title="Smooth scale factor [0, 1] for Brush smooth and Line automata kinetic step">
               <span>Smooth <strong id="val-smooth">0.120</strong></span>
               <input id="slider-smooth" type="range" min="0" max="1000" step="5" value="120" />
             </label>
@@ -110,16 +110,15 @@
         <details class="panel-group" data-panel="triangulation" open>
           <summary>Triangulation</summary>
           <div class="panel-body">
-            <div class="segmented segmented-2x2" role="group" aria-label="Triangulation mode">
+            <div class="segmented" role="group" aria-label="Triangulation mode">
               <button id="mode-concur" class="seg-btn" title="Synchronous edge-semantic collinear events (grad 2, exact)">Concur</button>
               <button id="mode-consec" class="seg-btn active" title="Consecutive vertex edge-semantic mode (2018 default)">Consec</button>
-              <button id="mode-delaunay" class="seg-btn" title="Analytic Kinetic Delaunay (quartic InCircle, exact)">Delaunay</button>
-              <button id="mode-hybrid" class="seg-btn" title="Hybrid: Kinetic Delaunay on interior + Edge-Semantic on contours">Hybrid</button>
             </div>
-            <div class="segmented segmented-3" role="group" aria-label="Automata rule mode">
+            <div class="segmented segmented-2x2" role="group" aria-label="Automata rule mode">
               <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour automata via bounded Graph-BFS (handles loops, trees, open tips)">BFS</button>
               <button id="auto-mode-wall" class="seg-btn" title="Edge::c contour automata via planar half-edge face-wall walks (closed Contour loops without Concomps)">Wall</button>
               <button id="auto-mode-chaos" class="seg-btn" title="Chaos flow rule (edger_flat on Tri::color)">Chaos</button>
+              <button id="auto-mode-line" class="seg-btn" title="Line smooth kinetic rule on e->line() + symmetric 2-line / 1-line Edge::c blend/repulsion">Line</button>
             </div>
             <div class="btn-row-3">
               <button id="btn-automata" title="Single automata iteration + Edge::c process() (Q)">Step (Q)</button>
@@ -134,6 +133,36 @@
                 <option value="2">Grow (−v3 only)</option>
                 <option value="3">Retract (v0 only)</option>
               </select>
+            </label>
+            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
+              <span>Space</span>
+              <select id="select-color-space">
+                <option value="1" selected>Oklab Sphere</option>
+                <option value="0">CIELAB</option>
+              </select>
+            </label>
+            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale [0, 4]: when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
+              <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
+              <input id="slider-sphere-walk" type="range" min="0" max="4000" step="25" value="1000" />
+            </label>
+            <div class="select-row" title="Breakpoints N1 &amp; N2 for the three line-color blend sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
+              <span>Line splits</span>
+              <div class="split-pair">
+                <input id="input-line-split" class="number-input" type="number" min="1" max="16" step="1" value="2" aria-label="First line split N1" />
+                <input id="input-line-split2" class="number-input" type="number" min="1" max="16" step="1" value="3" aria-label="Second line split N2" />
+              </div>
+            </div>
+            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
+              <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
+              <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="5" value="-100" />
+            </label>
+            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
+              <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
+              <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="5" value="100" />
+            </label>
+            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
+              <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
+              <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="5" value="100" />
             </label>
             <div class="check-grid">
               <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
@@ -156,13 +185,51 @@
               <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
               <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
             </label>
-            <label class="slider-row" title="2018 refracture_flat split length threshold in pixels (default 2.00 px = UnitsPerPixel * 2; range 0.10–10.0 px)">
-              <span>Refract len <strong id="val-refract-len">2.00 px</strong></span>
-              <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="651" />
+          </div>
+        </details>
+
+        <details class="panel-group" data-panel="resolution" open>
+          <summary>Resolution &amp; Automata</summary>
+          <div class="panel-body">
+            <label class="slider-row" title="Master resolution multiplier (ev_quant = 0.0025 · half_canvas · Res; 0.15×–6.00×): scales all q-based lengths &amp; steps together">
+              <span>Res (ev_quant) <strong id="val-ev-quant">1.00×</strong></span>
+              <input id="slider-ev-quant" type="range" min="0" max="1000" step="1" value="514" />
             </label>
-            <label class="slider-row" title="Euclidean minimum edge length in pixels for minlengthmerge (0.000–3.00 px; default 0.0030 px ≈ 1 unit)">
-              <span>Min edge <strong id="val-min-edge">0.0030 px</strong></span>
-              <input id="slider-min-edge" type="range" min="0" max="1000" step="1" value="55" />
+            <label class="slider-row" title="refracture_flat split length in ev_quant units q (1.0–50.0 q; default 10.0 q)">
+              <span>Refract len <strong id="val-refract-len">10.0 q</strong></span>
+              <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="589" />
+            </label>
+            <label class="slider-row" title="Minimum edge length in ev_quant units q for minlengthmerge (0.00–15.0 q; default 0.50 q)">
+              <span>Min edge <strong id="val-min-edge">0.50 q</strong></span>
+              <input id="slider-min-edge" type="range" min="0" max="1000" step="1" value="486" />
+            </label>
+            <label class="slider-row" title="blend_flat split length in ev_quant units q (2.0–100.0 q; default 30.0 q)">
+              <span>Blend len <strong id="val-blend-len">30.0 q</strong></span>
+              <input id="slider-blend-len" type="range" min="0" max="1000" step="1" value="692" />
+            </label>
+            <label class="slider-row" title="Automata color-rule transverse split length in ev_quant units q (bounds len(e−e->prv) and len(sp->nxt−sp); 2.0–100.0 q; default 30.0 q)">
+              <span>Mix len <strong id="val-mix-len">30.0 q</strong></span>
+              <input id="slider-mix-len" type="range" min="0" max="1000" step="1" value="692" />
+            </label>
+            <label class="slider-row" title="Automata near-neighborhood depth ngh (1–20, default 4) for repulsion target pn">
+              <span>Near ngh <strong id="val-auto-ngh">4</strong></span>
+              <input id="slider-auto-ngh" type="range" min="1" max="20" step="1" value="4" />
+            </label>
+            <label class="slider-row" title="Automata far-neighborhood depth ngh2 (2–120, default 40) for centroid mid (BFS budget = 2·ngh2+1)">
+              <span>Far ngh2 <strong id="val-auto-ngh2">40</strong></span>
+              <input id="slider-auto-ngh2" type="range" min="2" max="120" step="1" value="40" />
+            </label>
+            <label class="slider-row" title="Automata repulsion length in ev_quant units q: v3 = unit(pn − p) · (v3_q · ev_quant) (0.00–8.00 q, default 2.20 q)">
+              <span>Repulse v3 <strong id="val-auto-v3">2.20 q</strong></span>
+              <input id="slider-auto-v3" type="range" min="0" max="8000" step="20" value="2200" />
+            </label>
+            <label class="slider-row" title="Automata 1-hop smoothing weight on v0 in v_raw = v0_scale·v0 − v3 (0.00–3.00, default 1.00)">
+              <span>Smooth v0 <strong id="val-auto-v0">1.00</strong></span>
+              <input id="slider-auto-v0" type="range" min="0" max="3000" step="10" value="1000" />
+            </label>
+            <label class="slider-row" title="Automata step damping factor in v = v_raw · (damp · Rule) (0.00–2.00, default 0.60)">
+              <span>Step damp <strong id="val-auto-damp">0.60</strong></span>
+              <input id="slider-auto-damp" type="range" min="0" max="2000" step="10" value="600" />
             </label>
           </div>
         </details>

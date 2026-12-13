@@ -10,13 +10,11 @@ Complex::Move Complex::str_to_move(std::string str) {
     if (str == "Concur" || str == "concur") return Concur;
     if (str == "Pseudo" || str == "pseudo") return Pseudo;
     if (str == "Consec" || str == "consec") return Consec;
-    if (str == "Delaunay" || str == "delaunay") return KineticDelaunay;
-    if (str == "Hybrid" || str == "hybrid") return Hybrid;
     return Consec;
 }
 
 Complex::Complex(bool configure) :
-    Units(1024*4),
+    Units(1024*256), // 262,144 half-canvas (524,288 units across -> ~512 subpixel units/px at 1024px)
     color_dist_th(3.0),
     ev_quant(0.0025 * Units),
     ar_quant(ev_quant*ev_quant * 1),
@@ -27,10 +25,19 @@ Complex::Complex(bool configure) :
     diffuse_rate(0.35),
     norm_smooth(false),
     reverse_flow(false),
-    units_per_pixel(0.0025 * Units * 5.0), // 51.2 so Refract len=2.0 -> 102.4 == 10*ev_quant (exact C:\femton New canvas)
-    refract_len_px(2.0),
-    min_edge_length_sq(1.0),
+    units_per_pixel(0.0025 * Units * 5.0),
+    ev_quant_scale(1.0),
+    refract_q(10.0),
+    min_edge_q(0.5),
+    blend_q(30.0),
+    mix_q(30.0),
+    min_edge_length_sq((0.5 * 0.0025 * Units) * (0.5 * 0.0025 * Units)),
     refract_split_area_min(0),
+    automata_ngh(4),
+    automata_ngh2(40),
+    automata_v3_scale(2.2),
+    automata_v0_scale(1.0),
+    automata_damp(0.6),
     do_refracture(true),
     do_blend(false),
     do_decimate(true),
@@ -39,6 +46,13 @@ Complex::Complex(bool configure) :
     do_mix(false),
     mix_intensity(0.12),
     mix_contour(0.365),
+    smooth_scale(0.12),
+    line_blend_1(-0.10),
+    line_blend_2(0.10),
+    line_blend_3(0.10),
+    line_blend_split(2),
+    line_blend_split_2(3),
+    sphere_walk(1.0),
     automata_mode(ContourBFS),
     tip_mode(TipFree),
     iteration_count(0),

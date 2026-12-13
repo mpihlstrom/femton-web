@@ -110,7 +110,13 @@ Complex* State::load() {
 
     Complex* cmplx = new Complex();
 
-    cmplx->_canvas = header.canvas;
+    // Upscale legacy low-Units .qua files by an exact integer factor so all scenes
+    // have high subpixel precision (>= Complex::Units = 262,144 half-canvas) with zero rounding error.
+    int64_t max_half = std::max(header.canvas.x, header.canvas.y);
+    int64_t up = (max_half > 0 && max_half < cmplx->Units)
+        ? ((cmplx->Units + max_half - 1) / max_half)
+        : 1;
+    cmplx->_canvas = header.canvas * up;
 
 	//associate each node's index with the node's memory address in the list
     std::vector<Node*> index_node_map(header.num_nodes);
@@ -118,8 +124,8 @@ Complex* State::load() {
 
 	for(uint32_t i = 0; i < header.num_nodes; ++i) {
         File::Node const& fn = nodes[i];
-        Node* n = new Node(Vec2i(fn.x, fn.y), (Node::Type)fn.type, Col(fn.color));
-        n->pp = Vec2i(fn.px, fn.py);
+        Node* n = new Node(Vec2i(fn.x * up, fn.y * up), (Node::Type)fn.type, Col(fn.color));
+        n->pp = Vec2i(fn.px * up, fn.py * up);
         n->w_ = fn.w;
         n->contrast = fn.ctrst;
         cmplx->nodes.push_back(n);

@@ -59,6 +59,8 @@ body {
 
 #gl-canvas {
   display: block;
+  width: max(160px, min(calc(100vw - 248px), calc(100vh - 52px)));
+  height: max(160px, min(calc(100vw - 248px), calc(100vh - 52px)));
   background: #000;
   border: 1px solid var(--panel-border);
   box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55);
@@ -396,6 +398,34 @@ button.active {
 
 .select-row > span {
   flex-shrink: 0;
+}
+
+.slider-row em {
+  font-style: normal;
+}
+
+.split-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.number-input {
+  width: 52px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  padding: 3px 5px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color-scheme: dark;
+}
+
+.number-input::-webkit-inner-spin-button,
+.number-input::-webkit-outer-spin-button {
+  opacity: 1;
 }
 
 select {

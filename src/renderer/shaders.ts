@@ -188,48 +188,49 @@ flat in vec3 v_ew;
 flat in vec3 v_nw;
 flat in uint v_id;
 
-float psin(vec2 v1, vec2 v2) {
-    vec2 v1v2 = v2 - v1;
-    float len = length(v1v2);
+float psin(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float len = length(ab);
     if (len < 1e-6) return 1e6;
-    vec2 v1p = v_pos.xy - v1;
-    return (v1v2.x * v1p.y - v1v2.y * v1p.x) / len;
+    vec2 ap = p - a;
+    return (ab.x * ap.y - ab.y * ap.x) / len;
+}
+
+float evalEdgeAlpha(vec2 p, vec2 a, vec2 b, float w0, float w1, float halfLw) {
+    if (w0 <= 0.0 && w1 <= 0.0) return 0.0;
+    float d = psin(p, a, b);
+    if (d < -1e-4 || d > halfLw) return 0.0;
+    vec2 ab = b - a;
+    float ab2 = dot(ab, ab);
+    if (ab2 < 1e-12) return 0.0;
+    float u = dot(p - a, ab) / ab2;
+    if (u < 0.0 || u > 1.0) return 0.0;
+    float a0 = (w0 > 0.0) ? 1.0 : 0.0;
+    float a1 = (w1 > 0.0) ? 1.0 : 0.0;
+    return mix(a0, a1, u);
 }
 
 void main() {
     f_id = v_id;
-    f_color = v_c;
 
-    float sinab = psin(v_v0.xy, v_v1.xy);
-    float sinbc = psin(v_v1.xy, v_v2.xy);
-    float sinca = psin(v_v2.xy, v_v0.xy);
+    // Screen-pixel coordinates so line_width = 1.0 renders an exact 1px line across both sides (0.5px per side)
+    vec2 halfRes = vec2(float(W), float(H)) * 0.5;
+    vec2 p  = v_pos.xy * halfRes;
+    vec2 p0 = v_v0.xy  * halfRes;
+    vec2 p1 = v_v1.xy  * halfRes;
+    vec2 p2 = v_v2.xy  * halfRes;
 
-    float WH = float(W + H) * 0.5;
-    float lw = 1.0 * line_width / zoom * (1.0 / ((screen_scale_x + screen_scale_y) * 0.5)) / WH;
+    float halfLw = 0.5 * line_width + 0.01;
 
-    bool dis = true;
-    vec2 ab = v_v1.xy - v_v0.xy;
-    vec2 bc = v_v2.xy - v_v1.xy;
-    vec2 ca = v_v0.xy - v_v2.xy;
-    vec2 av = v_pos.xy - v_v0.xy;
-    vec2 bv = v_pos.xy - v_v1.xy;
-    vec2 cv = v_pos.xy - v_v2.xy;
+    // v_ew holds directed half-edge weights (w at start node of each edge).
+    // v_nw holds twin half-edge weights (w at end node of each edge).
+    // Full-line: alpha = 1.0 across the edge; half-line: alpha fades linearly from 1.0 at the active node to 0.0 at the other.
+    float alpha = 0.0;
+    alpha = max(alpha, evalEdgeAlpha(p, p0, p1, v_ew.x, v_nw.x, halfLw));
+    alpha = max(alpha, evalEdgeAlpha(p, p1, p2, v_ew.y, v_nw.y, halfLw));
+    alpha = max(alpha, evalEdgeAlpha(p, p2, p0, v_ew.z, v_nw.z, halfLw));
 
-    if (length(ab) > 1e-6 && length(av) > 1e-6 && length(bv) > 1e-6) {
-        vec2 ab_u = normalize(ab);
-        if ((v_ew.x > 0.0 && sinab < lw) && dot(ab_u, normalize(av)) > 0.0 && dot(normalize(bv), -ab_u) > 0.0) dis = false;
-    }
-    if (length(bc) > 1e-6 && length(bv) > 1e-6 && length(cv) > 1e-6) {
-        vec2 bc_u = normalize(bc);
-        if ((v_ew.y > 0.0 && sinbc < lw) && dot(bc_u, normalize(bv)) > 0.0 && dot(normalize(cv), -bc_u) > 0.0) dis = false;
-    }
-    if (length(ca) > 1e-6 && length(cv) > 1e-6 && length(av) > 1e-6) {
-        vec2 ca_u = normalize(ca);
-        if ((v_ew.z > 0.0 && sinca < lw) && dot(ca_u, normalize(cv)) > 0.0 && dot(normalize(av), -ca_u) > 0.0) dis = false;
-    }
-
-    if (dis)
-        f_color.a = 0.0;
+    f_color = (alpha > 0.0) ? vec4(1.0, 1.0, 1.0, alpha) : vec4(0.0);
 }
 `;
 
@@ -612,7 +613,9 @@ void main() {
 
     if (draw_edges == 1) {
         vec4 c = texture(edges_buffer, viewport_coord);
-        f_color = vec4(1.0) * c.a + f_color * (1.0 - c.a);
+        vec3 base_rgb = (draw_surface == 1) ? texture(surface_buffer, viewport_coord).rgb : f_color.rgb;
+        vec3 edge_col = base_rgb.brg; // Col::h120(): (r, g, b) -> (b, r, g)
+        f_color = vec4(edge_col, 1.0) * c.a + f_color * (1.0 - c.a);
     }
 
     if (draw_nodes == 1) {

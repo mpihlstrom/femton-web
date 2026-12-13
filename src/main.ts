@@ -10,14 +10,19 @@ import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
   automataModeToString,
   colorModeToString,
+  colorSpaceToString,
+  expBlendLen,
   expColorThreshold,
+  expEvQuantScale,
   expMergeCos,
   expMinEdge,
   expRefractLen,
   fmtColorThreshold,
   fmtMergeCos,
   fmtMinEdge,
+  invBlendLen,
   invColorThreshold,
+  invEvQuantScale,
   invMergeCos,
   invMinEdge,
   invRefractLen,
@@ -26,6 +31,7 @@ import {
   normalizeConfig,
   parseAutomataMode,
   parseColorMode,
+  parseColorSpace,
   parseMeshMode,
   parseMoveMode,
   parseTipMode,
@@ -56,6 +62,16 @@ async function boot() {
   const canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
   const canvasWrap = document.getElementById('canvas-wrap') as HTMLDivElement;
 
+  // Size canvas immediately before WASM loads so the default 300x150 box never flashes.
+  {
+    const rect = canvasWrap.getBoundingClientRect();
+    const availW = Math.max(200, rect.width - 24);
+    const availH = Math.max(200, rect.height - 24);
+    const size = Math.max(160, Math.floor(Math.min(availW, availH)));
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+  }
+
   const statusMode = document.getElementById('status-mode') as HTMLSpanElement;
   const statusStats = document.getElementById('status-stats') as HTMLSpanElement;
   const statusFlips = document.getElementById('status-flips') as HTMLSpanElement;
@@ -85,6 +101,36 @@ async function boot() {
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
   const sliderMinEdge = document.getElementById('slider-min-edge') as HTMLInputElement;
   const valMinEdge = document.getElementById('val-min-edge') as HTMLElement;
+  const sliderEvQuant = document.getElementById('slider-ev-quant') as HTMLInputElement;
+  const valEvQuant = document.getElementById('val-ev-quant') as HTMLElement;
+  const sliderBlendLen = document.getElementById('slider-blend-len') as HTMLInputElement;
+  const valBlendLen = document.getElementById('val-blend-len') as HTMLElement;
+  const sliderMixLen = document.getElementById('slider-mix-len') as HTMLInputElement;
+  const valMixLen = document.getElementById('val-mix-len') as HTMLElement;
+  const sliderAutoNgh = document.getElementById('slider-auto-ngh') as HTMLInputElement;
+  const valAutoNgh = document.getElementById('val-auto-ngh') as HTMLElement;
+  const sliderAutoNgh2 = document.getElementById('slider-auto-ngh2') as HTMLInputElement;
+  const valAutoNgh2 = document.getElementById('val-auto-ngh2') as HTMLElement;
+  const sliderAutoV3 = document.getElementById('slider-auto-v3') as HTMLInputElement;
+  const valAutoV3 = document.getElementById('val-auto-v3') as HTMLElement;
+  const sliderAutoV0 = document.getElementById('slider-auto-v0') as HTMLInputElement;
+  const valAutoV0 = document.getElementById('val-auto-v0') as HTMLElement;
+  const sliderAutoDamp = document.getElementById('slider-auto-damp') as HTMLInputElement;
+  const valAutoDamp = document.getElementById('val-auto-damp') as HTMLElement;
+  const selectColorSpace = document.getElementById('select-color-space') as HTMLSelectElement;
+  const sliderSphereWalk = document.getElementById('slider-sphere-walk') as HTMLInputElement;
+  const valSphereWalk = document.getElementById('val-sphere-walk') as HTMLElement;
+  const inputLineSplit = document.getElementById('input-line-split') as HTMLInputElement;
+  const inputLineSplit2 = document.getElementById('input-line-split2') as HTMLInputElement;
+  const lblLineBlend1 = document.getElementById('lbl-line-blend1') as HTMLElement;
+  const lblLineBlend2 = document.getElementById('lbl-line-blend2') as HTMLElement;
+  const lblLineBlend3 = document.getElementById('lbl-line-blend3') as HTMLElement;
+  const sliderLineBlend2 = document.getElementById('slider-line-blend2') as HTMLInputElement;
+  const valLineBlend2 = document.getElementById('val-line-blend2') as HTMLElement;
+  const sliderLineBlend1 = document.getElementById('slider-line-blend1') as HTMLInputElement;
+  const valLineBlend1 = document.getElementById('val-line-blend1') as HTMLElement;
+  const sliderLineBlend3 = document.getElementById('slider-line-blend3') as HTMLInputElement;
+  const valLineBlend3 = document.getElementById('val-line-blend3') as HTMLElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
   const selectImage = document.getElementById('select-image') as HTMLSelectElement;
@@ -176,13 +222,9 @@ async function boot() {
     const mode = engine.getMoveMode();
     document.getElementById('mode-concur')?.classList.toggle('active', mode === MoveMode.Concur);
     document.getElementById('mode-consec')?.classList.toggle('active', mode === MoveMode.Consec);
-    document.getElementById('mode-delaunay')?.classList.toggle('active', mode === MoveMode.KineticDelaunay);
-    document.getElementById('mode-hybrid')?.classList.toggle('active', mode === MoveMode.Hybrid);
 
     if (mode === MoveMode.Concur) statusMode.textContent = 'Mode: Concur (grad 2 exact)';
-    else if (mode === MoveMode.Consec) statusMode.textContent = 'Mode: Consec';
-    else if (mode === MoveMode.KineticDelaunay) statusMode.textContent = 'Mode: Kinetic Delaunay (grad 4 exact)';
-    else statusMode.textContent = 'Mode: Hybrid (Delaunay + Edge-Semantic)';
+    else statusMode.textContent = 'Mode: Consec';
   };
 
   const syncToolUI = () => {
@@ -670,16 +712,6 @@ async function boot() {
     syncModeUI();
     syncStatsUI();
   });
-  document.getElementById('mode-delaunay')?.addEventListener('click', () => {
-    engine.setMoveMode(MoveMode.KineticDelaunay);
-    syncModeUI();
-    syncStatsUI();
-  });
-  document.getElementById('mode-hybrid')?.addEventListener('click', () => {
-    engine.setMoveMode(MoveMode.Hybrid);
-    syncModeUI();
-    syncStatsUI();
-  });
 
   document.getElementById('btn-automata')?.addEventListener('click', () => {
     engine.automata();
@@ -691,11 +723,13 @@ async function boot() {
   const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
   const btnAutoWall = document.getElementById('auto-mode-wall') as HTMLButtonElement;
   const btnAutoChaos = document.getElementById('auto-mode-chaos') as HTMLButtonElement;
+  const btnAutoLine = document.getElementById('auto-mode-line') as HTMLButtonElement;
   const syncAutomataModeUI = () => {
     const m = engine.getAutomataMode();
     btnAutoBfs?.classList.toggle('active', m === 0);
     btnAutoWall?.classList.toggle('active', m === 1);
     btnAutoChaos?.classList.toggle('active', m === 2);
+    btnAutoLine?.classList.toggle('active', m === 3);
   };
   btnAutoBfs?.addEventListener('click', () => {
     engine.setAutomataMode(0);
@@ -709,7 +743,84 @@ async function boot() {
     engine.setAutomataMode(2);
     syncAutomataModeUI();
   });
+  btnAutoLine?.addEventListener('click', () => {
+    engine.setAutomataMode(3);
+    syncAutomataModeUI();
+  });
   syncAutomataModeUI();
+
+  const syncColorSpace = (redraw: boolean) => {
+    const sp = (Number(selectColorSpace.value) === 1 ? 1 : 0) as 0 | 1;
+    engine.setColorSpace(sp);
+    if (redraw) markDirty(true);
+  };
+  selectColorSpace.addEventListener('change', () => syncColorSpace(true));
+  syncColorSpace(false);
+
+  const syncSphereWalk = () => {
+    const v = Number(sliderSphereWalk.value) / 1000.0;
+    valSphereWalk.textContent = v.toFixed(2);
+    engine.setSphereWalk(v);
+  };
+  sliderSphereWalk.addEventListener('input', syncSphereWalk);
+  syncSphereWalk();
+
+  const updateLineSplitLabels = (n1: number, n2: number) => {
+    lblLineBlend1.textContent = `<${n1} lines`;
+    if (n2 <= n1) {
+      lblLineBlend2.textContent = `${n1}..<${n2} (empty)`;
+    } else if (n2 === n1 + 1) {
+      lblLineBlend2.textContent = `${n1} lines`;
+    } else {
+      lblLineBlend2.textContent = `${n1}–${n2 - 1} lines`;
+    }
+    lblLineBlend3.textContent = `≥${n2} lines`;
+  };
+
+  const syncLineBlendSplits = (changed: 'n1' | 'n2' | 'both' = 'both') => {
+    const raw1 = Math.round(Number(inputLineSplit.value));
+    const raw2 = Math.round(Number(inputLineSplit2.value));
+    let n1 = Number.isFinite(raw1) ? Math.max(1, Math.min(16, raw1)) : 2;
+    let n2 = Number.isFinite(raw2) ? Math.max(1, Math.min(16, raw2)) : 3;
+    if (n2 < n1) {
+      if (changed === 'n1') n2 = n1;
+      else n1 = n2;
+    }
+    inputLineSplit.value = String(n1);
+    inputLineSplit2.value = String(n2);
+    updateLineSplitLabels(n1, n2);
+    engine.setLineBlendSplit(n1);
+    engine.setLineBlendSplit2(n2);
+  };
+  inputLineSplit.addEventListener('input', () => syncLineBlendSplits('n1'));
+  inputLineSplit.addEventListener('change', () => syncLineBlendSplits('n1'));
+  inputLineSplit2.addEventListener('input', () => syncLineBlendSplits('n2'));
+  inputLineSplit2.addEventListener('change', () => syncLineBlendSplits('n2'));
+  syncLineBlendSplits('both');
+
+  const syncLineBlend2 = () => {
+    const v = Number(sliderLineBlend2.value) / 1000.0;
+    valLineBlend2.textContent = v.toFixed(3);
+    engine.setLineBlend2(v);
+  };
+  sliderLineBlend2.addEventListener('input', syncLineBlend2);
+  syncLineBlend2();
+
+  const syncLineBlend1 = () => {
+    const v = Number(sliderLineBlend1.value) / 1000.0;
+    valLineBlend1.textContent = v.toFixed(3);
+    engine.setLineBlend1(v);
+  };
+  sliderLineBlend1.addEventListener('input', syncLineBlend1);
+  syncLineBlend1();
+
+  const syncLineBlend3 = () => {
+    const v = Number(sliderLineBlend3.value) / 1000.0;
+    valLineBlend3.textContent = v.toFixed(3);
+    engine.setLineBlend3(v);
+  };
+  sliderLineBlend3.addEventListener('input', syncLineBlend3);
+  syncLineBlend3();
 
   const selectTipMode = document.getElementById('select-tip-mode') as HTMLSelectElement;
   const syncTipMode = () => {
@@ -781,7 +892,7 @@ async function boot() {
 
   const syncRefractLen = () => {
     const v = expRefractLen(Number(sliderRefractLen.value));
-    valRefractLen.textContent = `${v.toFixed(2)} px`;
+    valRefractLen.textContent = `${v.toFixed(1)} q`;
     engine.setRefractLen(v);
   };
   sliderRefractLen.addEventListener('input', syncRefractLen);
@@ -794,6 +905,70 @@ async function boot() {
   };
   sliderMinEdge.addEventListener('input', syncMinEdge);
   syncMinEdge();
+
+  const syncEvQuant = () => {
+    const v = expEvQuantScale(Number(sliderEvQuant.value));
+    valEvQuant.textContent = `${v.toFixed(2)}×`;
+    engine.setEvQuantScale(v);
+  };
+  sliderEvQuant.addEventListener('input', syncEvQuant);
+  syncEvQuant();
+
+  const syncBlendLen = () => {
+    const v = expBlendLen(Number(sliderBlendLen.value));
+    valBlendLen.textContent = `${v.toFixed(1)} q`;
+    engine.setBlendLen(v);
+  };
+  sliderBlendLen.addEventListener('input', syncBlendLen);
+  syncBlendLen();
+
+  const syncMixLen = () => {
+    const v = expBlendLen(Number(sliderMixLen.value));
+    valMixLen.textContent = `${v.toFixed(1)} q`;
+    engine.setMixLen(v);
+  };
+  sliderMixLen.addEventListener('input', syncMixLen);
+  syncMixLen();
+
+  const syncAutoNgh = () => {
+    const v = Math.max(1, Math.min(20, Math.round(Number(sliderAutoNgh.value)) || 4));
+    valAutoNgh.textContent = String(v);
+    engine.setAutomataNgh(v);
+  };
+  sliderAutoNgh.addEventListener('input', syncAutoNgh);
+  syncAutoNgh();
+
+  const syncAutoNgh2 = () => {
+    const v = Math.max(2, Math.min(120, Math.round(Number(sliderAutoNgh2.value)) || 40));
+    valAutoNgh2.textContent = String(v);
+    engine.setAutomataNgh2(v);
+  };
+  sliderAutoNgh2.addEventListener('input', syncAutoNgh2);
+  syncAutoNgh2();
+
+  const syncAutoV3 = () => {
+    const v = Number(sliderAutoV3.value) / 1000.0;
+    valAutoV3.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataV3Scale(v);
+  };
+  sliderAutoV3.addEventListener('input', syncAutoV3);
+  syncAutoV3();
+
+  const syncAutoV0 = () => {
+    const v = Number(sliderAutoV0.value) / 1000.0;
+    valAutoV0.textContent = v.toFixed(2);
+    engine.setAutomataV0Scale(v);
+  };
+  sliderAutoV0.addEventListener('input', syncAutoV0);
+  syncAutoV0();
+
+  const syncAutoDamp = () => {
+    const v = Number(sliderAutoDamp.value) / 1000.0;
+    valAutoDamp.textContent = v.toFixed(2);
+    engine.setAutomataDamp(v);
+  };
+  sliderAutoDamp.addEventListener('input', syncAutoDamp);
+  syncAutoDamp();
 
   // Layers
   const btnRenderNode = document.getElementById('render-col-node') as HTMLButtonElement;
@@ -1069,6 +1244,13 @@ async function boot() {
         automata_mode: automataModeToString(engine.getAutomataMode()),
         reverse_flow: engine.getReverseFlow(),
         tip_mode: tipModeToString(engine.getTipMode()),
+        color_space: colorSpaceToString(engine.getColorSpace()),
+        sphere_walk: roundNum(engine.getSphereWalk(), 4),
+        line_blend_split: engine.getLineBlendSplit(),
+        line_blend_split_2: engine.getLineBlendSplit2(),
+        line_blend_1: roundNum(engine.getLineBlend1(), 4),
+        line_blend_2: roundNum(engine.getLineBlend2(), 4),
+        line_blend_3: roundNum(engine.getLineBlend3(), 4),
         process: {
           refract: cbProcRefract.checked,
           blend: cbProcBlend.checked,
@@ -1081,8 +1263,16 @@ async function boot() {
         contour_delta_e: roundNum(engine.getColorDistTh(), 4),
         merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
         merge_cos: roundNum(engine.getMergeCosThresh(), 6),
-        refract_len_px: roundNum(engine.getRefractLen(), 4),
-        min_edge_px: roundNum(engine.getMinEdgeLen(), 5),
+        ev_quant_scale: roundNum(engine.getEvQuantScale(), 4),
+        refract_q: roundNum(engine.getRefractLen(), 4),
+        min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
+        blend_q: roundNum(engine.getBlendLen(), 4),
+        mix_q: roundNum(engine.getMixLen(), 4),
+        automata_ngh: engine.getAutomataNgh(),
+        automata_ngh2: engine.getAutomataNgh2(),
+        automata_v3_scale: roundNum(engine.getAutomataV3Scale(), 4),
+        automata_v0_scale: roundNum(engine.getAutomataV0Scale(), 4),
+        automata_damp: roundNum(engine.getAutomataDamp(), 4),
       },
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
@@ -1222,6 +1412,51 @@ async function boot() {
         selectTipMode.value = String(tm);
         engine.setTipMode(tm);
       }
+      const cs = parseColorSpace(t.color_space);
+      if (cs !== undefined) {
+        selectColorSpace.value = String(cs);
+        engine.setColorSpace(cs);
+        meshChanged = true;
+      }
+      if (typeof t.sphere_walk === 'number' && Number.isFinite(t.sphere_walk)) {
+        const v = Math.max(0, Math.min(10, t.sphere_walk));
+        sliderSphereWalk.value = String(Math.min(4000, Math.round(v * 1000)));
+        valSphereWalk.textContent = v.toFixed(2);
+        engine.setSphereWalk(v);
+      }
+      if (typeof t.line_blend_split === 'number' && Number.isFinite(t.line_blend_split)) {
+        const n1 = Math.max(1, Math.min(16, Math.round(t.line_blend_split)));
+        inputLineSplit.value = String(n1);
+        if (typeof t.line_blend_split_2 !== 'number') {
+          const curN2 = Math.max(n1, Math.round(Number(inputLineSplit2.value)) || n1 + 1);
+          inputLineSplit2.value = String(curN2);
+        }
+      }
+      if (typeof t.line_blend_split_2 === 'number' && Number.isFinite(t.line_blend_split_2)) {
+        const n2 = Math.max(1, Math.min(16, Math.round(t.line_blend_split_2)));
+        inputLineSplit2.value = String(n2);
+      }
+      if (typeof t.line_blend_split === 'number' || typeof t.line_blend_split_2 === 'number') {
+        syncLineBlendSplits('both');
+      }
+      if (typeof t.line_blend_2 === 'number' && Number.isFinite(t.line_blend_2)) {
+        const v = Math.max(-1, Math.min(1, t.line_blend_2));
+        sliderLineBlend2.value = String(Math.round(v * 1000));
+        valLineBlend2.textContent = v.toFixed(3);
+        engine.setLineBlend2(v);
+      }
+      if (typeof t.line_blend_1 === 'number' && Number.isFinite(t.line_blend_1)) {
+        const v = Math.max(-1, Math.min(1, t.line_blend_1));
+        sliderLineBlend1.value = String(Math.round(v * 1000));
+        valLineBlend1.textContent = v.toFixed(3);
+        engine.setLineBlend1(v);
+      }
+      if (typeof t.line_blend_3 === 'number' && Number.isFinite(t.line_blend_3)) {
+        const v = Math.max(-1, Math.min(1, t.line_blend_3));
+        sliderLineBlend3.value = String(Math.round(v * 1000));
+        valLineBlend3.textContent = v.toFixed(3);
+        engine.setLineBlend3(v);
+      }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
         if (typeof t.process.blend === 'boolean') cbProcBlend.checked = t.process.blend;
@@ -1255,17 +1490,75 @@ async function boot() {
         valMergeCos.textContent = fmtMergeCos(v);
         engine.setMergeCosThresh(v);
       }
-      if (typeof t.refract_len_px === 'number' && Number.isFinite(t.refract_len_px)) {
-        const v = Math.max(0.01, Math.min(100, t.refract_len_px));
+      if (typeof t.ev_quant_scale === 'number' && Number.isFinite(t.ev_quant_scale)) {
+        const v = Math.max(0.05, Math.min(20, t.ev_quant_scale));
+        sliderEvQuant.value = String(invEvQuantScale(v));
+        valEvQuant.textContent = `${v.toFixed(2)}×`;
+        engine.setEvQuantScale(v);
+      }
+      const refractQ = typeof t.refract_q === 'number' && Number.isFinite(t.refract_q)
+        ? t.refract_q
+        : (typeof t.refract_len_px === 'number' && Number.isFinite(t.refract_len_px) ? t.refract_len_px * 5.0 : undefined);
+      if (refractQ !== undefined) {
+        const v = Math.max(0.2, Math.min(200, refractQ));
         sliderRefractLen.value = String(invRefractLen(v));
-        valRefractLen.textContent = `${v.toFixed(2)} px`;
+        valRefractLen.textContent = `${v.toFixed(1)} q`;
         engine.setRefractLen(v);
       }
-      if (typeof t.min_edge_px === 'number' && Number.isFinite(t.min_edge_px)) {
-        const v = Math.max(0, Math.min(50, t.min_edge_px));
+      const minEdgeQ = typeof t.min_edge_q === 'number' && Number.isFinite(t.min_edge_q)
+        ? t.min_edge_q
+        : (typeof t.min_edge_px === 'number' && Number.isFinite(t.min_edge_px) ? t.min_edge_px * 5.0 : undefined);
+      if (minEdgeQ !== undefined) {
+        const v = Math.max(0, Math.min(100, minEdgeQ));
         sliderMinEdge.value = String(invMinEdge(v));
         valMinEdge.textContent = fmtMinEdge(v);
         engine.setMinEdgeLen(v);
+      }
+      const blendQ = typeof t.blend_q === 'number' && Number.isFinite(t.blend_q)
+        ? t.blend_q
+        : (typeof t.blend_len_px === 'number' && Number.isFinite(t.blend_len_px) ? t.blend_len_px * 5.0 : undefined);
+      if (blendQ !== undefined) {
+        const v = Math.max(0.5, Math.min(300, blendQ));
+        sliderBlendLen.value = String(invBlendLen(v));
+        valBlendLen.textContent = `${v.toFixed(1)} q`;
+        engine.setBlendLen(v);
+      }
+      const mixQ = typeof t.mix_q === 'number' && Number.isFinite(t.mix_q) ? t.mix_q : blendQ;
+      if (mixQ !== undefined) {
+        const v = Math.max(0.5, Math.min(300, mixQ));
+        sliderMixLen.value = String(invBlendLen(v));
+        valMixLen.textContent = `${v.toFixed(1)} q`;
+        engine.setMixLen(v);
+      }
+      if (typeof t.automata_ngh === 'number' && Number.isFinite(t.automata_ngh)) {
+        const v = Math.max(1, Math.min(64, Math.round(t.automata_ngh)));
+        sliderAutoNgh.value = String(Math.min(20, v));
+        valAutoNgh.textContent = String(v);
+        engine.setAutomataNgh(v);
+      }
+      if (typeof t.automata_ngh2 === 'number' && Number.isFinite(t.automata_ngh2)) {
+        const v = Math.max(1, Math.min(256, Math.round(t.automata_ngh2)));
+        sliderAutoNgh2.value = String(Math.min(120, v));
+        valAutoNgh2.textContent = String(v);
+        engine.setAutomataNgh2(v);
+      }
+      if (typeof t.automata_v3_scale === 'number' && Number.isFinite(t.automata_v3_scale)) {
+        const v = Math.max(0, Math.min(20, t.automata_v3_scale));
+        sliderAutoV3.value = String(Math.min(8000, Math.round(v * 1000)));
+        valAutoV3.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataV3Scale(v);
+      }
+      if (typeof t.automata_v0_scale === 'number' && Number.isFinite(t.automata_v0_scale)) {
+        const v = Math.max(0, Math.min(10, t.automata_v0_scale));
+        sliderAutoV0.value = String(Math.min(3000, Math.round(v * 1000)));
+        valAutoV0.textContent = v.toFixed(2);
+        engine.setAutomataV0Scale(v);
+      }
+      if (typeof t.automata_damp === 'number' && Number.isFinite(t.automata_damp)) {
+        const v = Math.max(0, Math.min(5, t.automata_damp));
+        sliderAutoDamp.value = String(Math.min(2000, Math.round(v * 1000)));
+        valAutoDamp.textContent = v.toFixed(2);
+        engine.setAutomataDamp(v);
       }
     }
 
@@ -1468,7 +1761,9 @@ async function boot() {
       }
     }
     if (!loadedDefault) {
+      engine.newCanvas();
       selectPreset.value = 'new';
+      markDirty(true);
     }
   }
 
@@ -1516,9 +1811,8 @@ async function boot() {
         break;
       case 'a':
       case 'A': {
-        const order = [MoveMode.Concur, MoveMode.Consec, MoveMode.KineticDelaunay, MoveMode.Hybrid];
-        const idx = order.indexOf(engine.getMoveMode());
-        engine.setMoveMode(order[(idx + 1) % order.length]);
+        const next = engine.getMoveMode() === MoveMode.Concur ? MoveMode.Consec : MoveMode.Concur;
+        engine.setMoveMode(next);
         syncModeUI();
         syncStatsUI();
         break;

@@ -59,6 +59,20 @@ bool Edge::line() const {
     return w > 0;
 }
 
+bool Edge::half_line() const {
+    bool a = line();
+    bool b = j && j->line();
+    return a != b;
+}
+
+bool Edge::quasi_line() const {
+    return line() || (j && j->line());
+}
+
+bool Edge::full_line() const {
+    return line() && j && j->line();
+}
+
 bool Edge_iterator::operator!=(Edge_iterator const& i) const {
     return  e != i.e || first == i.first;
 }

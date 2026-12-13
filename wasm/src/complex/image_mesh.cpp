@@ -46,19 +46,19 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode)
 
     Complex* c = new Complex(false);
 
-    // Use an even cell stride (334, matching ~333 UnitsPerPixel) so CW*cell and CH*cell
-    // are ALWAYS even for any image size W x H in both PixelQuads and PixelCenters modes.
-    // That guarantees exact symmetric canvas bounds [-_canvas, +_canvas] on all 4 borders
-    // so Concur clipping never allows interior nodes to cross past the left/bottom border into Padding.
-    const int64_t cell = 334;
-    c->units_per_pixel = (double)cell;
-    c->min_edge_length_sq = 1.0; // HEAD complex.conf: "Min edge length" : 1
-    c->refract_split_area_min = 50;
-
     const int CW = vertex_centered ? (W + 1) : W;
     const int CH = vertex_centered ? (H + 1) : H;
     const int GW = CW + 1;
     const int GH = CH + 1;
+
+    // Choose an even cell stride so half-canvas is at least Complex::Units (262,144)
+    // for high subpixel precision while guaranteeing exact symmetric [-_canvas, +_canvas] bounds.
+    int64_t target_span = (int64_t)c->Units * 2;
+    int64_t max_cells = (int64_t)std::max(CW, CH);
+    int64_t cell = std::max<int64_t>(334, (target_span + max_cells - 1) / max_cells);
+    if (cell & 1) ++cell;
+    c->units_per_pixel = (double)cell;
+    c->refract_split_area_min = 0;
 
     int64_t span_w = (int64_t)CW * cell;
     int64_t span_h = (int64_t)CH * cell;

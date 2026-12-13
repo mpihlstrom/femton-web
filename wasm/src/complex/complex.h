@@ -10,14 +10,20 @@
 #define epadding(e) (e->t->type == Tri::Padding)
 #define jpadding(e) (epadding(e->j))
 #define ejpadding(e) (epadding((e)) || epadding((e)->j))
+// Directed half-edge color discontinuity at start node A = e->n across the edge:
+// Edge AB (e: A->B) is adjacent to DE (j: D->E) with A == E and B == D.
+// Compares e->c with e->sprv()->c == j->nxt->c in CIELAB (CIE76 Delta E).
+inline double half_edge_color_dist(Edge const* e) {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
+    return e->c.dist(e->j->nxt->c);
+}
+
+// Symmetric full-edge color discontinuity: max(d_ae, d_bd) where
+// d_ae = half_edge_color_dist(e) and d_bd = half_edge_color_dist(e->j).
 inline double edge_color_dist(Edge const* e) {
     if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
-    Edge const* j = e->j;
-    // Edge AB (e: A->B) is adjacent to DE (j: D->E) with A == E and B == D.
-    // Compare half-edge colors in CIELAB (CIE76 Delta E) at A vs E (e->c vs e->sprv()->c)
-    // and B vs D (e->nxt->c vs j->c).
-    double d_ae = e->c.dist(j->nxt->c);
-    double d_bd = e->nxt->c.dist(j->c);
+    double d_ae = half_edge_color_dist(e);
+    double d_bd = half_edge_color_dist(e->j);
     return d_ae > d_bd ? d_ae : d_bd;
 }
 #define contour(e) (edge_color_dist(e) > ContourColorDist)
@@ -48,15 +54,14 @@ struct Complex {
     enum Move {
         Concur = 0,
         Pseudo = 1,
-        Consec = 2,
-        KineticDelaunay = 3,
-        Hybrid = 4
+        Consec = 2
     };
 
     enum AutomataMode {
         ContourBFS = 0,
         ContourWall = 1,
-        ChaosFlow = 2
+        ChaosFlow = 2,
+        LineSmooth = 3
     };
 
     enum TipMode {
@@ -78,11 +83,20 @@ struct Complex {
     bool norm_smooth;
     bool reverse_flow;
 
-    // 2018 edger_flat() + process() parameters
+    // Resolution & automata parameters (all lengths expressed in ev_quant multiples `q`)
     double units_per_pixel;
-    double refract_len_px;
+    double ev_quant_scale;
+    double refract_q;
+    double min_edge_q;
+    double blend_q;
+    double mix_q;
     double min_edge_length_sq;
     int64_t refract_split_area_min;
+    int automata_ngh;
+    int automata_ngh2;
+    double automata_v3_scale;
+    double automata_v0_scale;
+    double automata_damp;
     bool do_refracture;
     bool do_blend;
     bool do_decimate;
@@ -91,6 +105,13 @@ struct Complex {
     bool do_mix;
     double mix_intensity;
     double mix_contour;
+    double smooth_scale;
+    double line_blend_1;
+    double line_blend_2;
+    double line_blend_3;
+    int line_blend_split;
+    int line_blend_split_2;
+    double sphere_walk;
     AutomataMode automata_mode;
     TipMode tip_mode;
     int iteration_count;
@@ -119,7 +140,6 @@ struct Complex {
     double area() { return 2*_canvas.x * 2*_canvas.y; }
 
     void move_nodes_concur();
-    void move_nodes_kinetic(bool hybrid);
     bool move(Node &n, Vec2i np);
     void set_node_type();
     bool cross_case(Tri* t, Tri::Cross* c = nullptr);
@@ -139,7 +159,11 @@ struct Complex {
     bool automata();
 
     // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
-    bool contour_edge(Edge const* e) const;
+    bool half_edge_line(Edge const* e) const; // d_ae > color_dist_th
+    bool half_line(Edge const* e) const;      // d_ae > th XOR d_bd > th
+    bool quasi_line(Edge const* e) const;     // d_ae > th OR  d_bd > th
+    bool full_line(Edge const* e) const;      // d_ae > th AND d_bd > th
+    bool contour_edge(Edge const* e) const;   // alias for quasi_line(e)
     bool quad_is_planar(Edge const* e) const;
     bool merge_edge(Edge* e);
     void edger_flat();
@@ -159,8 +183,11 @@ struct Complex {
 
     void create_contours();
     void create_edge_contours();
+    void recompute_resolution();
     void automata_contour_bfs();
     void automata_contour_wall();
+    void apply_line_color_rule();
+    void automata_line_smooth();
 
     void waste();
     Tri* inside(Vec2i const& p) const;

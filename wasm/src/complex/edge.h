@@ -16,7 +16,10 @@ struct Edge {
 	Edge* snxt() const { return prv->j; }
     Edge* sprv() const { return j->nxt; }
     Vec2 v() const;
-    bool line() const;
+    bool line() const;        // Directed half-edge line: w > 0 (d_ae > color_dist_th)
+    bool half_line() const;   // Full-edge half-line:  line() XOR j->line()
+    bool quasi_line() const;  // Full-edge quasi-line: line() OR  j->line()
+    bool full_line() const;   // Full-edge full-line:  line() AND j->line()
 
 	void link(Edge* e);
     void operator^=(double w);

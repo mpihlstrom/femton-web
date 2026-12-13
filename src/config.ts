@@ -28,10 +28,17 @@ export interface FemtonConfig {
     actions?: Partial<Record<BrushActionName, boolean>>;
   };
   triangulation?: {
-    move_mode?: 'concur' | 'consec' | 'delaunay' | 'hybrid';
-    automata_mode?: 'bfs' | 'wall' | 'chaos';
+    move_mode?: 'concur' | 'consec';
+    automata_mode?: 'bfs' | 'wall' | 'chaos' | 'line';
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
+    color_space?: 'cielab' | 'oklab_sphere';
+    sphere_walk?: number;
+    line_blend_split?: number;
+    line_blend_split_2?: number;
+    line_blend_1?: number;
+    line_blend_2?: number;
+    line_blend_3?: number;
     process?: {
       refract?: boolean;
       blend?: boolean;
@@ -44,8 +51,20 @@ export interface FemtonConfig {
     contour_delta_e?: number;
     merge_delta_e?: number;
     merge_cos?: number;
+    ev_quant_scale?: number;
+    refract_q?: number;
+    min_edge_q?: number;
+    blend_q?: number;
+    mix_q?: number;
+    // Legacy aliases (converted via * 5.0 when loading older config.json files)
     refract_len_px?: number;
     min_edge_px?: number;
+    blend_len_px?: number;
+    automata_ngh?: number;
+    automata_ngh2?: number;
+    automata_v3_scale?: number;
+    automata_v0_scale?: number;
+    automata_damp?: number;
   };
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
@@ -103,33 +122,61 @@ export function fmtMergeCos(v: number): string {
   return v >= 0.99 ? v.toFixed(4) : v.toFixed(3);
 }
 
+export function expEvQuantScale(sliderVal: number): number {
+  const u = sliderVal / 1000.0;
+  // 0.15x .. 6.00x (u=0.514 -> 1.00x)
+  return 0.15 * Math.pow(40.0, u);
+}
+
+export function invEvQuantScale(v: number): number {
+  if (!Number.isFinite(v)) return 514;
+  const clamped = Math.max(0.15, Math.min(6.0, v));
+  const u = Math.log(clamped / 0.15) / Math.log(40.0);
+  return Math.max(0, Math.min(1000, Math.round(u * 1000)));
+}
+
+export function expBlendLen(sliderVal: number): number {
+  const u = sliderVal / 1000.0;
+  // 2.0 q .. 100.0 q (multiples of ev_quant; u=0.692 -> 30.0 q)
+  return 2.0 * Math.pow(50.0, u);
+}
+
+export function invBlendLen(v: number): number {
+  if (!Number.isFinite(v)) return 692;
+  const clamped = Math.max(2.0, Math.min(100.0, v));
+  const u = Math.log(clamped / 2.0) / Math.log(50.0);
+  return Math.max(0, Math.min(1000, Math.round(u * 1000)));
+}
+
 export function expRefractLen(sliderVal: number): number {
   const u = sliderVal / 1000.0;
-  return 0.1 * Math.pow(100.0, u);
+  // 1.0 q .. 50.0 q (multiples of ev_quant; u=0.589 -> 10.0 q == C:\femton default)
+  return 1.0 * Math.pow(50.0, u);
 }
 
 export function invRefractLen(v: number): number {
-  if (!Number.isFinite(v)) return 651;
-  const clamped = Math.max(0.1, Math.min(10.0, v));
-  const u = Math.log(clamped / 0.1) / Math.log(100.0);
+  if (!Number.isFinite(v)) return 589;
+  const clamped = Math.max(1.0, Math.min(50.0, v));
+  const u = Math.log(clamped / 1.0) / Math.log(50.0);
   return Math.max(0, Math.min(1000, Math.round(u * 1000)));
 }
 
 export function expMinEdge(sliderVal: number): number {
   const u = sliderVal / 1000.0;
-  return u <= 0 ? 0.0 : 0.002 * Math.pow(1500.0, u);
+  // 0.00 q .. 15.0 q (multiples of ev_quant; u=0 -> 0, (0,1] -> 0.02 * 750^u, u=0.486 -> 0.50 q)
+  return u <= 0 ? 0.0 : 0.02 * Math.pow(750.0, u);
 }
 
 export function invMinEdge(v: number): number {
   if (!Number.isFinite(v) || v <= 0) return 0;
-  const clamped = Math.max(0.002, Math.min(3.0, v));
-  const u = Math.log(clamped / 0.002) / Math.log(1500.0);
+  const clamped = Math.max(0.02, Math.min(15.0, v));
+  const u = Math.log(clamped / 0.02) / Math.log(750.0);
   return Math.max(1, Math.min(1000, Math.round(u * 1000)));
 }
 
 export function fmtMinEdge(v: number): string {
-  const fmt = v === 0 ? '0.000' : v < 0.01 ? v.toFixed(4) : v < 0.1 ? v.toFixed(3) : v.toFixed(2);
-  return `${fmt} px`;
+  const fmt = v === 0 ? '0.00' : v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(1);
+  return `${fmt} q`;
 }
 
 // --- Enum / string conversions ---
@@ -153,10 +200,8 @@ export function parseTool(s: unknown): ToolIdValue | undefined {
   }
 }
 
-export function moveModeToString(mode: MoveModeValue): 'concur' | 'consec' | 'delaunay' | 'hybrid' {
+export function moveModeToString(mode: MoveModeValue): 'concur' | 'consec' {
   if (mode === MoveMode.Concur) return 'concur';
-  if (mode === MoveMode.KineticDelaunay) return 'delaunay';
-  if (mode === MoveMode.Hybrid) return 'hybrid';
   return 'consec';
 }
 
@@ -166,25 +211,26 @@ export function parseMoveMode(s: unknown): MoveModeValue | undefined {
     case 'concur': return MoveMode.Concur;
     case 'consec':
     case 'conseq': return MoveMode.Consec;
-    case 'delaunay':
-    case 'kinetic_delaunay': return MoveMode.KineticDelaunay;
-    case 'hybrid': return MoveMode.Hybrid;
     default: return undefined;
   }
 }
 
-export function automataModeToString(mode: 0 | 1 | 2): 'bfs' | 'wall' | 'chaos' {
+export function automataModeToString(mode: 0 | 1 | 2 | 3): 'bfs' | 'wall' | 'chaos' | 'line' {
   if (mode === 1) return 'wall';
   if (mode === 2) return 'chaos';
+  if (mode === 3) return 'line';
   return 'bfs';
 }
 
-export function parseAutomataMode(s: unknown): 0 | 1 | 2 | undefined {
+export function parseAutomataMode(s: unknown): 0 | 1 | 2 | 3 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
     case 'bfs': return 0;
     case 'wall': return 1;
     case 'chaos': return 2;
+    case 'line':
+    case 'smooth':
+    case 'line_smooth': return 3;
     default: return undefined;
   }
 }
@@ -203,6 +249,22 @@ export function parseTipMode(s: unknown): 0 | 1 | 2 | 3 | undefined {
     case 'pin': return 1;
     case 'grow': return 2;
     case 'retract': return 3;
+    default: return undefined;
+  }
+}
+
+export function colorSpaceToString(space: 0 | 1): 'cielab' | 'oklab_sphere' {
+  return space === 1 ? 'oklab_sphere' : 'cielab';
+}
+
+export function parseColorSpace(s: unknown): 0 | 1 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'cielab':
+    case 'lab': return 0;
+    case 'oklab_sphere':
+    case 'sphere':
+    case 'oklab': return 1;
     default: return undefined;
   }
 }

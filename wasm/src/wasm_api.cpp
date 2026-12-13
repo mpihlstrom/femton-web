@@ -43,8 +43,16 @@ static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
 static double g_merge_cos_thresh = 0.996;
 static double g_merge_color_dist_th = 3.0;
 static double g_color_dist_th = 3.0;
-static double g_refract_len_px = 2.0; // 2015 refracture_flat: UnitsPerPixel * 2
-static double g_min_edge_len_px = 1.0 / 334.0; // Euclidean min edge length in pixels (~1 unit default)
+static double g_ev_quant_scale = 1.0;
+static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
+static double g_min_edge_q = 0.5; // multiples of ev_quant
+static double g_blend_q = 30.0;   // multiples of ev_quant (~300 units at Units=4096)
+static double g_mix_q = 30.0;     // multiples of ev_quant for automata color-rule bleed bound
+static int g_automata_ngh = 4;
+static int g_automata_ngh2 = 40;
+static double g_automata_v3_scale = 2.2;
+static double g_automata_v0_scale = 1.0;
+static double g_automata_damp = 0.6;
 static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
@@ -56,21 +64,32 @@ static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
 static bool g_do_mix = false;
-static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow
+static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow, 3=LineSmooth
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
+static double g_line_blend_1 = -0.10;
+static double g_line_blend_2 = 0.10;
+static double g_line_blend_3 = 0.10;
+static int g_line_blend_split = 2;
+static int g_line_blend_split_2 = 3;
+static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
+static double g_sphere_walk = 1.0;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
     c->color_dist_th = g_color_dist_th;
     c->merge_cos_thresh = g_merge_cos_thresh;
     c->merge_color_dist_th = g_merge_color_dist_th;
-    c->refract_len_px = g_refract_len_px;
-    double min_edge_units = g_min_edge_len_px * c->units_per_pixel;
-    c->min_edge_length_sq = min_edge_units * min_edge_units;
-    // Match C:\femton ratio: refract splits edges > 10 * ev_quant == refract_len_px * units_per_pixel
-    // On New canvas (units_per_pixel=51.2, refract_len_px=2.0): ev_quant = 10.24 == 0.0025 * 4096 (exact!)
-    c->ev_quant = (g_refract_len_px * c->units_per_pixel) / 10.0;
-    c->ar_quant = c->ev_quant * c->ev_quant;
+    c->ev_quant_scale = g_ev_quant_scale;
+    c->refract_q = g_refract_q;
+    c->min_edge_q = g_min_edge_q;
+    c->blend_q = g_blend_q;
+    c->mix_q = g_mix_q;
+    c->automata_ngh = g_automata_ngh;
+    c->automata_ngh2 = g_automata_ngh2;
+    c->automata_v3_scale = g_automata_v3_scale;
+    c->automata_v0_scale = g_automata_v0_scale;
+    c->automata_damp = g_automata_damp;
+    c->recompute_resolution();
     c->automata_scale = g_rule_scale;
     c->diffuse_rate = g_diffuse_rate;
     c->norm_smooth = g_norm_smooth;
@@ -83,8 +102,25 @@ static void apply_complex_params(Complex* c) {
     c->do_mix = g_do_mix;
     c->mix_intensity = brush.mix_intensity;
     c->mix_contour = brush.mix_contour;
+    c->smooth_scale = brush.smooth_scale;
+    c->line_blend_1 = g_line_blend_1;
+    c->line_blend_2 = g_line_blend_2;
+    c->line_blend_3 = g_line_blend_3;
+    c->line_blend_split = g_line_blend_split;
+    c->line_blend_split_2 = g_line_blend_split_2;
+    c->sphere_walk = g_sphere_walk;
+    Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->automata_mode = (Complex::AutomataMode)g_automata_mode;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
+}
+
+static void init_minimal_canvas() {
+    if (com) delete com;
+    com = new Complex(true);
+    apply_complex_params(com);
+    selecttool.reset();
+    com->color_to_line();
+    request_redraw();
 }
 
 static void init_default_canvas() {
@@ -114,6 +150,7 @@ static void init_default_canvas() {
         com->color_to_line();
     }
     com->purge();
+    com->color_to_line();
     request_redraw();
 }
 
@@ -145,7 +182,7 @@ void femton_init() {
     g_tool_id = 0;
     mousetool = &brush;
 
-    init_default_canvas();
+    init_minimal_canvas();
     com->move_mode = Complex::Consec;
 }
 
@@ -189,8 +226,6 @@ void femton_set_move_mode(int mode) {
     switch (mode) {
         case 0: com->move_mode = Complex::Concur; break;
         case 2: com->move_mode = Complex::Consec; break;
-        case 3: com->move_mode = Complex::KineticDelaunay; break;
-        case 4: com->move_mode = Complex::Hybrid; break;
         default: com->move_mode = Complex::Concur; break;
     }
     com->total_delaunay_flips = 0;
@@ -241,7 +276,7 @@ void femton_verify_mesh(int* out3) {
                 __int128 det = uu * vw - vv * uw + ww * uv;
                 if (det > 0) {
                     ++all_del_viol;
-                    if (!e->line()) ++noncontour_del_viol;
+                    if (!e->quasi_line()) ++noncontour_del_viol;
                 }
             }
         }
@@ -314,6 +349,7 @@ void femton_set_smooth_scale(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
     brush.smooth_scale = v;
+    if (com) com->smooth_scale = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -520,7 +556,7 @@ void femton_process() {
         com->color_to_line();
     }
     com->process();
-    if (com->do_sederberg && com->move_mode != Complex::KineticDelaunay && com->move_mode != Complex::Hybrid) {
+    if (com->do_sederberg) {
         com->lawson_simple(false);
     }
     com->waste();
@@ -563,7 +599,7 @@ int femton_get_iteration_count() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_automata_mode(int mode) {
-    if (mode < 0 || mode > 2) mode = 0;
+    if (mode < 0 || mode > 3) mode = 0;
     g_automata_mode = mode;
     if (com) com->automata_mode = (Complex::AutomataMode)mode;
 }
@@ -571,6 +607,99 @@ void femton_set_automata_mode(int mode) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_automata_mode() {
     return com ? (int)com->automata_mode : g_automata_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_line_blend_2(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_line_blend_2 = v;
+    if (com) com->line_blend_2 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_line_blend_2() {
+    return com ? com->line_blend_2 : g_line_blend_2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_line_blend_1(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_line_blend_1 = v;
+    if (com) com->line_blend_1 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_line_blend_1() {
+    return com ? com->line_blend_1 : g_line_blend_1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_line_blend_split(int n) {
+    if (n < 1) n = 1;
+    if (n > 64) n = 64;
+    g_line_blend_split = n;
+    if (com) com->line_blend_split = n;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_line_blend_split() {
+    return com ? com->line_blend_split : g_line_blend_split;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_line_blend_3(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_line_blend_3 = v;
+    if (com) com->line_blend_3 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_line_blend_3() {
+    return com ? com->line_blend_3 : g_line_blend_3;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_line_blend_split_2(int n) {
+    if (n < 1) n = 1;
+    if (n > 64) n = 64;
+    g_line_blend_split_2 = n;
+    if (com) com->line_blend_split_2 = n;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_line_blend_split_2() {
+    return com ? com->line_blend_split_2 : g_line_blend_split_2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_color_space(int space) {
+    g_color_space = (space == 1) ? 1 : 0;
+    Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
+    if (com) {
+        com->color_to_line();
+        request_redraw();
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_color_space() {
+    return (Col::active_space == Col::OklabSphere) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_sphere_walk(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 10.0) v = 10.0;
+    g_sphere_walk = v;
+    if (com) com->sphere_walk = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_sphere_walk() {
+    return com ? com->sphere_walk : g_sphere_walk;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -644,36 +773,142 @@ double femton_get_color_dist_th() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_refract_len(double v) {
-    if (v < 0.1) v = 0.1;
-    if (v > 10.0) v = 10.0;
-    g_refract_len_px = v;
+void femton_set_ev_quant_scale(double v) {
+    if (v < 0.05) v = 0.05;
+    if (v > 20.0) v = 20.0;
+    g_ev_quant_scale = v;
     if (com) {
-        com->refract_len_px = v;
-        com->ev_quant = (v * com->units_per_pixel) / 10.0;
-        com->ar_quant = com->ev_quant * com->ev_quant;
+        com->ev_quant_scale = v;
+        com->recompute_resolution();
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_ev_quant_scale() {
+    return com ? com->ev_quant_scale : g_ev_quant_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_refract_len(double v) {
+    if (v < 0.2) v = 0.2;
+    if (v > 200.0) v = 200.0;
+    g_refract_q = v;
+    if (com) {
+        com->refract_q = v;
+        com->recompute_resolution();
     }
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_refract_len() {
-    return com ? com->refract_len_px : g_refract_len_px;
+    return com ? com->refract_q : g_refract_q;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_min_edge_len(double v) {
     if (v < 0.0) v = 0.0;
-    if (v > 10.0) v = 10.0;
-    g_min_edge_len_px = v;
+    if (v > 100.0) v = 100.0;
+    g_min_edge_q = v;
     if (com) {
-        double units = v * com->units_per_pixel;
-        com->min_edge_length_sq = units * units;
+        com->min_edge_q = v;
+        com->recompute_resolution();
     }
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_min_edge_len() {
-    return g_min_edge_len_px;
+    return com ? com->min_edge_q : g_min_edge_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_blend_len(double v) {
+    if (v < 0.5) v = 0.5;
+    if (v > 300.0) v = 300.0;
+    g_blend_q = v;
+    if (com) com->blend_q = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_blend_len() {
+    return com ? com->blend_q : g_blend_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_mix_len(double v) {
+    if (v < 0.5) v = 0.5;
+    if (v > 300.0) v = 300.0;
+    g_mix_q = v;
+    if (com) com->mix_q = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_mix_len() {
+    return com ? com->mix_q : g_mix_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_ngh(int v) {
+    if (v < 1) v = 1;
+    if (v > 64) v = 64;
+    g_automata_ngh = v;
+    if (com) com->automata_ngh = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_ngh() {
+    return com ? com->automata_ngh : g_automata_ngh;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_ngh2(int v) {
+    if (v < 1) v = 1;
+    if (v > 256) v = 256;
+    g_automata_ngh2 = v;
+    if (com) com->automata_ngh2 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_ngh2() {
+    return com ? com->automata_ngh2 : g_automata_ngh2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_v3_scale(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 20.0) v = 20.0;
+    g_automata_v3_scale = v;
+    if (com) com->automata_v3_scale = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_v3_scale() {
+    return com ? com->automata_v3_scale : g_automata_v3_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_v0_scale(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 10.0) v = 10.0;
+    g_automata_v0_scale = v;
+    if (com) com->automata_v0_scale = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_v0_scale() {
+    return com ? com->automata_v0_scale : g_automata_v0_scale;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_damp(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 5.0) v = 5.0;
+    g_automata_damp = v;
+    if (com) com->automata_damp = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_damp() {
+    return com ? com->automata_damp : g_automata_damp;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -692,6 +927,7 @@ EMSCRIPTEN_KEEPALIVE
 void femton_prepare_frame() {
     if (!com) return;
     com->waste();
+    com->color_to_line();
     rebuild_selectables();
 
     g_surface_buf.clear();
@@ -755,7 +991,11 @@ void femton_prepare_frame() {
         push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
 
         float ew[3] = { (float)t.ea().w, (float)t.eb().w, (float)t.ec().w };
-        float nw[3] = { (float)na.w(), (float)nb.w(), (float)nc.w() };
+        float jw[3] = {
+            t.ea().j ? (float)t.ea().j->w : 0.0f,
+            t.eb().j ? (float)t.eb().j->w : 0.0f,
+            t.ec().j ? (float)t.ec().j->w : 0.0f
+        };
 
         auto push_ev = [&](Vec2 const& p, Col const& col, uint32_t lbl) {
             EdgeVertex ev;
@@ -767,7 +1007,7 @@ void femton_prepare_frame() {
             ev.v1[0] = (float)pb.x; ev.v1[1] = (float)pb.y; ev.v1[2] = 0.0f;
             ev.v2[0] = (float)pc.x; ev.v2[1] = (float)pc.y; ev.v2[2] = 0.0f;
             ev.ew[0] = ew[0]; ev.ew[1] = ew[1]; ev.ew[2] = ew[2];
-            ev.nw[0] = nw[0]; ev.nw[1] = nw[1]; ev.nw[2] = nw[2];
+            ev.nw[0] = jw[0]; ev.nw[1] = jw[1]; ev.nw[2] = jw[2];
             g_edges_buf.push_back(ev);
         };
 

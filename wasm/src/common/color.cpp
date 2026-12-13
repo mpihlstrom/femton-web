@@ -3,6 +3,8 @@
 #include "util.h"
 #include <cmath>
 
+Col::ColorSpace Col::active_space = Col::OklabSphere;
+
 const Col Col::Red(1,0,0), Col::Yellow(1,1,0), Col::Green(0,1,0), Col::Cyan(0,1,1), Col::Blue(0,0,1), Col::Magenta(1,0,1), Col::White(1,1,1),  Col::Black(0,0,0);
 const Col Col::Orange(1,0.5,0);
 const Col Col::Gray(0.5,0.5,0.5);
@@ -52,10 +54,278 @@ inline void rgb_to_lab(double r, double g, double b, double& L, double& A, doubl
     B = 200.0 * (fy - fz);
 }
 
+inline double lab_finv(double f) {
+    constexpr double DELTA = 6.0 / 29.0;
+    constexpr double INV_KAPPA = 108.0 / 841.0; // 3 * (6/29)^2
+    constexpr double OFFSET = 4.0 / 29.0;
+    return (f > DELTA) ? (f * f * f) : (INV_KAPPA * (f - OFFSET));
+}
+
+inline double linear_to_srgb(double c) {
+    if (c <= 0.0) return 0.0;
+    if (c >= 1.0) return 1.0;
+    return (c <= 0.0031308) ? (12.92 * c) : (1.055 * std::pow(c, 1.0 / 2.4) - 0.055);
+}
+
+inline void lab_to_linear_rgb(double L, double A, double B, double& rl, double& gl, double& bl) {
+    double fy = (L + 16.0) / 116.0;
+    double fx = fy + A / 500.0;
+    double fz = fy - B / 200.0;
+
+    double X = 0.95047 * lab_finv(fx);
+    double Y = 1.00000 * lab_finv(fy);
+    double Z = 1.08883 * lab_finv(fz);
+
+    rl =  3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z;
+    gl = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z;
+    bl =  0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z;
+}
+
+inline bool in_unit_gamut(double r, double g, double b) {
+    return r >= 0.0 && r <= 1.0 && g >= 0.0 && g <= 1.0 && b >= 0.0 && b <= 1.0;
+}
+
+// --- Oklab (Bjorn Ottosson, 2020) and radial sRGB-gamut -> unit sphere B^3 bijection ---
+
+constexpr double OKLAB_L_CENTER = 0.5;
+constexpr double OKLAB_CHROMA_SCALE = 1.6; // balances a,b radius with L in [-0.5, 0.5]
+
+inline void rgb_to_oklab(double r, double g, double b, double& L, double& A, double& B) {
+    double rl = srgb_to_linear(r);
+    double gl = srgb_to_linear(g);
+    double bl = srgb_to_linear(b);
+
+    double l = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl;
+    double m = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl;
+    double s = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl;
+
+    double l_ = std::cbrt(l > 0.0 ? l : 0.0);
+    double m_ = std::cbrt(m > 0.0 ? m : 0.0);
+    double s_ = std::cbrt(s > 0.0 ? s : 0.0);
+
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+    A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+    B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+}
+
+inline void oklab_to_linear_rgb(double L, double A, double B, double& rl, double& gl, double& bl) {
+    double l_ = L + 0.3963377774 * A + 0.2158037573 * B;
+    double m_ = L - 0.1055613458 * A - 0.0638541728 * B;
+    double s_ = L - 0.0894841775 * A - 1.2914855480 * B;
+
+    double l = l_ * l_ * l_;
+    double m = m_ * m_ * m_;
+    double s = s_ * s_ * s_;
+
+    rl = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    gl = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+}
+
+// Exact distance from neutral gray center (L=0.5, 0, 0) along unit ray (dx, dy, dz)
+// in scaled Oklab coords (L - 0.5, CHROMA_SCALE * a, CHROMA_SCALE * b) to the sRGB gamut boundary.
+inline double oklab_gamut_radius(double dx, double dy, double dz) {
+    constexpr double INV_CS = 1.0 / OKLAB_CHROMA_SCALE;
+    double hi = 0.65;
+    double adx = std::fabs(dx);
+    if (adx > 1e-6) {
+        double hiL = 0.5 / adx;
+        if (hiL < hi) hi = hiL;
+    }
+    double d_ab = std::sqrt(dy * dy + dz * dz);
+    if (d_ab > 1e-6) {
+        double hiAB = (0.36 * OKLAB_CHROMA_SCALE) / d_ab;
+        if (hiAB < hi) hi = hiAB;
+    }
+    double lo = 0.0;
+    for (int iter = 0; iter < 14; ++iter) {
+        double mid = 0.5 * (lo + hi);
+        double L = OKLAB_L_CENTER + mid * dx;
+        double A = mid * dy * INV_CS;
+        double B = mid * dz * INV_CS;
+        double rl, gl, bl;
+        oklab_to_linear_rgb(L, A, B, rl, gl, bl);
+        if (in_unit_gamut(rl, gl, bl)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
 } // namespace
 
 void Col::to_lab(double& L, double& A, double& B) const {
     rgb_to_lab(r * a, g * a, b * a, L, A, B);
+}
+
+void Col::to_oklab_sphere(double& x, double& y, double& z) const {
+    double L, A, B;
+    rgb_to_oklab(r * a, g * a, b * a, L, A, B);
+    double vx = L - OKLAB_L_CENTER;
+    double vy = A * OKLAB_CHROMA_SCALE;
+    double vz = B * OKLAB_CHROMA_SCALE;
+    double len = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (len < 1e-12) {
+        x = y = z = 0.0;
+        return;
+    }
+    double inv_len = 1.0 / len;
+    double dx = vx * inv_len;
+    double dy = vy * inv_len;
+    double dz = vz * inv_len;
+    double R = oklab_gamut_radius(dx, dy, dz);
+    if (R < 1e-9) {
+        x = y = z = 0.0;
+        return;
+    }
+    double u_len = len / R;
+    if (u_len > 1.0) u_len = 1.0;
+    x = dx * u_len;
+    y = dy * u_len;
+    z = dz * u_len;
+}
+
+Col Col::from_oklab_sphere(double x, double y, double z, double alpha, double walk_sigma) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    double r = std::sqrt(x * x + y * y + z * z);
+    if (r < 1e-12) {
+        double rl, gl, bl;
+        oklab_to_linear_rgb(OKLAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+
+    double dx = x / r;
+    double dy = y / r;
+    double dz = z / r;
+    double overshoot = 0.0;
+    if (r > 1.0) {
+        overshoot = r - 1.0;
+        r = 1.0;
+    }
+
+    // Proportional tangent random drift along the sphere surface when clamped (r > 1.0):
+    // angular drift scales with overshoot = (r - 1.0) * walk_sigma.
+    if (walk_sigma > 0.0 && overshoot > 0.0) {
+        // Build orthonormal tangent basis (e1, e2) perpendicular to d = (dx, dy, dz)
+        double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
+        double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
+        double az = 0.0;
+        // e1 = normalize(d x a)
+        double e1x = dy * az - dz * ay;
+        double e1y = dz * ax - dx * az;
+        double e1z = dx * ay - dy * ax;
+        double e1l = std::sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+        if (e1l > 1e-12) {
+            e1x /= e1l; e1y /= e1l; e1z /= e1l;
+            // e2 = d x e1
+            double e2x = dy * e1z - dz * e1y;
+            double e2y = dz * e1x - dx * e1z;
+            double e2z = dx * e1y - dy * e1x;
+
+            double theta = rand_uni() * (2.0 * M_PI);
+            double ct = std::cos(theta);
+            double st = std::sin(theta);
+            double tx = e1x * ct + e2x * st;
+            double ty = e1y * ct + e2y * st;
+            double tz = e1z * ct + e2z * st;
+
+            double ang = overshoot * walk_sigma * (0.5 + rand_uni());
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+            }
+        }
+    }
+
+    double R = oklab_gamut_radius(dx, dy, dz);
+    double rad = r * R;
+    double L = OKLAB_L_CENTER + rad * dx;
+    double A = rad * dy / OKLAB_CHROMA_SCALE;
+    double B = rad * dz / OKLAB_CHROMA_SCALE;
+    double rl, gl, bl;
+    oklab_to_linear_rgb(L, A, B, rl, gl, bl);
+    return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+}
+
+void Col::to_space(double& c0, double& c1, double& c2) const {
+    if (active_space == OklabSphere) {
+        to_oklab_sphere(c0, c1, c2);
+    } else {
+        to_lab(c0, c1, c2);
+    }
+}
+
+Col Col::from_space(double c0, double c1, double c2, double alpha, double walk_sigma) {
+    if (active_space == OklabSphere) {
+        return from_oklab_sphere(c0, c1, c2, alpha, walk_sigma);
+    }
+    return from_lab(c0, c1, c2, alpha);
+}
+
+Col Col::lerp_space(Col const& c0, Col const& c1, double t, double walk_sigma) {
+    double a0, a1, a2, b0, b1, b2;
+    c0.to_space(a0, a1, a2);
+    c1.to_space(b0, b1, b2);
+    double s = 1.0 - t;
+    return from_space(
+        a0 * s + b0 * t,
+        a1 * s + b1 * t,
+        a2 * s + b2 * t,
+        c0.a * s + c1.a * t,
+        walk_sigma
+    );
+}
+
+Col Col::from_lab(double L, double A, double B, double alpha) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    if (L <= 0.0) return Col(0.0, 0.0, 0.0, ca);
+    if (L >= 100.0) return Col(1.0, 1.0, 1.0, ca);
+
+    double rl, gl, bl;
+    lab_to_linear_rgb(L, A, B, rl, gl, bl);
+
+    // If out of sRGB gamut (e.g. negative extrapolation), preserve L* and hue
+    // by binary-searching the maximum in-gamut chroma scale s in [0, 1].
+    if (!in_unit_gamut(rl, gl, bl)) {
+        double lo = 0.0, hi = 1.0;
+        for (int iter = 0; iter < 12; ++iter) {
+            double mid = 0.5 * (lo + hi);
+            double tr, tg, tb;
+            lab_to_linear_rgb(L, A * mid, B * mid, tr, tg, tb);
+            if (in_unit_gamut(tr, tg, tb)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lab_to_linear_rgb(L, A * lo, B * lo, rl, gl, bl);
+    }
+
+    return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+}
+
+Col Col::lerp_lab(Col const& c0, Col const& c1, double t) {
+    double L0, A0, B0, L1, A1, B1;
+    c0.to_lab(L0, A0, B0);
+    c1.to_lab(L1, A1, B1);
+    double s = 1.0 - t;
+    return Col::from_lab(
+        L0 * s + L1 * t,
+        A0 * s + A1 * t,
+        B0 * s + B1 * t,
+        c0.a * s + c1.a * t
+    );
 }
 
 double Col::i() const {
@@ -79,8 +349,13 @@ double Col::dist_2015(Col const& s) const {
     );
 }
 
-// Perceptually uniform CIELAB Lightness L* normalized to [0, 1]
+// Perceptually uniform lightness normalized to [0, 1] (matches active_space)
 double Col::intensity() const {
+    if (active_space == OklabSphere) {
+        double L, A, B;
+        rgb_to_oklab(r * a, g * a, b * a, L, A, B);
+        return L < 0.0 ? 0.0 : (L > 1.0 ? 1.0 : L);
+    }
     double rl = srgb_to_linear(r * a);
     double gl = srgb_to_linear(g * a);
     double bl = srgb_to_linear(b * a);
@@ -106,12 +381,24 @@ bool Col::operator==(Col const& b) const {
     return dist(b) < 0.0001;
 }
 
-// CIE76 (Delta E 1976) perceptual color distance in CIELAB (~0..259 for sRGB)
+// Perceptual color distance matching active_space:
+//  - OklabSphere: Euclidean distance in unit sphere B^3 scaled by 50 (diameter = 100.0, isotropic!)
+//  - CieLab:      CIE76 Delta E in CIELAB (~0..259 for sRGB)
 double Col::dist(Col const& s) const {
     double r1 = r * a, g1 = g * a, b1 = b * a;
     double r2 = s.r * s.a, g2 = s.g * s.a, b2 = s.b * s.a;
     if (r1 == r2 && g1 == g2 && b1 == b2)
         return 0.0;
+
+    if (active_space == OklabSphere) {
+        double x1, y1, z1, x2, y2, z2;
+        to_oklab_sphere(x1, y1, z1);
+        s.to_oklab_sphere(x2, y2, z2);
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double dz = z2 - z1;
+        return 50.0 * std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
 
     double L1, A1, B1, L2, A2, B2;
     rgb_to_lab(r1, g1, b1, L1, A1, B1);

@@ -25,8 +25,6 @@ export type ToolIdValue = (typeof ToolId)[keyof typeof ToolId];
 export const MoveMode = {
   Concur: 0,
   Consec: 2,
-  KineticDelaunay: 3,
-  Hybrid: 4,
 } as const;
 
 export type MoveModeValue = (typeof MoveMode)[keyof typeof MoveMode];
@@ -121,6 +119,20 @@ interface FemtonWasmModule {
   _femton_get_iteration_count(): number;
   _femton_set_automata_mode(mode: number): void;
   _femton_get_automata_mode(): number;
+  _femton_set_line_blend_2(v: number): void;
+  _femton_get_line_blend_2(): number;
+  _femton_set_line_blend_1(v: number): void;
+  _femton_get_line_blend_1(): number;
+  _femton_set_line_blend_3(v: number): void;
+  _femton_get_line_blend_3(): number;
+  _femton_set_line_blend_split(n: number): void;
+  _femton_get_line_blend_split(): number;
+  _femton_set_line_blend_split_2(n: number): void;
+  _femton_get_line_blend_split_2(): number;
+  _femton_set_color_space(space: number): void;
+  _femton_get_color_space(): number;
+  _femton_set_sphere_walk(v: number): void;
+  _femton_get_sphere_walk(): number;
   _femton_get_contour_count(): number;
   _femton_set_tip_mode(mode: number): void;
   _femton_get_tip_mode(): number;
@@ -131,10 +143,26 @@ interface FemtonWasmModule {
   _femton_get_merge_color_dist_th(): number;
   _femton_set_color_dist_th(v: number): void;
   _femton_get_color_dist_th(): number;
+  _femton_set_ev_quant_scale(v: number): void;
+  _femton_get_ev_quant_scale(): number;
   _femton_set_refract_len(v: number): void;
   _femton_get_refract_len(): number;
   _femton_set_min_edge_len(v: number): void;
   _femton_get_min_edge_len(): number;
+  _femton_set_blend_len(v: number): void;
+  _femton_get_blend_len(): number;
+  _femton_set_mix_len(v: number): void;
+  _femton_get_mix_len(): number;
+  _femton_set_automata_ngh(v: number): void;
+  _femton_get_automata_ngh(): number;
+  _femton_set_automata_ngh2(v: number): void;
+  _femton_get_automata_ngh2(): number;
+  _femton_set_automata_v3_scale(v: number): void;
+  _femton_get_automata_v3_scale(): number;
+  _femton_set_automata_v0_scale(v: number): void;
+  _femton_get_automata_v0_scale(): number;
+  _femton_set_automata_damp(v: number): void;
+  _femton_get_automata_damp(): number;
   _femton_set_color_render_mode(mode: number): void;
   _femton_get_color_render_mode(): number;
 
@@ -209,8 +237,6 @@ export class FemtonEngine {
   getMoveMode(): MoveModeValue {
     const m = this.mod._femton_get_move_mode();
     if (m === 2) return MoveMode.Consec;
-    if (m === 3) return MoveMode.KineticDelaunay;
-    if (m === 4) return MoveMode.Hybrid;
     return MoveMode.Concur;
   }
 
@@ -409,12 +435,68 @@ export class FemtonEngine {
     return this.mod._femton_get_iteration_count();
   }
 
-  setAutomataMode(mode: 0 | 1 | 2): void {
+  setAutomataMode(mode: 0 | 1 | 2 | 3): void {
     this.mod._femton_set_automata_mode(mode);
   }
 
-  getAutomataMode(): 0 | 1 | 2 {
-    return this.mod._femton_get_automata_mode() as 0 | 1 | 2;
+  getAutomataMode(): 0 | 1 | 2 | 3 {
+    return this.mod._femton_get_automata_mode() as 0 | 1 | 2 | 3;
+  }
+
+  setLineBlend2(v: number): void {
+    this.mod._femton_set_line_blend_2(v);
+  }
+
+  getLineBlend2(): number {
+    return this.mod._femton_get_line_blend_2();
+  }
+
+  setLineBlend1(v: number): void {
+    this.mod._femton_set_line_blend_1(v);
+  }
+
+  getLineBlend1(): number {
+    return this.mod._femton_get_line_blend_1();
+  }
+
+  setLineBlend3(v: number): void {
+    this.mod._femton_set_line_blend_3(v);
+  }
+
+  getLineBlend3(): number {
+    return this.mod._femton_get_line_blend_3();
+  }
+
+  setLineBlendSplit(n: number): void {
+    this.mod._femton_set_line_blend_split(n);
+  }
+
+  getLineBlendSplit(): number {
+    return this.mod._femton_get_line_blend_split();
+  }
+
+  setLineBlendSplit2(n: number): void {
+    this.mod._femton_set_line_blend_split_2(n);
+  }
+
+  getLineBlendSplit2(): number {
+    return this.mod._femton_get_line_blend_split_2();
+  }
+
+  setColorSpace(space: 0 | 1): void {
+    this.mod._femton_set_color_space(space);
+  }
+
+  getColorSpace(): 0 | 1 {
+    return this.mod._femton_get_color_space() as 0 | 1;
+  }
+
+  setSphereWalk(v: number): void {
+    this.mod._femton_set_sphere_walk(v);
+  }
+
+  getSphereWalk(): number {
+    return this.mod._femton_get_sphere_walk();
   }
 
   getContourCount(): number {
@@ -457,6 +539,14 @@ export class FemtonEngine {
     return this.mod._femton_get_color_dist_th();
   }
 
+  setEvQuantScale(v: number): void {
+    this.mod._femton_set_ev_quant_scale(v);
+  }
+
+  getEvQuantScale(): number {
+    return this.mod._femton_get_ev_quant_scale();
+  }
+
   setRefractLen(v: number): void {
     this.mod._femton_set_refract_len(v);
   }
@@ -471,6 +561,62 @@ export class FemtonEngine {
 
   getMinEdgeLen(): number {
     return this.mod._femton_get_min_edge_len();
+  }
+
+  setBlendLen(v: number): void {
+    this.mod._femton_set_blend_len(v);
+  }
+
+  getBlendLen(): number {
+    return this.mod._femton_get_blend_len();
+  }
+
+  setMixLen(v: number): void {
+    this.mod._femton_set_mix_len(v);
+  }
+
+  getMixLen(): number {
+    return this.mod._femton_get_mix_len();
+  }
+
+  setAutomataNgh(v: number): void {
+    this.mod._femton_set_automata_ngh(v);
+  }
+
+  getAutomataNgh(): number {
+    return this.mod._femton_get_automata_ngh();
+  }
+
+  setAutomataNgh2(v: number): void {
+    this.mod._femton_set_automata_ngh2(v);
+  }
+
+  getAutomataNgh2(): number {
+    return this.mod._femton_get_automata_ngh2();
+  }
+
+  setAutomataV3Scale(v: number): void {
+    this.mod._femton_set_automata_v3_scale(v);
+  }
+
+  getAutomataV3Scale(): number {
+    return this.mod._femton_get_automata_v3_scale();
+  }
+
+  setAutomataV0Scale(v: number): void {
+    this.mod._femton_set_automata_v0_scale(v);
+  }
+
+  getAutomataV0Scale(): number {
+    return this.mod._femton_get_automata_v0_scale();
+  }
+
+  setAutomataDamp(v: number): void {
+    this.mod._femton_set_automata_damp(v);
+  }
+
+  getAutomataDamp(): number {
+    return this.mod._femton_get_automata_damp();
   }
 
   setColorRenderMode(mode: 0 | 1 | 2): void {

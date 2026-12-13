@@ -7,6 +7,13 @@
 
 struct Col : Vec3 {
 
+    enum ColorSpace {
+        CieLab = 0,
+        OklabSphere = 1
+    };
+
+    static ColorSpace active_space;
+
     static const Col Red, Yellow, Green, Cyan, Blue, Magenta, Black, White, Orange, Gray;
 
     Col() : a(1.0) {}
@@ -28,6 +35,13 @@ struct Col : Vec3 {
     double dist(Col const& b) const;
     double dist_2015(Col const& b) const;
     void to_lab(double& L, double& A, double& B) const;
+    static Col from_lab(double L, double A, double B, double alpha = 1.0);
+    static Col lerp_lab(Col const& c0, Col const& c1, double t);
+    void to_oklab_sphere(double& x, double& y, double& z) const;
+    static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, double walk_sigma = 0.0);
+    void to_space(double& c0, double& c1, double& c2) const;
+    static Col from_space(double c0, double c1, double c2, double alpha = 1.0, double walk_sigma = 0.0);
+    static Col lerp_space(Col const& a, Col const& b, double t, double walk_sigma = 0.0);
     Uint32 to32() const;
     double intensity() const;
     double intensity_2015() const;

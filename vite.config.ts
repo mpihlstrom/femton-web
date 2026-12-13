@@ -9,12 +9,14 @@ export default defineConfig({
       name: 'reload-on-wasm-rebuild',
       configureServer(server) {
         const wasmPath = path.resolve(__dirname, 'public/femton.wasm');
-        server.watcher.add(wasmPath);
-        server.watcher.on('change', (file) => {
+        server.watcher.add(path.resolve(__dirname, 'public'));
+        const onWasmChange = (file: string) => {
           if (path.resolve(file) === wasmPath) {
             server.ws.send({ type: 'full-reload' });
           }
-        });
+        };
+        server.watcher.on('change', onWasmChange);
+        server.watcher.on('add', onWasmChange);
 
         // Dev-server endpoint to save Run frames directly to data/frames/<run>/<name> without browser download prompts
         server.middlewares.use('/api/save-frame', (req, res, next) => {
@@ -85,5 +87,9 @@ export default defineConfig({
   server: {
     port: 5173,
     open: false,
+    watch: {
+      usePolling: true,
+      interval: 250,
+    },
   },
 });

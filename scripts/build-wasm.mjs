@@ -33,7 +33,6 @@ const relSources = [
   'complex/image_mesh.cpp',
   'complex/moveconcur.cpp',
   'complex/moveconsec.cpp',
-  'complex/movekinetic.cpp',
   'complex/node.cpp',
   'complex/trigon.cpp',
   'camera.cpp',

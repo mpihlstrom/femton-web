@@ -49,10 +49,9 @@ void Brush::motion(Vec2 v_scr)
 void Brush::treat_canvas()
 {
     com->color_to_line();
-    if (com->move_mode != Complex::KineticDelaunay && com->move_mode != Complex::Hybrid) {
-        com->delaunify();
-    }
+    com->delaunify();
     com->purge();
+    com->color_to_line();
     request_redraw();
 }
 
@@ -110,14 +109,16 @@ void Brush::blend()
 
 void Brush::mix()
 {
-    double s = std::max(-1.0, std::min(1.0, mix_intensity)); // 1 - q (negative extrapolates)
+    double s = std::max(-1.0, std::min(1.0, mix_intensity)); // 1 - q (negative extrapolates in active space)
     double c_mix = std::max(-1.0, std::min(1.0, mix_contour));
+    const double walk = 0.0; // Proportional surface clamp drift is automata-only
 
     double r_can = view->uni_can_s(radius);
     auto m_can = view->scr_can_p(cursor);
 
     if (s != 0.0) {
-        std::vector<Edge*> star_edges;
+        struct StarSample { Edge* e; double c0, c1, c2, alpha; };
+        std::vector<StarSample> star_edges;
 
         for (auto n : com->ns) {
             if ((n->p() - m_can).l2() > r_can)
@@ -125,7 +126,7 @@ void Brush::mix()
 
             star_edges.clear();
             double w_sum = 0.0;
-            double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+            double s0 = 0.0, s1 = 0.0, s2 = 0.0, sa = 0.0;
 
             for (auto e : *n) {
                 if (!e->t || e->t->invalid())
@@ -141,11 +142,13 @@ void Brush::mix()
                 double w_e = a_next + a_prev;
                 if (w_e <= 0.0) continue;
 
-                star_edges.push_back(e);
+                double c0, c1, c2;
+                e->c.to_space(c0, c1, c2);
+                star_edges.push_back({ e, c0, c1, c2, e->c.a });
                 w_sum += w_e;
-                sr += e->c.r * w_e;
-                sg += e->c.g * w_e;
-                sb += e->c.b * w_e;
+                s0 += c0 * w_e;
+                s1 += c1 * w_e;
+                s2 += c2 * w_e;
                 sa += e->c.a * w_e;
             }
 
@@ -153,17 +156,22 @@ void Brush::mix()
                 continue;
 
             double inv_w = 1.0 / w_sum;
-            Col star_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
+            double m0 = s0 * inv_w, m1 = s1 * inv_w, m2 = s2 * inv_w, ma = sa * inv_w;
+            double q = 1.0 - s;
 
-            for (auto e : star_edges) {
-                Col c = Col::lerp(e->c, star_col, s);
-                c.clamp();
-                e->c = c;
+            for (auto const& st : star_edges) {
+                st.e->c = Col::from_space(
+                    st.c0 * q + m0 * s,
+                    st.c1 * q + m1 * s,
+                    st.c2 * q + m2 * s,
+                    st.alpha * q + ma * s,
+                    walk
+                );
             }
         }
     }
 
-    // Contour-tangential mixing: if e is a contour edge, also blend/extrapolate e->c toward/away from e->nxt->c
+    // Contour-tangential mixing in active color space: if e is a contour edge, blend/extrapolate e->c toward/away from e->nxt->c
     if (c_mix != 0.0) {
         std::vector<std::pair<Edge*, Col>> updates;
         for (auto n : com->ns) {
@@ -176,9 +184,7 @@ void Brush::mix()
                     continue;
                 if (!e->nxt || e->nxt->n->type == Node::Padding)
                     continue;
-                Col c = Col::lerp(e->c, e->nxt->c, c_mix);
-                c.clamp();
-                updates.emplace_back(e, c);
+                updates.emplace_back(e, Col::lerp_space(e->c, e->nxt->c, c_mix, walk));
             }
         }
         for (auto& u : updates) {

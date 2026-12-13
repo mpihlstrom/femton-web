@@ -146,7 +146,7 @@ void Complex::create_contours() {
 Tri* Contour::t() { return cntr[0]->t; }
 
 static inline bool is_interior_line_edge(Edge const* e) {
-    return e && e->j && !epadding(e) && !jpadding(e) && e->line();
+    return e && e->j && !epadding(e) && !jpadding(e) && e->quasi_line();
 }
 
 // Planar half-edge "face-wall" successor around B = cur->nxt->n:
