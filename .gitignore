@@ -2,6 +2,7 @@ node_modules/
 dist/
 public/femton.js
 public/femton.wasm
+public/femton.wasm.tmp*
 .DS_Store
 data/
 public/presets/cameraman_2015.qua

@@ -90,6 +90,8 @@ public:
     double w_; //make private?
     Vec2 g_;
     double contrast;
+    mutable int scratch_stamp = 0;
+    mutable int scratch_idx = -1;
 };
 
 typedef std::list<Node*> Nodes;

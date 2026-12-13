@@ -16,10 +16,10 @@ struct Edge {
 	Edge* snxt() const { return prv->j; }
     Edge* sprv() const { return j->nxt; }
     Vec2 v() const;
-    bool line() const;        // Directed half-edge line: w > 0 (d_ae > color_dist_th)
-    bool half_line() const;   // Full-edge half-line:  line() XOR j->line()
-    bool quasi_line() const;  // Full-edge quasi-line: line() OR  j->line()
-    bool full_line() const;   // Full-edge full-line:  line() AND j->line()
+    inline bool line() const { return w > 0.0; }                             // Directed half-edge line: w > 0
+    inline bool half_line() const { bool a = w > 0.0, b = j && j->w > 0.0; return a != b; }
+    inline bool quasi_line() const { return w > 0.0 || (j && j->w > 0.0); }  // Full-edge quasi-line: line() OR j->line()
+    inline bool full_line() const { return w > 0.0 && j && j->w > 0.0; }     // Full-edge full-line:  line() AND j->line()
 
 	void link(Edge* e);
     void operator^=(double w);
@@ -47,36 +47,35 @@ struct Edge {
 
     Contour *cntr;
     int cntr_index;
+    mutable int scratch_stamp = 0;
+    mutable int scratch_idx = -1;
 };
 
 
 struct Edge_iterator {
-    Edge_iterator() : first(true), e(0) {}
-    Edge_iterator(Edge_iterator const& i) : first(i.first), e(i.e) {}
-    Edge_iterator(Edge* e) : first(true), e(e) {}
-    bool operator!=(Edge_iterator const& i) const;
-    bool operator==(Edge_iterator const& i) const;
-    Edge* operator*() const { return e; }
-
-    virtual Edge_iterator const& operator++() = 0;
-    virtual Edge_iterator const& operator--() = 0;
+    inline Edge_iterator() : first(true), e(0) {}
+    inline Edge_iterator(Edge_iterator const& i) : first(i.first), e(i.e) {}
+    inline Edge_iterator(Edge* e) : first(true), e(e) {}
+    inline bool operator!=(Edge_iterator const& i) const { return e != i.e || first == i.first; }
+    inline bool operator==(Edge_iterator const& i) const { return e == i.e && first != i.first; }
+    inline Edge* operator*() const { return e; }
 protected:
     bool first;
     Edge* e;
 };
 
 struct Node_iterator : Edge_iterator {
-    Node_iterator() {}
-    Node_iterator(Edge_iterator const& i) : Edge_iterator(i) {}
-    Node_iterator(Edge* e) : Edge_iterator(e) {}
-    Edge_iterator const&  operator++();
-    Edge_iterator const&  operator--();
+    inline Node_iterator() {}
+    inline Node_iterator(Edge_iterator const& i) : Edge_iterator(i) {}
+    inline Node_iterator(Edge* e) : Edge_iterator(e) {}
+    inline Node_iterator const& operator++() { e = e->prv->j; first = false; return *this; }
+    inline Node_iterator const& operator--() { e = e->j->nxt; first = false; return *this; }
 };
 
 struct Trigon_iterator : Edge_iterator {
-    Trigon_iterator() {}
-    Trigon_iterator(Edge_iterator const& i) : Edge_iterator(i) {}
-    Trigon_iterator(Edge* e) : Edge_iterator(e) {}
-    Edge_iterator const&  operator++();
-    Edge_iterator const&  operator--();
+    inline Trigon_iterator() {}
+    inline Trigon_iterator(Edge_iterator const& i) : Edge_iterator(i) {}
+    inline Trigon_iterator(Edge* e) : Edge_iterator(e) {}
+    inline Trigon_iterator const& operator++() { e = e->nxt; first = false; return *this; }
+    inline Trigon_iterator const& operator--() { e = e->prv; first = false; return *this; }
 };

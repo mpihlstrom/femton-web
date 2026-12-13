@@ -527,6 +527,7 @@ int femton_get_selected_id() {
 EMSCRIPTEN_KEEPALIVE
 void femton_delaunify(int constrained) {
     if (!com) return;
+    com->color_to_line();
     com->delaunify(constrained != 0);
     com->color_to_line();
     request_redraw();
@@ -550,8 +551,8 @@ void femton_automata() {
 EMSCRIPTEN_KEEPALIVE
 void femton_process() {
     if (!com) return;
+    com->color_to_line();
     if (com->do_mix) {
-        com->color_to_line();
         com->mix_global();
         com->color_to_line();
     }
@@ -567,6 +568,7 @@ void femton_process() {
 EMSCRIPTEN_KEEPALIVE
 int femton_sederberg(int converged) {
     if (!com) return 0;
+    com->color_to_line();
     com->last_delaunay_flips = 0;
     int flips = converged ? com->lawson(false) : com->lawson_simple(false);
     com->color_to_line();

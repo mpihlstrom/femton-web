@@ -48,6 +48,7 @@ const outWasm = path.join(outDir, 'femton.wasm');
 
 const compileFlags = [
   optFlag,
+  ...(!fastMode ? ['-flto'] : []),
   '-std=c++17',
   `-I${wasmSrc}`,
   `-I${wasmInc}`,
@@ -59,6 +60,7 @@ const compileFlags = [
 
 const linkFlags = [
   optFlag,
+  ...(!fastMode ? ['-flto'] : []),
   '-sMODULARIZE=1',
   '-sEXPORT_ES6=1',
   '-sEXPORT_NAME=createFemtonModule',

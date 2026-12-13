@@ -22,17 +22,57 @@ Uint32 Col::to32() const {
 
 namespace {
 
+constexpr int SRGB_LUT_N = 512;
+constexpr int CBRT_LUT_N = 1024;
+float g_srgb_to_lin_lut[SRGB_LUT_N + 1];
+float g_lin_to_srgb_lut[SRGB_LUT_N + 1]; // indexed by sqrt(c) for smoothness near 0
+float g_cbrt_lut[CBRT_LUT_N + 1];        // indexed by sqrt(x) for x in [0, 1] (4 KB, L1-resident)
+bool g_srgb_lut_ready = false;
+
+inline void ensure_srgb_luts() {
+    if (g_srgb_lut_ready) return;
+    for (int i = 0; i <= SRGB_LUT_N; ++i) {
+        double x = (double)i / (double)SRGB_LUT_N;
+        g_srgb_to_lin_lut[i] = (float)((x <= 0.04045) ? (x / 12.92) : std::pow((x + 0.055) / 1.055, 2.4));
+        double c = x * x; // linear value corresponding to sqrt index x
+        g_lin_to_srgb_lut[i] = (float)((c <= 0.0031308) ? (12.92 * c) : (1.055 * std::pow(c, 1.0 / 2.4) - 0.055));
+    }
+    for (int i = 0; i <= CBRT_LUT_N; ++i) {
+        double u = (double)i / (double)CBRT_LUT_N;
+        g_cbrt_lut[i] = (float)std::cbrt(u * u); // u = sqrt(x) => cbrt(x) = u^(2/3)
+    }
+    g_srgb_lut_ready = true;
+}
+
+// Fast division-free cbrt for x in [0, 1] (~1e-6 error, 4 KB L1-resident LUT)
+inline double fast_cbrt(double x) {
+    if (x <= 0.0) return 0.0;
+    if (x > 1.0) return std::cbrt(x);
+    double f = std::sqrt(x) * (double)CBRT_LUT_N;
+    int i = (int)f;
+    if (i >= CBRT_LUT_N) return 1.0;
+    double t = f - (double)i;
+    double y0 = (double)g_cbrt_lut[i];
+    return y0 + ((double)g_cbrt_lut[i + 1] - y0) * t;
+}
+
 inline double srgb_to_linear(double c) {
     if (c <= 0.0) return 0.0;
     if (c >= 1.0) return 1.0;
-    return (c <= 0.04045) ? (c / 12.92) : std::pow((c + 0.055) / 1.055, 2.4);
+    if (c <= 0.04045) return c * (1.0 / 12.92);
+    double f = c * (double)SRGB_LUT_N;
+    int i = (int)f;
+    if (i >= SRGB_LUT_N) return 1.0;
+    double t = f - (double)i;
+    double y0 = (double)g_srgb_to_lin_lut[i];
+    return y0 + ((double)g_srgb_to_lin_lut[i + 1] - y0) * t;
 }
 
 inline double lab_f(double t) {
     constexpr double EPS = 216.0 / 24389.0;    // (6/29)^3
     constexpr double KAPPA = 841.0 / 108.0;    // 1 / (3 * (6/29)^2)
     constexpr double OFFSET = 4.0 / 29.0;
-    return (t > EPS) ? std::cbrt(t) : (KAPPA * t + OFFSET);
+    return (t > EPS) ? fast_cbrt(t) : (KAPPA * t + OFFSET);
 }
 
 inline void rgb_to_lab(double r, double g, double b, double& L, double& A, double& B) {
@@ -64,7 +104,13 @@ inline double lab_finv(double f) {
 inline double linear_to_srgb(double c) {
     if (c <= 0.0) return 0.0;
     if (c >= 1.0) return 1.0;
-    return (c <= 0.0031308) ? (12.92 * c) : (1.055 * std::pow(c, 1.0 / 2.4) - 0.055);
+    if (c <= 0.0031308) return 12.92 * c;
+    double f = std::sqrt(c) * (double)SRGB_LUT_N;
+    int i = (int)f;
+    if (i >= SRGB_LUT_N) return 1.0;
+    double t = f - (double)i;
+    double y0 = (double)g_lin_to_srgb_lut[i];
+    return y0 + ((double)g_lin_to_srgb_lut[i + 1] - y0) * t;
 }
 
 inline void lab_to_linear_rgb(double L, double A, double B, double& rl, double& gl, double& bl) {
@@ -99,9 +145,9 @@ inline void rgb_to_oklab(double r, double g, double b, double& L, double& A, dou
     double m = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl;
     double s = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl;
 
-    double l_ = std::cbrt(l > 0.0 ? l : 0.0);
-    double m_ = std::cbrt(m > 0.0 ? m : 0.0);
-    double s_ = std::cbrt(s > 0.0 ? s : 0.0);
+    double l_ = fast_cbrt(l);
+    double m_ = fast_cbrt(m);
+    double s_ = fast_cbrt(s);
 
     L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
     A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
@@ -122,9 +168,8 @@ inline void oklab_to_linear_rgb(double L, double A, double B, double& rl, double
     bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
 }
 
-// Exact distance from neutral gray center (L=0.5, 0, 0) along unit ray (dx, dy, dz)
-// in scaled Oklab coords (L - 0.5, CHROMA_SCALE * a, CHROMA_SCALE * b) to the sRGB gamut boundary.
-inline double oklab_gamut_radius(double dx, double dy, double dz) {
+// Exact bisection used once to populate the octahedral gamut LUT.
+inline double oklab_gamut_radius_exact(double dx, double dy, double dz) {
     constexpr double INV_CS = 1.0 / OKLAB_CHROMA_SCALE;
     double hi = 0.65;
     double adx = std::fabs(dx);
@@ -138,7 +183,7 @@ inline double oklab_gamut_radius(double dx, double dy, double dz) {
         if (hiAB < hi) hi = hiAB;
     }
     double lo = 0.0;
-    for (int iter = 0; iter < 14; ++iter) {
+    for (int iter = 0; iter < 16; ++iter) {
         double mid = 0.5 * (lo + hi);
         double L = OKLAB_L_CENTER + mid * dx;
         double A = mid * dy * INV_CS;
@@ -152,6 +197,76 @@ inline double oklab_gamut_radius(double dx, double dy, double dz) {
         }
     }
     return lo;
+}
+
+constexpr int GAMUT_OCT_N = 65; // 65x65 float (~16 KB, fits completely inside L1 cache)
+float g_gamut_oct_lut[GAMUT_OCT_N * GAMUT_OCT_N];
+bool g_gamut_oct_ready = false;
+
+inline void ensure_gamut_oct_lut() {
+    if (g_gamut_oct_ready) return;
+    const double inv_nm1 = 1.0 / (double)(GAMUT_OCT_N - 1);
+    for (int j = 0; j < GAMUT_OCT_N; ++j) {
+        double oy = 2.0 * (double)j * inv_nm1 - 1.0;
+        for (int i = 0; i < GAMUT_OCT_N; ++i) {
+            double ox = 2.0 * (double)i * inv_nm1 - 1.0;
+            double dx = ox;
+            double dy = oy;
+            double dz = 1.0 - std::fabs(ox) - std::fabs(oy);
+            if (dz < 0.0) {
+                double tx = (1.0 - std::fabs(dy)) * (dx >= 0.0 ? 1.0 : -1.0);
+                double ty = (1.0 - std::fabs(dx)) * (dy >= 0.0 ? 1.0 : -1.0);
+                dx = tx;
+                dy = ty;
+            }
+            double len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            double inv_len = len > 1e-12 ? (1.0 / len) : 1.0;
+            g_gamut_oct_lut[j * GAMUT_OCT_N + i] =
+                (float)oklab_gamut_radius_exact(dx * inv_len, dy * inv_len, dz * inv_len);
+        }
+    }
+    g_gamut_oct_ready = true;
+}
+
+struct ColorLutInitializer {
+    ColorLutInitializer() {
+        ensure_srgb_luts();
+        ensure_gamut_oct_lut();
+    }
+};
+static ColorLutInitializer g_color_lut_initializer;
+
+// Fast O(1) bilinear lookup on the octahedral sphere map for the distance from neutral gray
+// (L=0.5, 0, 0) along unit ray (dx, dy, dz) in scaled Oklab coords to the sRGB gamut boundary.
+inline double oklab_gamut_radius(double dx, double dy, double dz) {
+    double inv_l1 = 1.0 / (std::fabs(dx) + std::fabs(dy) + std::fabs(dz));
+    double ox = dx * inv_l1;
+    double oy = dy * inv_l1;
+    if (dz < 0.0) {
+        double tx = (1.0 - std::fabs(oy)) * (ox >= 0.0 ? 1.0 : -1.0);
+        double ty = (1.0 - std::fabs(ox)) * (oy >= 0.0 ? 1.0 : -1.0);
+        ox = tx;
+        oy = ty;
+    }
+    double fx = (ox * 0.5 + 0.5) * (double)(GAMUT_OCT_N - 1);
+    double fy = (oy * 0.5 + 0.5) * (double)(GAMUT_OCT_N - 1);
+    int ix = (int)fx;
+    int iy = (int)fy;
+    if (ix < 0) { ix = 0; fx = 0.0; }
+    else if (ix >= GAMUT_OCT_N - 1) { ix = GAMUT_OCT_N - 2; fx = (double)(GAMUT_OCT_N - 1); }
+    if (iy < 0) { iy = 0; fy = 0.0; }
+    else if (iy >= GAMUT_OCT_N - 1) { iy = GAMUT_OCT_N - 2; fy = (double)(GAMUT_OCT_N - 1); }
+    double tx = fx - (double)ix;
+    double ty = fy - (double)iy;
+    int row0 = iy * GAMUT_OCT_N + ix;
+    int row1 = row0 + GAMUT_OCT_N;
+    double r00 = (double)g_gamut_oct_lut[row0];
+    double r10 = (double)g_gamut_oct_lut[row0 + 1];
+    double r01 = (double)g_gamut_oct_lut[row1];
+    double r11 = (double)g_gamut_oct_lut[row1 + 1];
+    double r0 = r00 + (r10 - r00) * tx;
+    double r1 = r01 + (r11 - r01) * tx;
+    return r0 + (r1 - r0) * ty;
 }
 
 } // namespace

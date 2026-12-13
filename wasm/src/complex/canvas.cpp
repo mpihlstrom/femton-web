@@ -2,17 +2,89 @@
 #include "complex/complex.h"
 #include "contour.h"
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 void Complex::color_to_line() {
-    for (auto t : ts) {
-        for (auto e : *t) {
-            if (jpadding(e) || epadding(e)) {
+    const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const double th_scaled = color_dist_th / space_scale;
+    const double th_sq = th_scaled * th_scaled;
+
+    // Visit per node so each half-edge's color-space conversion runs AT MOST ONCE
+    // (instead of twice), and flat-colored adjacent half-edges skip conversion completely.
+    for (auto n : ns) {
+        if (n->invalid()) continue;
+
+        Edge* stack_e[32];
+        std::vector<Edge*> heap_e;
+        Edge** star = stack_e;
+        int deg = 0;
+        for (auto e : *n) {
+            if (deg < 32) {
+                stack_e[deg++] = e;
+            } else {
+                if (heap_e.empty()) heap_e.assign(stack_e, stack_e + 32);
+                heap_e.push_back(e);
+                ++deg;
+            }
+        }
+        if (deg == 0) continue;
+        if (!heap_e.empty()) star = heap_e.data();
+
+        double stack_s0[32], stack_s1[32], stack_s2[32];
+        uint8_t stack_ok[32];
+        std::vector<double> heap_s0, heap_s1, heap_s2;
+        std::vector<uint8_t> heap_ok;
+        double *s0 = stack_s0, *s1 = stack_s1, *s2 = stack_s2;
+        uint8_t *ok = stack_ok;
+        if (deg > 32) {
+            heap_s0.resize(deg); heap_s1.resize(deg); heap_s2.resize(deg);
+            heap_ok.assign(deg, 0);
+            s0 = heap_s0.data(); s1 = heap_s1.data(); s2 = heap_s2.data();
+            ok = heap_ok.data();
+        } else {
+            for (int i = 0; i < deg; ++i) ok[i] = 0;
+        }
+
+        for (int i = 0; i < deg; ++i) {
+            Edge* e = star[i];
+            if (epadding(e) || jpadding(e)) {
                 e->w = 1.0;
+                if (epadding(e)) {
+                    e->nxt->w = 1.0;
+                    e->prv->w = 1.0;
+                }
                 continue;
             }
-            double d_ae = half_edge_color_dist(e);
-            e->w = (d_ae > color_dist_th) ? d_ae : 0.0;
+            int prev_i = (i == 0) ? (deg - 1) : (i - 1);
+            Edge* sp = star[prev_i];
+            if (sp != e->sprv()) {
+                // Defensive fallback if topology ever breaks cyclic order
+                double d_ae = half_edge_color_dist(e);
+                e->w = (d_ae > color_dist_th) ? d_ae : 0.0;
+                continue;
+            }
+            Col const& c1 = e->c;
+            Col const& c2 = sp->c;
+            if (c1.r * c1.a == c2.r * c2.a &&
+                c1.g * c1.a == c2.g * c2.a &&
+                c1.b * c1.a == c2.b * c2.a) {
+                e->w = 0.0;
+                continue;
+            }
+            if (!ok[i]) {
+                c1.to_space(s0[i], s1[i], s2[i]);
+                ok[i] = 1;
+            }
+            if (!ok[prev_i]) {
+                c2.to_space(s0[prev_i], s1[prev_i], s2[prev_i]);
+                ok[prev_i] = 1;
+            }
+            double d0 = s0[i] - s0[prev_i];
+            double d1 = s1[i] - s1[prev_i];
+            double d2 = s2[i] - s2[prev_i];
+            double d_sq = d0 * d0 + d1 * d1 + d2 * d2;
+            e->w = (d_sq > th_sq) ? (std::sqrt(d_sq) * space_scale) : 0.0;
         }
     }
 }
@@ -22,22 +94,93 @@ bool Complex::can_merge_star(Node* n) const
     if (!n || n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
         return false;
 
-    std::vector<Edge*> star;
+    Edge* stack_star[32];
+    std::vector<Edge*> heap_star;
+    Edge** star = stack_star;
+    int deg = 0;
     for (auto e : *n) {
         if (!e->t || e->t->invalid()) continue;
-        star.push_back(e);
+        if (deg < 32) {
+            stack_star[deg++] = e;
+        } else {
+            if (heap_star.empty()) {
+                heap_star.assign(stack_star, stack_star + 32);
+            }
+            heap_star.push_back(e);
+            ++deg;
+        }
     }
-    if (star.size() < 2)
+    if (deg < 2)
+        return false;
+    if (!heap_star.empty())
+        star = heap_star.data();
+
+    // Pass 1 (cheap): accumulate area weights and check Criterion (1) color distance FIRST.
+    // This rejects almost all contour/non-flat nodes without computing any 3D normals or sqrts.
+    double stack_w[32];
+    std::vector<double> heap_w;
+    double* weights = stack_w;
+    if (deg > 32) {
+        heap_w.resize(deg);
+        weights = heap_w.data();
+    }
+
+    double w_sum = 0.0;
+    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+    for (int i = 0; i < deg; ++i) {
+        Edge* e = star[i];
+        double a_next = (double)e->t->area();
+        if (a_next <= 0.0) return false;
+        Edge* sp = e->sprv();
+        double a_prev = 0.0;
+        if (sp && sp->t && !sp->t->invalid()) {
+            a_prev = (double)sp->t->area();
+            if (a_prev <= 0.0) return false;
+        }
+        double w_e = a_next + a_prev;
+        if (w_e <= 0.0) return false;
+        weights[i] = w_e;
+        w_sum += w_e;
+        sr += e->c.r * w_e;
+        sg += e->c.g * w_e;
+        sb += e->c.b * w_e;
+        sa += e->c.a * w_e;
+    }
+
+    if (w_sum <= 1e-12)
         return false;
 
-    // Common local edge length scale for the star so 3D surface normals
-    // using signed CIELAB L* (intensity() in [0, 1]) are exact and scale-invariant
-    // (a planar L* gradient yields cosine == 1.0 even on irregular triangles).
+    double inv_w = 1.0 / w_sum;
+    Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
+    double ar = avg_col.r * avg_col.a, ag = avg_col.g * avg_col.a, ab = avg_col.b * avg_col.a;
+    bool avg_space_ready = false;
+    double avg0 = 0.0, avg1 = 0.0, avg2 = 0.0;
+    const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const double th_scaled = merge_color_dist_th / space_scale;
+    const double th_sq = th_scaled * th_scaled;
+
+    for (int i = 0; i < deg; ++i) {
+        Col const& ec = star[i]->c;
+        double er = ec.r * ec.a, eg = ec.g * ec.a, eb = ec.b * ec.a;
+        if (er == ar && eg == ag && eb == ab) continue;
+        if (!avg_space_ready) {
+            avg_col.to_space(avg0, avg1, avg2);
+            avg_space_ready = true;
+        }
+        double c0, c1, c2;
+        ec.to_space(c0, c1, c2);
+        double d0 = c0 - avg0, d1 = c1 - avg1, d2 = c2 - avg2;
+        if (d0 * d0 + d1 * d1 + d2 * d2 > th_sq)
+            return false;
+    }
+
+    // Pass 2: Criterion (2) — 3D surface normal cosine similarity (only reached by color-consistent stars).
     double len_sum = 0.0;
-    for (auto e : star) {
+    for (int i = 0; i < deg; ++i) {
+        Edge* e = star[i];
         len_sum += Vec2(e->nxt->n->cp - e->n->cp).l2();
     }
-    double mean_len = len_sum / (double)star.size();
+    double mean_len = len_sum / (double)deg;
     if (mean_len < 1e-12)
         return false;
     double inv_len = 1.0 / mean_len;
@@ -48,86 +191,66 @@ bool Complex::can_merge_star(Node* n) const
         Edge* g = e->prv;
         Vec2 ef = Vec2(f->n->cp - e->n->cp) * inv_len;
         Vec2 ge = Vec2(e->n->cp - g->n->cp) * inv_len;
-        if (ef.l2() < 1e-12 || ge.l2() < 1e-12) return false;
+        if (ef.dot() < 1e-24 || ge.dot() < 1e-24) return false;
 
-        Vec3 v1(ef, f->c.intensity() - e->c.intensity());
-        Vec3 v2(ge, e->c.intensity() - g->c.intensity());
+        double ie = e->c.intensity();
+        Vec3 v1(ef, f->c.intensity() - ie);
+        Vec3 v2(ge, ie - g->c.intensity());
         Vec3 cp = v1 ^ v2;
-        if (cp.length() < 1e-12) return false;
-        cp.norm();
-        out_cp = cp;
+        double cpl = cp.length();
+        if (cpl < 1e-12) return false;
+        out_cp = cp / cpl;
         return true;
     };
 
-    // Weight for each regular half-edge e in the star:
-    //   w_e = area(e, e->snxt()) + area(e->sprv(), e)
-    // Cross-product vector for each e:
-    //   cp_e = norm( (cross(e, e->snxt()) + cross(e->sprv(), e)) / 2 )
-    std::vector<double> weights;
-    std::vector<Vec3> cps;
-    weights.reserve(star.size());
-    cps.reserve(star.size());
+    Vec3 stack_tri_cp[32];
+    Vec3 stack_cp[32];
+    std::vector<Vec3> heap_tri_cp;
+    std::vector<Vec3> heap_cp;
+    Vec3* tri_cps = stack_tri_cp;
+    Vec3* cps = stack_cp;
+    if (deg > 32) {
+        heap_tri_cp.resize(deg);
+        heap_cp.resize(deg);
+        tri_cps = heap_tri_cp.data();
+        cps = heap_cp.data();
+    }
 
-    double w_sum = 0.0;
-    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+    // Compute each triangle's normal ONCE instead of twice.
+    for (int i = 0; i < deg; ++i) {
+        if (!tri_cross(star[i], tri_cps[i])) return false;
+    }
+
     Vec3 sum_cp(0.0, 0.0, 0.0);
-
-    for (auto e : star) {
-        double a_next = (double)e->t->area();
-        if (a_next <= 0.0) return false;
-
-        Vec3 cp_next;
-        if (!tri_cross(e, cp_next)) return false;
-
+    for (int i = 0; i < deg; ++i) {
+        Edge* e = star[i];
         Edge* sp = e->sprv();
-        double a_prev = 0.0;
-        Vec3 cp_e = cp_next;
+        Vec3 cp_e = tri_cps[i];
 
         if (sp && sp->t && !sp->t->invalid()) {
-            a_prev = (double)sp->t->area();
-            if (a_prev <= 0.0) return false;
             Vec3 cp_prev;
-            if (!tri_cross(sp, cp_prev)) return false;
-            cp_e = (cp_next + cp_prev) * 0.5;
-            if (cp_e.length() < 1e-12) return false;
-            cp_e.norm();
+            int prev_i = (i == 0) ? (deg - 1) : (i - 1);
+            if (star[prev_i] == sp) {
+                cp_prev = tri_cps[prev_i];
+            } else if (!tri_cross(sp, cp_prev)) {
+                return false;
+            }
+            cp_e = (cp_e + cp_prev) * 0.5;
+            double l = cp_e.length();
+            if (l < 1e-12) return false;
+            cp_e /= l;
         }
-
-        double w_e = a_next + a_prev;
-        if (w_e <= 0.0) return false;
-
-        weights.push_back(w_e);
-        cps.push_back(cp_e);
-        w_sum += w_e;
-
-        sr += e->c.r * w_e;
-        sg += e->c.g * w_e;
-        sb += e->c.b * w_e;
-        sa += e->c.a * w_e;
-        sum_cp += cp_e * w_e;
+        cps[i] = cp_e;
+        sum_cp += cp_e * weights[i];
     }
 
-    if (w_sum <= 1e-12)
+    double sum_len = sum_cp.length();
+    if (sum_len < 1e-12)
         return false;
+    Vec3 avg_cp = sum_cp / sum_len;
 
-    // Criterion (1): every regular half-edge e is within merge_color_dist_th (CIELAB Delta E)
-    // of the area-weighted mean color of the star.
-    double inv_w = 1.0 / w_sum;
-    Col avg_col(sr * inv_w, sg * inv_w, sb * inv_w, sa * inv_w);
-    for (auto e : star) {
-        if (e->c.dist(avg_col) > merge_color_dist_th)
-            return false;
-    }
-
-    // Criterion (2): every e's adjacent-averaged cross-product vector cp_e has
-    // cosine similarity >= merge_cos_thresh with the area-weighted mean vector.
-    if (sum_cp.length() < 1e-12)
-        return false;
-    Vec3 avg_cp = sum_cp;
-    avg_cp.norm();
-
-    for (auto const& cp : cps) {
-        if (cp.dot(avg_cp) < merge_cos_thresh)
+    for (int i = 0; i < deg; ++i) {
+        if (cps[i].dot(avg_cp) < merge_cos_thresh)
             return false;
     }
 
@@ -136,9 +259,10 @@ bool Complex::can_merge_star(Node* n) const
 
 void Complex::purge_nonlines()
 {
-    std::unordered_set<Node*> locked;
+    static int s_lock_stamp = 1;
+    int stamp = ++s_lock_stamp;
     for(auto n : ns) {
-        if (locked.count(n)) continue;
+        if (n->scratch_stamp == stamp) continue;
         if (!can_merge_star(n)) continue;
 
         Edge* merge_e = nullptr;
@@ -159,12 +283,12 @@ void Complex::purge_nonlines()
             }
         }
         if (!merge_e) continue;
-        if (locked.count(merge_e->nxt->n)) continue;
+        if (merge_e->nxt->n->scratch_stamp == stamp) continue;
 
         if (merge(merge_e)) {
-            locked.insert(n);
+            n->scratch_stamp = stamp;
             for (auto e : *n) {
-                locked.insert(e->nxt->n);
+                e->nxt->n->scratch_stamp = stamp;
             }
         }
     }
@@ -313,10 +437,13 @@ bool Complex::contour_edge(Edge const* e) const {
 bool Complex::merge_edge(Edge* e) {
     if (!e || !e->n || !e->nxt || !e->nxt->n) return false;
     Node& n = *e->n;
+    Node* dst = e->nxt->n;
     if (n.invalid() || n.type == Node::Corner) return false;
-    if (e->nxt->n->type == Node::Padding) return false;
+    if (dst->type == Node::Padding) return false;
     if (n.type == Node::Border && e != n.border()) return false;
-    move_consec(n, e->nxt->n->cp);
+    move_consec(n, dst->cp);
+    if (!n.invalid()) ::color_to_line(&n);
+    if (!dst->invalid()) ::color_to_line(dst);
     return true;
 }
 
@@ -404,16 +531,28 @@ void Complex::recompute_resolution() {
 void Complex::blend_flat(Node& n) {
     if (n.invalid()) return;
     const double blendlen = std::max(0.1, blend_q) * ev_quant;
-    std::vector<Edge*> star;
-    for (auto e : n) star.push_back(e);
+    Edge* stack_star[32];
+    std::vector<Edge*> heap_star;
+    Edge** star = stack_star;
+    int deg = 0;
+    for (auto e : n) {
+        if (deg < 32) stack_star[deg++] = e;
+        else {
+            if (heap_star.empty()) heap_star.assign(stack_star, stack_star + 32);
+            heap_star.push_back(e);
+            ++deg;
+        }
+    }
+    if (!heap_star.empty()) star = heap_star.data();
 
-    for (auto e : star) {
+    for (int i = 0; i < deg; ++i) {
+        Edge* e = star[i];
         if (n.invalid()) return;
         if (e->t->invalid() || e->n != &n) continue;
         if (epadding(e) || jpadding(e)) continue;
         if (!e->nxt || !e->nxt->j || jpadding(e->nxt)) continue;
 
-        if (quasi_line(e->nxt)) {
+        if (e->nxt->quasi_line()) {
             double len = Vec2(e->nxt->n->cp - e->nxt->j->prv->n->cp).l2();
             if (len > blendlen) {
                 // 2018 split(e, dr) -> femton-web split_edge(e, 1.0 - dr, ma)
@@ -421,6 +560,8 @@ void Complex::blend_flat(Node& n) {
             } else {
                 e->c += (e->sprv()->c - e->c) * 0.5;
                 e->nxt->c += (e->j->c - e->nxt->c) * 0.5;
+                ::color_to_line(&n);
+                ::color_to_line(e->nxt->n);
             }
         }
     }
@@ -500,20 +641,38 @@ void Complex::mix_global() {
 void Complex::refracture_flat(Node& n) {
     if (n.invalid()) return;
     const double max_len = std::max(0.1, refract_q) * ev_quant;
-    std::vector<Edge*> star;
-    for (auto e : n) star.push_back(e);
+    const double max_len_sq = max_len * max_len;
+    Edge* stack_star[32];
+    std::vector<Edge*> heap_star;
+    Edge** star = stack_star;
+    int deg = 0;
+    for (auto e : n) {
+        if (deg < 32) stack_star[deg++] = e;
+        else {
+            if (heap_star.empty()) heap_star.assign(stack_star, stack_star + 32);
+            heap_star.push_back(e);
+            ++deg;
+        }
+    }
+    if (!heap_star.empty()) star = heap_star.data();
 
-    for (auto e : star) {
+    for (int i = 0; i < deg; ++i) {
+        Edge* e = star[i];
         if (n.invalid()) return;
         if (e->t->invalid() || e->n != &n) continue;
         if (epadding(e) || e->nxt->n->type == Node::Padding) continue;
 
-        double len = Vec2(e->nxt->n->cp - e->n->cp).l2();
+        Vec2i dv = e->nxt->n->cp - e->n->cp;
+        double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+        if (d2 <= max_len_sq) continue;
+
         bool is_contour = jpadding(e)
             ? (e->c.dist(e->nxt->c) > color_dist_th)
-            : quasi_line(e);
-        if (len > max_len && is_contour) {
-            split_edge(e, 0.5, refract_split_area_min);
+            : e->quasi_line();
+        if (is_contour) {
+            if (Node* nn = split_edge(e, 0.5, refract_split_area_min)) {
+                ::color_to_line(nn);
+            }
         }
     }
 }
@@ -579,6 +738,17 @@ static inline Vec3 tri_poly_edge(Tri const* t, double zscale) {
 bool Complex::quad_is_planar(Edge const* e) const {
     if (!e || !e->j || epadding(e) || jpadding(e)) return false;
     Edge const* j = e->j;
+
+    // Fast path: flat-colored quad has identical horizontal normals (dot == 1.0 >= merge_cos_thresh)
+    Col const& c0 = e->c;
+    auto same_rgba = [](Col const& a, Col const& b) {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    };
+    if (same_rgba(c0, e->nxt->c) && same_rgba(c0, e->prv->c) &&
+        same_rgba(c0, j->c) && same_rgba(c0, j->nxt->c) && same_rgba(c0, j->prv->c)) {
+        return true;
+    }
+
     Vec2i pA = e->n->cp;
     Vec2i pB = e->nxt->n->cp;
     Vec2i pC = e->prv->n->cp;
@@ -616,23 +786,23 @@ bool Complex::quad_is_planar(Edge const* e) const {
 
 bool Complex::redelaunay_tri(Edge* e, int depth) {
     if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
-    if (quasi_line(e) || !quad_is_planar(e)) return false;
+    if (e->quasi_line()) return false;
+    if (!jt_inside_circumcircle(e)) return false;
 
     Vec2i p = e->n->cp, r = e->nxt->n->cp, s = e->prv->n->cp, q = e->j->prv->n->cp;
     if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
         return false;
 
-    if (jt_inside_circumcircle(e)) {
-        Core::dflip(e, false, 1.0);
-        ++last_delaunay_flips;
-        ++total_delaunay_flips;
-        redelaunay_tri(e, depth + 1);
-        redelaunay_tri(e->prv, depth + 1);
-        redelaunay_tri(e->nxt->j->prv, depth + 1);
-        redelaunay_tri(e->nxt->j->nxt, depth + 1);
-        return true;
-    }
-    return false;
+    if (!quad_is_planar(e)) return false;
+
+    Core::dflip(e, false, 1.0);
+    ++last_delaunay_flips;
+    ++total_delaunay_flips;
+    redelaunay_tri(e, depth + 1);
+    redelaunay_tri(e->prv, depth + 1);
+    redelaunay_tri(e->nxt->j->prv, depth + 1);
+    redelaunay_tri(e->nxt->j->nxt, depth + 1);
+    return true;
 }
 
 void Complex::delaunay_tri(Node& n) {
@@ -652,6 +822,15 @@ void Complex::delaunay_tri(Node& n) {
 
 // --- Data-Dependent Triangulation (2015 sederberg.cpp / Yu-Morse-Sederberg 2001) on Edge::c ---
 
+static inline Vec3 tri_poly_edge_cached(Tri const* t, double zscale) {
+    return tri_poly_edge(
+        t->a.n->cp, t->a.o1,
+        t->b.n->cp, t->b.o1,
+        t->c.n->cp, t->c.o1,
+        zscale
+    );
+}
+
 // Normalized Yu-Morse-Sederberg cost function (2015 sederberg.cpp:27-33):
 // Normalizing p = u ^ v cancels out the 2*area factor (area-invariant) and bounds the
 // 2D gradient projection in [0, 1], giving cost = |g1|*|g2| - g1.dot(g2) in [0, 2].
@@ -669,8 +848,8 @@ static inline double scf_norm_edge(Vec3 p1, Vec3 p2) {
 
 double Complex::ddt_flip(Edge* e, bool naive) {
     if (!e || !e->j || epadding(e) || jpadding(e)) return 0.0;
-    // Applicable strictly when e is not a quasi-line (both d_ae and d_bd <= color_dist_th)
-    if (quasi_line(e)) return 0.0;
+    // Applicable strictly when e is not a quasi-line (cached in e->w / e->j->w)
+    if (e->quasi_line()) return 0.0;
 
     Edge* j = e->j;
     Node* n1 = e->n;
@@ -682,14 +861,15 @@ double Complex::ddt_flip(Edge* e, bool naive) {
     if (Vec2i::area(n1->cp, n4->cp, n3->cp) <= 0 || Vec2i::area(n2->cp, n3->cp, n4->cp) <= 0)
         return 0.0;
 
+    // Read precomputed per-half-edge lightness from Edge::o1 (populated by lawson_simple / lawson)
     const double zscale = ev_quant * 5.0;
-    double i_n1 = Col::lerp(e->c, j->nxt->c, 0.5).intensity();
-    double i_n2 = Col::lerp(e->nxt->c, j->c, 0.5).intensity();
-    double i_n3 = e->prv->c.intensity();
-    double i_n4 = j->prv->c.intensity();
+    double i_n1 = 0.5 * (e->o1 + j->nxt->o1);
+    double i_n2 = 0.5 * (e->nxt->o1 + j->o1);
+    double i_n3 = e->prv->o1;
+    double i_n4 = j->prv->o1;
 
-    Vec3 p_old1 = tri_poly_edge(e->t, zscale);
-    Vec3 p_old2 = tri_poly_edge(j->t, zscale);
+    Vec3 p_old1 = tri_poly_edge_cached(e->t, zscale);
+    Vec3 p_old2 = tri_poly_edge_cached(j->t, zscale);
     Vec3 p_new1 = tri_poly_edge(n1->cp, i_n1, n4->cp, i_n4, n3->cp, i_n3, zscale);
     Vec3 p_new2 = tri_poly_edge(n2->cp, i_n2, n3->cp, i_n3, n4->cp, i_n4, zscale);
 
@@ -699,8 +879,8 @@ double Complex::ddt_flip(Edge* e, bool naive) {
     if (!naive) {
         // 5-edge local neighborhood (2015 sederberg.cpp:80-86), skipping padding & sharp contours
         auto add_outer = [&](Edge* oe, Vec3 const& p_before, Vec3 const& p_after) {
-            if (!oe || !oe->j || jpadding(oe) || quasi_line(oe)) return;
-            Vec3 pn = tri_poly_edge(oe->j->t, zscale);
+            if (!oe || !oe->j || jpadding(oe) || oe->quasi_line()) return;
+            Vec3 pn = tri_poly_edge_cached(oe->j->t, zscale);
             cost1 += scf_norm_edge(p_before, pn);
             cost2 += scf_norm_edge(p_after, pn);
         };
@@ -713,6 +893,14 @@ double Complex::ddt_flip(Edge* e, bool naive) {
     double costdif = cost2 - cost1;
     if (costdif < -1e-12) {
         Core::dflip(e, false, 1.0);
+        // Keep cached intensity o1 in sync on the two swapped triangles:
+        // After dflip: e->t = (A, F, C) with (i_n1, i_n4, i_n3), j->t = (B, C, F) with (i_n2, i_n3, i_n4)
+        e->o1 = i_n1;
+        e->nxt->o1 = i_n4;
+        e->prv->o1 = i_n3;
+        j->o1 = i_n2;
+        j->nxt->o1 = i_n3;
+        j->prv->o1 = i_n4;
         ++last_delaunay_flips;
         ++total_delaunay_flips;
         return costdif;
@@ -721,21 +909,31 @@ double Complex::ddt_flip(Edge* e, bool naive) {
 }
 
 int Complex::lawson_simple(bool naive) {
+    for (auto t : ts) {
+        t->a.o1 = t->a.c.intensity();
+        t->b.o1 = t->b.c.intensity();
+        t->c.o1 = t->c.c.intensity();
+    }
     int flips = 0;
     for (auto t : ts) {
-        if (ddt_flip(&t->a, naive) < 0.0) ++flips;
-        if (ddt_flip(&t->b, naive) < 0.0) ++flips;
-        if (ddt_flip(&t->c, naive) < 0.0) ++flips;
+        if (t->a.j && &t->a < t->a.j && ddt_flip(&t->a, naive) < 0.0) ++flips;
+        if (t->b.j && &t->b < t->b.j && ddt_flip(&t->b, naive) < 0.0) ++flips;
+        if (t->c.j && &t->c < t->c.j && ddt_flip(&t->c, naive) < 0.0) ++flips;
     }
     return flips;
 }
 
 int Complex::lawson(bool naive, double slack, int max_passes) {
+    for (auto t : ts) {
+        t->a.o1 = t->a.c.intensity();
+        t->b.o1 = t->b.c.intensity();
+        t->c.o1 = t->c.c.intensity();
+    }
     double pre_cost = 0.0;
     for (auto t : ts) {
         for (auto e : *t) {
-            if (e < e->j && !epadding(e) && !jpadding(e) && !quasi_line(e)) {
-                pre_cost += scf_norm_edge(tri_poly_edge(e->t, ev_quant * 5.0), tri_poly_edge(e->j->t, ev_quant * 5.0));
+            if (e < e->j && !epadding(e) && !jpadding(e) && !e->quasi_line()) {
+                pre_cost += scf_norm_edge(tri_poly_edge_cached(e->t, ev_quant * 5.0), tri_poly_edge_cached(e->j->t, ev_quant * 5.0));
             }
         }
     }
@@ -780,22 +978,33 @@ static inline bool is_interior_line(Edge const* e) {
 }
 
 void Complex::automata_contour_bfs() {
-    // 1. Collect all nodes incident to interior Edge::c line() edges and build compact adjacency list
-    std::vector<Node*> line_nodes;
-    std::unordered_map<Node*, int> node_idx;
-    line_nodes.reserve(nodes.size() / 2 + 16);
-    node_idx.reserve(nodes.size() / 2 + 16);
+    // 1. Collect all nodes incident to interior Edge::c line() edges into reusable flat CSR buffers
+    //    using intrusive Node::scratch_stamp / scratch_idx (zero hash-map / per-node vector allocs).
+    static int s_bfs_node_stamp = 1;
+    const int nstamp = ++s_bfs_node_stamp;
+
+    static std::vector<Node*> line_nodes;
+    static std::vector<int> adj_head;
+    static std::vector<int> adj_nbrs;
+    static std::vector<int> stamp;
+    static std::vector<int> q_node;
+    static std::vector<int> q_dist;
+    static std::vector<std::pair<Node*, Vec2i>> moves;
+
+    line_nodes.clear();
+    adj_head.clear();
+    adj_nbrs.clear();
 
     auto get_idx = [&](Node* n) -> int {
-        auto it = node_idx.find(n);
-        if (it != node_idx.end()) return it->second;
+        if (n->scratch_stamp == nstamp) return n->scratch_idx;
         int id = (int)line_nodes.size();
-        node_idx.emplace(n, id);
+        n->scratch_stamp = nstamp;
+        n->scratch_idx = id;
         line_nodes.push_back(n);
         return id;
     };
 
-    std::vector<std::vector<int>> adj;
+    // First pass: assign compact indices to all active contour nodes and their line neighbors.
     for (auto n : ns) {
         if (n->invalid()) continue;
         bool has_line = false;
@@ -806,24 +1015,39 @@ void Complex::automata_contour_bfs() {
             }
         }
         if (!has_line) continue;
-        int u = get_idx(n);
-        if ((int)adj.size() <= u) adj.resize(u + 1);
+        get_idx(n);
         for (auto e : *n) {
             if (!is_interior_line(e)) continue;
             Node* nb = e->nxt->n;
             if (!nb || nb->invalid() || nb->type == Node::Padding) continue;
-            int v = get_idx(nb);
-            if ((int)adj.size() <= v) adj.resize(v + 1);
-            // Avoid duplicate parallel neighbor entries
-            auto& au = adj[u];
-            if (std::find(au.begin(), au.end(), v) == au.end()) {
-                au.push_back(v);
-            }
+            get_idx(nb);
         }
     }
 
     const int N = (int)line_nodes.size();
     if (N == 0) return;
+
+    // Second pass: build flat CSR adjacency directly from line_nodes[0..N-1].
+    adj_head.reserve(N + 1);
+    adj_nbrs.reserve(N * 3);
+    adj_head.push_back(0);
+    for (int u = 0; u < N; ++u) {
+        Node* n = line_nodes[u];
+        int start = (int)adj_nbrs.size();
+        for (auto e : *n) {
+            if (!is_interior_line(e)) continue;
+            Node* nb = e->nxt->n;
+            if (!nb || nb->invalid() || nb->type == Node::Padding) continue;
+            if (nb->scratch_stamp != nstamp) continue;
+            int v = nb->scratch_idx;
+            bool dup = false;
+            for (int k = start; k < (int)adj_nbrs.size(); ++k) {
+                if (adj_nbrs[k] == v) { dup = true; break; }
+            }
+            if (!dup) adj_nbrs.push_back(v);
+        }
+        adj_head.push_back((int)adj_nbrs.size());
+    }
 
     const int ngh = std::max(1, automata_ngh);
     const int ngh2 = std::max(ngh, automata_ngh2);
@@ -833,33 +1057,32 @@ void Complex::automata_contour_bfs() {
     const double v0_gain = automata_v0_scale;
     const double step_damp = automata_damp;
 
-    std::vector<int> stamp(N, 0);
+    stamp.assign(N, 0);
     int cur_stamp = 0;
-    std::vector<int> q_node;
-    std::vector<int> q_dist;
     q_node.reserve(max_visited + 16);
     q_dist.reserve(max_visited + 16);
-
-    std::vector<std::pair<Node*, Vec2i>> moves;
+    moves.clear();
     moves.reserve(N);
 
     for (int u = 0; u < N; ++u) {
         Node* n = line_nodes[u];
         if (n->invalid() || n->type != Node::Floating) continue;
-        auto const& au = adj[u];
-        if (au.empty()) continue;
+        int a_beg = adj_head[u];
+        int a_end = adj_head[u + 1];
+        int deg = a_end - a_beg;
+        if (deg == 0) continue;
 
-        const bool is_tip = (au.size() == 1);
+        const bool is_tip = (deg == 1);
         if (is_tip && tip_mode == TipPin) continue;
 
         Vec2 p = n->p();
 
         // 1-hop Laplacian smoothing vector along incident line() edges
         Vec2 v0(0.0, 0.0);
-        for (int nb : au) {
-            v0 += line_nodes[nb]->p() - p;
+        for (int k = a_beg; k < a_end; ++k) {
+            v0 += line_nodes[adj_nbrs[k]]->p() - p;
         }
-        v0 /= (double)au.size();
+        v0 /= (double)deg;
 
         // Bounded BFS along interior line() graph up to depth ngh2 (40) / max_visited (81)
         ++cur_stamp;
@@ -876,7 +1099,10 @@ void Complex::automata_contour_bfs() {
             int d = q_dist[head];
             ++head;
             if (d >= ngh2) continue;
-            for (int nb : adj[cur]) {
+            int cb = adj_head[cur];
+            int ce = adj_head[cur + 1];
+            for (int k = cb; k < ce; ++k) {
+                int nb = adj_nbrs[k];
                 if (stamp[nb] == cur_stamp) continue;
                 stamp[nb] = cur_stamp;
                 q_node.push_back(nb);
@@ -1202,13 +1428,15 @@ void Complex::apply_line_color_rule() {
     const double mixlen = std::max(0.1, mix_q) * ev_quant;
 
     // Snapshot existing nodes so newly created split vertices are not traversed mid-pass.
-    std::vector<Node*> orig_nodes;
+    static std::vector<Node*> orig_nodes;
+    orig_nodes.clear();
     orig_nodes.reserve(nodes.size());
     for (auto n : ns) {
         if (!n->invalid()) orig_nodes.push_back(n);
     }
 
-    std::vector<Edge*> line_edges;
+    static std::vector<Edge*> line_edges;
+    const double mixlen_sq = mixlen * mixlen;
 
     // Pass 1: Bound spatial color bleed by splitting the two transverse edges incident to n
     // on each blended line half-edge e (A->B):
@@ -1237,8 +1465,10 @@ void Complex::apply_line_color_rule() {
 
             // 1) len(e - e->prv) = |A - C|
             if (e->prv && e->prv->j) {
-                double len1 = Vec2(e->n->cp - e->prv->n->cp).l2();
-                if (len1 > mixlen) {
+                Vec2i dv1 = e->n->cp - e->prv->n->cp;
+                double d1_sq = (double)dv1.x * (double)dv1.x + (double)dv1.y * (double)dv1.y;
+                if (d1_sq > mixlen_sq) {
+                    double len1 = std::sqrt(d1_sq);
                     double ratio = (len1 < 1.5 * mixlen) ? 0.5 : (1.0 - (mixlen / len1));
                     split_edge(e->prv->j, ratio, refract_split_area_min);
                 }
@@ -1247,8 +1477,10 @@ void Complex::apply_line_color_rule() {
             // 2) len(e->j->nxt->nxt - e->j->nxt) = |D - A|
             Edge* sp = e->sprv();
             if (sp && sp->t && !sp->t->invalid() && sp->nxt && sp->j) {
-                double len2 = Vec2(sp->nxt->n->cp - sp->n->cp).l2();
-                if (len2 > mixlen) {
+                Vec2i dv2 = sp->nxt->n->cp - sp->n->cp;
+                double d2_sq = (double)dv2.x * (double)dv2.x + (double)dv2.y * (double)dv2.y;
+                if (d2_sq > mixlen_sq) {
+                    double len2 = std::sqrt(d2_sq);
                     double ratio = (len2 < 1.5 * mixlen) ? 0.5 : (1.0 - (mixlen / len2));
                     split_edge(sp, ratio, refract_split_area_min);
                 }
@@ -1256,9 +1488,31 @@ void Complex::apply_line_color_rule() {
         }
     }
 
-    // Pass 2: Topology is now fixed; accumulate symmetric color deltas in active color space.
-    struct SpaceDelta { double c0 = 0.0, c1 = 0.0, c2 = 0.0, a = 0.0; };
-    std::unordered_map<Edge*, SpaceDelta> deltas;
+    // Pass 2: Topology is now fixed; accumulate symmetric color deltas in reusable flat arrays
+    // indexed by Edge::scratch_stamp / scratch_idx (caching base space coords so to_space runs once).
+    struct SpaceDelta {
+        Edge* e = nullptr;
+        double base0 = 0.0, base1 = 0.0, base2 = 0.0;
+        double c0 = 0.0, c1 = 0.0, c2 = 0.0, a = 0.0;
+    };
+    static int s_delta_stamp = 1;
+    const int dstamp = ++s_delta_stamp;
+    static std::vector<SpaceDelta> delta_list;
+    delta_list.clear();
+
+    auto get_delta = [&](Edge* e) -> SpaceDelta& {
+        if (e->scratch_stamp == dstamp) return delta_list[e->scratch_idx];
+        int id = (int)delta_list.size();
+        e->scratch_stamp = dstamp;
+        e->scratch_idx = id;
+        SpaceDelta sd;
+        sd.e = e;
+        e->c.to_space(sd.base0, sd.base1, sd.base2);
+        delta_list.push_back(sd);
+        return delta_list.back();
+    };
+
+    const double mixlen_guard_sq = (mixlen * 1.05) * (mixlen * 1.05);
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
@@ -1283,34 +1537,34 @@ void Complex::apply_line_color_rule() {
         for (Edge* e : line_edges) {
             Edge* sp = e->sprv();
             if (!sp || !sp->t || sp->t->invalid()) continue;
-            double len1 = Vec2(e->n->cp - e->prv->n->cp).l2();
-            double len2 = Vec2(sp->nxt->n->cp - sp->n->cp).l2();
-            if (len1 > mixlen * 1.05 || len2 > mixlen * 1.05) continue;
+            Vec2i dv1 = e->n->cp - e->prv->n->cp;
+            Vec2i dv2 = sp->nxt->n->cp - sp->n->cp;
+            double d1_sq = (double)dv1.x * (double)dv1.x + (double)dv1.y * (double)dv1.y;
+            double d2_sq = (double)dv2.x * (double)dv2.x + (double)dv2.y * (double)dv2.y;
+            if (d1_sq > mixlen_guard_sq || d2_sq > mixlen_guard_sq) continue;
 
-            double a0, a1, a2, b0, b1, b2;
-            e->c.to_space(a0, a1, a2);
-            sp->c.to_space(b0, b1, b2);
-            double d0 = (b0 - a0) * f;
-            double d1 = (b1 - a1) * f;
-            double d2 = (b2 - a2) * f;
+            // Ensure both slots exist before taking references (push_back could reallocate delta_list)
+            get_delta(e);
+            get_delta(sp);
+            SpaceDelta& u0 = delta_list[e->scratch_idx];
+            SpaceDelta& u1 = delta_list[sp->scratch_idx];
+            double d0 = (u1.base0 - u0.base0) * f;
+            double d1 = (u1.base1 - u0.base1) * f;
+            double d2 = (u1.base2 - u0.base2) * f;
             double da = (sp->c.a - e->c.a) * f;
-            auto& u0 = deltas[e];
             u0.c0 += d0; u0.c1 += d1; u0.c2 += d2; u0.a += da;
-            auto& u1 = deltas[sp];
             u1.c0 -= d0; u1.c1 -= d1; u1.c2 -= d2; u1.a -= da;
         }
     }
 
-    for (auto const& kv : deltas) {
-        Edge* e = kv.first;
+    for (auto const& sd : delta_list) {
+        Edge* e = sd.e;
         if (!e || !e->t || e->t->invalid()) continue;
-        double c0, c1, c2;
-        e->c.to_space(c0, c1, c2);
         e->c = Col::from_space(
-            c0 + kv.second.c0,
-            c1 + kv.second.c1,
-            c2 + kv.second.c2,
-            e->c.a + kv.second.a,
+            sd.base0 + sd.c0,
+            sd.base1 + sd.c1,
+            sd.base2 + sd.c2,
+            e->c.a + sd.a,
             walk
         );
     }
@@ -1378,13 +1632,11 @@ bool Complex::automata()
         automata_line_smooth();
     } else {
         // Edge::c contour automata (C:\femton rule generalized to arbitrary planar Edge::c line() graphs)
-        color_to_line();
         if (do_refracture) {
             for (auto it = nodes.begin(); it != nodes.end(); ++it) {
                 Node* n = *it;
                 if (!n->invalid()) refracture_flat(*n);
             }
-            color_to_line();
         }
         apply_line_color_rule();
         if (automata_mode == ContourWall) {
@@ -1394,9 +1646,11 @@ bool Complex::automata()
         }
     }
 
-    if (do_mix) {
+    if (do_mix && (mix_intensity != 0.0 || mix_contour != 0.0)) {
         color_to_line();
         mix_global();
+        color_to_line();
+    } else {
         color_to_line();
     }
 
@@ -1405,7 +1659,6 @@ bool Complex::automata()
         lawson_simple(false);
     }
     waste();
-    color_to_line();
 
     return true;
 }
@@ -1425,7 +1678,7 @@ bool Complex::jt_inside_circumcircle(Edge* e) {
 }
 
 bool Complex::constrained(Edge* e) {
-    return e->quasi_line() || quasi_line(e) || !quad_is_planar(e);
+    return e->quasi_line() || !quad_is_planar(e);
 }
 
 bool Complex::flip_delaunay(Edge* e, bool constrained) {

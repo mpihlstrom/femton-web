@@ -55,56 +55,6 @@ void Edge::operator|=(double bw) {
     //else if(this->w > 0 && bw > 0) this->w = 0;
 }
 
-bool Edge::line() const {
-    return w > 0;
-}
-
-bool Edge::half_line() const {
-    bool a = line();
-    bool b = j && j->line();
-    return a != b;
-}
-
-bool Edge::quasi_line() const {
-    return line() || (j && j->line());
-}
-
-bool Edge::full_line() const {
-    return line() && j && j->line();
-}
-
-bool Edge_iterator::operator!=(Edge_iterator const& i) const {
-    return  e != i.e || first == i.first;
-}
-
-bool Edge_iterator::operator==(Edge_iterator const& i) const {
-    return e == i.e && first != i.first;
-}
-
-
-Edge_iterator const&  Node_iterator::operator++() {
-    e = e->prv->j;
-    first = false;
-    return *this;
-}
-
-Edge_iterator const&  Node_iterator::operator--() {
-    e = e->j->nxt;
-    first = false;
-    return *this;
-}
-
-Edge_iterator const&  Trigon_iterator::operator++() {
-    e = e->nxt;
-    first = false;
-    return *this;
-}
-
-Edge_iterator const&  Trigon_iterator::operator--() {
-    e = e->prv;
-    first = false;
-    return *this;
-}
 
 
 
