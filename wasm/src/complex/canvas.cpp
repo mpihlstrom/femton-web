@@ -262,7 +262,7 @@ void Complex::purge_nonlines()
     static int s_lock_stamp = 1;
     int stamp = ++s_lock_stamp;
     for(auto n : ns) {
-        if (n->scratch_stamp == stamp) continue;
+        if (n->purge_lock_stamp == stamp) continue;
         if (!can_merge_star(n)) continue;
 
         Edge* merge_e = nullptr;
@@ -283,12 +283,12 @@ void Complex::purge_nonlines()
             }
         }
         if (!merge_e) continue;
-        if (merge_e->nxt->n->scratch_stamp == stamp) continue;
+        if (merge_e->nxt->n->purge_lock_stamp == stamp) continue;
 
         if (merge(merge_e)) {
-            n->scratch_stamp = stamp;
+            n->purge_lock_stamp = stamp;
             for (auto e : *n) {
-                e->nxt->n->scratch_stamp = stamp;
+                e->nxt->n->purge_lock_stamp = stamp;
             }
         }
     }
@@ -528,7 +528,7 @@ void Complex::recompute_resolution() {
     min_edge_length_sq = min_units * min_units;
 }
 
-void Complex::blend_flat(Node& n) {
+void Complex::blend_flat(Node& n, double blend_q) {
     if (n.invalid()) return;
     const double blendlen = std::max(0.1, blend_q) * ev_quant;
     Edge* stack_star[32];
@@ -957,7 +957,6 @@ int Complex::lawson(bool naive, double slack, int max_passes) {
 
 void Complex::process(Node& n) {
     if (n.invalid()) return;
-    if (do_blend) blend_flat(n);
     if (do_refracture) refracture_flat(n);
     minlengthmerge(n);
     if (do_decimate) decimate_flat(n);

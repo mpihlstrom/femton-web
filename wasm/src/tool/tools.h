@@ -24,6 +24,7 @@ public:
 struct Brush : Tool {
     static constexpr double default_brush_radius = 0.23;
     static constexpr double min_split_len_factor = 3;
+    double blend_q = 30.0;
     double blend_dist_th = 0.0;
     double mix_intensity = 0.12; // 1 - q: blend each half-edge e with star's area-weighted mean color
     double mix_contour = 0.365;  // [0, 1]: when e is a contour, also blend e->c toward e->nxt->c

@@ -71,9 +71,11 @@ void Brush::blend()
     double r_can = view->uni_can_s(radius);
     auto m_can = view->scr_can_p(cursor);
 
+    std::vector<Node*> touched;
     for (auto n : com->ns) {
         if ((n->p() - m_can).l2() > r_can)
             continue;
+        touched.push_back(n);
         for (auto e : *n) {
             auto t = e->t;
             if (t->invalid())
@@ -105,6 +107,8 @@ void Brush::blend()
             }
         }
     }
+    // Splitting edges adds nodes. Process only the original brush footprint.
+    for (auto n : touched) com->blend_flat(*n, blend_q);
 }
 
 void Brush::mix()

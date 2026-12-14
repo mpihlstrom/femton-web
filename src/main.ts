@@ -86,10 +86,6 @@ async function boot() {
   const valMixContour = document.getElementById('val-mix-contour') as HTMLElement;
   const sliderSmooth = document.getElementById('slider-smooth') as HTMLInputElement;
   const valSmooth = document.getElementById('val-smooth') as HTMLElement;
-  const sliderRule = document.getElementById('slider-rule') as HTMLInputElement;
-  const valRule = document.getElementById('val-rule') as HTMLElement;
-  const sliderDiffuse = document.getElementById('slider-diffuse') as HTMLInputElement;
-  const valDiffuse = document.getElementById('val-diffuse') as HTMLElement;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
   const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
   const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
@@ -133,7 +129,6 @@ async function boot() {
   const valLineBlend3 = document.getElementById('val-line-blend3') as HTMLElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
-  const selectImage = document.getElementById('select-image') as HTMLSelectElement;
   const selectMaxDim = document.getElementById('select-max-dim') as HTMLSelectElement;
   const selectImageMode = document.getElementById('select-image-mode') as HTMLSelectElement;
   const inputFileImage = document.getElementById('input-file-image') as HTMLInputElement;
@@ -142,7 +137,14 @@ async function boot() {
   const configJsonEditor = document.getElementById('config-json-editor') as HTMLTextAreaElement;
   const configJsonError = document.getElementById('config-json-error') as HTMLDivElement;
 
-  let loadedImgElement: HTMLImageElement | null = null;
+  const brushSettings = document.getElementById('brush-settings')!;
+  const pngSize = document.getElementById('png-size') as HTMLInputElement;
+  type MeshSource =
+    | { kind: 'blank' }
+    | { kind: 'qua'; bytes: Uint8Array; preset: string }
+    | { kind: 'image'; image: HTMLImageElement; sample: string };
+  let meshSource: MeshSource = { kind: 'blank' };
+  let loadRequest = 0;
   let configuredLoadPath = 'presets/rand20.qua';
   let currentBlending = 1.0;
 
@@ -229,6 +231,7 @@ async function boot() {
 
   const syncToolUI = () => {
     const cur = engine.getTool();
+    brushSettings.hidden = cur !== ToolId.Brush;
     document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.tool) === cur);
     });
@@ -346,57 +349,85 @@ async function boot() {
     return { rgba: new Uint8Array(imgData.data.buffer), width: w, height: h };
   };
 
-  const applyLoadedImage = () => {
-    if (!loadedImgElement) return;
+  const finishMeshLoad = () => {
     autoIterate = false;
+    pendingSaveFrame = false;
     syncRunUI();
-    const maxDim = Number(selectMaxDim.value) || 0;
-    const meshMode: 0 | 1 = Number(selectImageMode.value) === 1 ? 1 : 0;
-    const { rgba, width, height } = sampleImageToRgba(loadedImgElement, maxDim);
-    if (engine.loadImage(rgba, width, height, meshMode)) {
-      resizeCanvas();
-      markDirty(true);
-      syncStatsUI();
-    }
+    engine.resetView();
+    resizeCanvas();
+    markDirty();
+    syncStatsUI();
   };
 
-  const loadImageUrl = async (relUrl: string) => {
+  const applyLoadedImage = (image: HTMLImageElement, sample: string) => {
+    const maxDim = Number(selectMaxDim.value) || 0;
+    const meshMode = Number(selectImageMode.value) === 1 ? 1 : 0;
+    const { rgba, width, height } = sampleImageToRgba(image, maxDim);
+    if (!engine.loadImage(rgba, width, height, meshMode)) return false;
+    meshSource = { kind: 'image', image, sample };
+    selectPreset.value = sample;
+    finishMeshLoad();
+    return true;
+  };
+
+  const loadImageUrl = async (path: string) => {
+    const request = ++loadRequest;
     const base = new URL(import.meta.env.BASE_URL, window.location.href);
-    const fullUrl = new URL(relUrl, base).href;
-    loadedImgElement = await loadImageElement(fullUrl);
-    applyLoadedImage();
+    const image = await loadImageElement(new URL(path, base).href);
+    return request === loadRequest && applyLoadedImage(image, path);
   };
 
   const loadImageFile = async (file: File) => {
+    const request = ++loadRequest;
     const url = URL.createObjectURL(file);
     try {
-      loadedImgElement = await loadImageElement(url);
-      selectImage.value = '';
-      applyLoadedImage();
+      const image = await loadImageElement(url);
+      return request === loadRequest && applyLoadedImage(image, '');
     } finally {
       URL.revokeObjectURL(url);
     }
   };
 
+  const applyQua = (bytes: Uint8Array, preset = '') => {
+    if (!engine.loadQua(bytes)) return false;
+    meshSource = { kind: 'qua', bytes, preset };
+    selectPreset.value = preset;
+    finishMeshLoad();
+    return true;
+  };
+
+  const loadQuaFile = async (file: File) => {
+    const request = ++loadRequest;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (request === loadRequest) applyQua(bytes);
+  };
+
   const loadPresetUrl = async (url: string) => {
+    const request = ++loadRequest;
     try {
       const base = new URL(import.meta.env.BASE_URL, window.location.href);
       const res = await fetch(new URL(url, base).href);
       if (!res.ok) return false;
-      const buf = new Uint8Array(await res.arrayBuffer());
-      const ok = engine.loadQua(buf);
-      if (ok) {
-        loadedImgElement = null;
-        selectImage.value = '';
-        engine.resetView();
-        resizeCanvas();
-        markDirty(true);
-        syncStatsUI();
-      }
-      return ok;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return request === loadRequest && applyQua(bytes, url);
     } catch {
       return false;
     }
+  };
+
+  const newCanvas = () => {
+    engine.newCanvas();
+    ++loadRequest;
+    meshSource = { kind: 'blank' };
+    selectPreset.value = 'new';
+    finishMeshLoad();
+  };
+
+  const reloadMesh = () => {
+    ++loadRequest;
+    if (meshSource.kind === 'image') applyLoadedImage(meshSource.image, meshSource.sample);
+    else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
+    else newCanvas();
   };
 
   const loadScenePath = async (scenePath: string): Promise<boolean> => {
@@ -407,24 +438,13 @@ async function boot() {
     syncRunUI();
 
     if (trimmed.toLowerCase() === 'new') {
-      loadedImgElement = null;
-      selectImage.value = '';
-      engine.newCanvas();
-      engine.resetView();
-      resizeCanvas();
-      selectPreset.value = 'new';
-      markDirty(true);
-      syncStatsUI();
+      newCanvas();
       return true;
     }
 
     if (/\.(png|jpe?g|webp|bmp|gif)$/i.test(trimmed)) {
       try {
-        await loadImageUrl(trimmed);
-        if (Array.from(selectImage.options).some((o) => o.value === trimmed)) {
-          selectImage.value = trimmed;
-        }
-        return true;
+        return await loadImageUrl(trimmed);
       } catch {
         return false;
       }
@@ -434,11 +454,7 @@ async function boot() {
     const normalized = trimmed.includes('/') || trimmed.endsWith('.qua')
       ? trimmed
       : `presets/${trimmed}.qua`;
-    const ok = await loadPresetUrl(normalized);
-    if (ok && Array.from(selectPreset.options).some((o) => o.value === normalized)) {
-      selectPreset.value = normalized;
-    }
-    return ok;
+    return loadPresetUrl(normalized);
   };
 
   syncColorUI();
@@ -591,14 +607,7 @@ async function boot() {
       await loadImageFile(file);
       return;
     }
-    const buf = new Uint8Array(await file.arrayBuffer());
-    if (engine.loadQua(buf)) {
-      loadedImgElement = null;
-      selectImage.value = '';
-      engine.resetView();
-      resizeCanvas();
-      markDirty(true);
-    }
+    await loadQuaFile(file);
   });
 
   // UI wiring
@@ -654,22 +663,6 @@ async function boot() {
   };
   sliderSmooth.addEventListener('input', syncSmoothScale);
   syncSmoothScale();
-
-  const syncRuleScale = () => {
-    const v = Number(sliderRule.value) / 1000.0;
-    valRule.textContent = v.toFixed(2);
-    engine.setRuleScale(v);
-  };
-  sliderRule.addEventListener('input', syncRuleScale);
-  syncRuleScale();
-
-  const syncDiffuse = () => {
-    const v = Number(sliderDiffuse.value) / 1000.0;
-    valDiffuse.textContent = v.toFixed(2);
-    engine.setDiffuseRate(v);
-  };
-  sliderDiffuse.addEventListener('input', syncDiffuse);
-  syncDiffuse();
 
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);
@@ -830,20 +823,7 @@ async function boot() {
   selectTipMode?.addEventListener('change', syncTipMode);
   if (selectTipMode) syncTipMode();
 
-  const btnReverseFlow = document.getElementById('btn-reverse-flow') as HTMLButtonElement;
-  const syncReverseFlowUI = () => {
-    const rev = engine.getReverseFlow();
-    btnReverseFlow.textContent = rev ? 'Spin ↻' : 'Spin ↺';
-    btnReverseFlow.classList.toggle('active', rev);
-  };
-  btnReverseFlow.addEventListener('click', () => {
-    engine.setReverseFlow(!engine.getReverseFlow());
-    syncReverseFlowUI();
-  });
-  syncReverseFlowUI();
-
   const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
-  const cbProcBlend = document.getElementById('cb-proc-blend') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
   const cbProcDelaunay = document.getElementById('cb-proc-delaunay') as HTMLInputElement;
   const cbProcSederberg = document.getElementById('cb-proc-sederberg') as HTMLInputElement;
@@ -851,7 +831,6 @@ async function boot() {
   const syncProcessFlags = () => {
     engine.setProcessFlags(
       cbProcRefract.checked,
-      cbProcBlend.checked,
       cbProcDecimate.checked,
       cbProcDelaunay.checked,
       cbProcSederberg.checked,
@@ -859,7 +838,6 @@ async function boot() {
     );
   };
   cbProcRefract.addEventListener('change', syncProcessFlags);
-  cbProcBlend.addEventListener('change', syncProcessFlags);
   cbProcDecimate.addEventListener('change', syncProcessFlags);
   cbProcDelaunay.addEventListener('change', syncProcessFlags);
   cbProcSederberg.addEventListener('change', syncProcessFlags);
@@ -1011,19 +989,54 @@ async function boot() {
   const cbMesh = bindLayer('layer-mesh', 'controlNet');
 
   // Painting export / save / load / presets / new
-  const canvasToPngBlob = (): Promise<Blob | null> =>
-    new Promise((resolve) => {
-      renderer.render(engine, settings, false);
-      canvas.toBlob((blob) => {
-        renderer.render(engine, settings, true);
-        resolve(blob);
-      }, 'image/png');
-    });
+  const pngCanvas = document.createElement('canvas');
+  let pngRenderer: FemtonRenderer | undefined;
+  const displayGl = canvas.getContext('webgl2')!;
+  pngSize.max = String(Math.min(displayGl.getParameter(displayGl.MAX_TEXTURE_SIZE),
+    displayGl.getParameter(displayGl.MAX_RENDERBUFFER_SIZE), ...displayGl.getParameter(displayGl.MAX_VIEWPORT_DIMS)));
+
+  const uploadPreparedMesh = (target: FemtonRenderer) => {
+    const frame = engine.getPreparedFrame();
+    target.uploadMesh(frame.surfaceBytes, frame.surfaceVertexCount, frame.edgesBytes, frame.edgesVertexCount);
+  };
+
+  const updateDisplayMesh = () => {
+    engine.prepareFrame();
+    uploadPreparedMesh(renderer);
+    meshNeedsUpload = false;
+    frameNeedsRender = true;
+    syncStatsUI();
+  };
+
+  const canvasToPngBlob = async (): Promise<Blob | null> => {
+    try {
+      if (!pngSize.checkValidity()) throw new Error(pngSize.validationMessage);
+      const size = pngSize.valueAsNumber;
+      if (pngCanvas.width !== size || pngCanvas.height !== size) {
+        pngCanvas.width = size;
+        pngCanvas.height = size;
+      }
+      pngRenderer ??= new FemtonRenderer(pngCanvas);
+      pngRenderer.resize(size, size);
+      if (meshNeedsUpload) updateDisplayMesh();
+      uploadPreparedMesh(pngRenderer);
+      pngRenderer.render(engine, settings, false);
+      const blob = await new Promise<Blob | null>(resolve => pngCanvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('PNG encoding failed');
+      return blob;
+    } catch (error) {
+      autoIterate = false;
+      pendingSaveFrame = false;
+      syncRunUI();
+      statusHint.textContent = `PNG export failed: ${error}`;
+      return null;
+    }
+  };
 
   const saveCurrentCanvasFrame = async (iter: number): Promise<void> => {
+    const runId = currentRunId || makeRunId();
     const blob = await canvasToPngBlob();
     if (!blob) return;
-    const runId = currentRunId || makeRunId();
     const name = `frame_${String(iter).padStart(4, '0')}.png`;
 
     try {
@@ -1067,13 +1080,14 @@ async function boot() {
     syncRunUI();
   };
 
-  const exportPng = () => {
-    renderer.render(engine, settings, false);
+  const exportPng = async () => {
+    const blob = await canvasToPngBlob();
+    if (!blob) return;
     const link = document.createElement('a');
     link.download = `femton-${Date.now()}.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.href = URL.createObjectURL(blob);
     link.click();
-    renderer.render(engine, settings, true);
+    URL.revokeObjectURL(link.href);
   };
 
   document.getElementById('btn-render-png')?.addEventListener('click', exportPng);
@@ -1122,36 +1136,19 @@ async function boot() {
     inputFileQua.click();
   });
 
-  selectImage.addEventListener('change', async () => {
-    const val = selectImage.value;
-    if (val) {
-      await loadImageUrl(val);
-    }
-  });
-
   selectMaxDim.addEventListener('change', () => {
-    if (loadedImgElement) {
-      applyLoadedImage();
-    }
+    if (meshSource.kind === 'image') reloadMesh();
   });
 
   selectImageMode.addEventListener('change', () => {
-    if (loadedImgElement) {
-      applyLoadedImage();
-    }
+    if (meshSource.kind === 'image') reloadMesh();
   });
 
   document.getElementById('btn-load-image')?.addEventListener('click', () => {
     inputFileImage.click();
   });
 
-  document.getElementById('btn-reload-image')?.addEventListener('click', async () => {
-    if (loadedImgElement) {
-      applyLoadedImage();
-    } else if (selectImage.value) {
-      await loadImageUrl(selectImage.value);
-    }
-  });
+  document.getElementById('btn-reload-mesh')?.addEventListener('click', reloadMesh);
 
   inputFileImage.addEventListener('change', async () => {
     const file = inputFileImage.files?.[0];
@@ -1162,44 +1159,17 @@ async function boot() {
   inputFileQua.addEventListener('change', async () => {
     const file = inputFileQua.files?.[0];
     if (!file) return;
-    const buf = new Uint8Array(await file.arrayBuffer());
-    if (engine.loadQua(buf)) {
-      loadedImgElement = null;
-      selectImage.value = '';
-      engine.resetView();
-      resizeCanvas();
-      markDirty(true);
-    }
+    await loadQuaFile(file);
     inputFileQua.value = '';
   });
 
   selectPreset.addEventListener('change', async () => {
     const val = selectPreset.value;
     if (!val) return;
-    autoIterate = false;
-    syncRunUI();
-    if (val === 'new') {
-      loadedImgElement = null;
-      selectImage.value = '';
-      engine.newCanvas();
-      engine.resetView();
-      resizeCanvas();
-      markDirty(true);
-    } else {
-      await loadPresetUrl(val);
-    }
+    await loadScenePath(val);
   });
 
-  const reloadDefaultNewCanvas = async () => {
-    const ok = await loadScenePath(configuredLoadPath || 'presets/rand20.qua');
-    if (!ok) {
-      await loadScenePath('new');
-    }
-  };
-
-  document.getElementById('btn-new-canvas')?.addEventListener('click', () => {
-    void reloadDefaultNewCanvas();
-  });
+  document.getElementById('btn-new-canvas')?.addEventListener('click', newCanvas);
 
   // --- JSON Config (public/config.json) collect / apply / modal / save / load ---
 
@@ -1220,7 +1190,7 @@ async function boot() {
     };
 
     const currentLoad =
-      (loadedImgElement && selectImage.value) ||
+      (meshSource.kind === 'image' && meshSource.sample) ||
       selectPreset.value ||
       configuredLoadPath;
 
@@ -1229,6 +1199,7 @@ async function boot() {
       brush: {
         tool: toolToString(engine.getTool()),
         color: rgbToHex(br, bg, bb),
+        blend_q: roundNum(engine.getBlendLen(), 4),
         blending: roundNum(currentBlending, 4),
         mix: roundNum(engine.getMixIntensity(), 4),
         mix_contour: roundNum(engine.getMixContour(), 4),
@@ -1253,20 +1224,19 @@ async function boot() {
         line_blend_3: roundNum(engine.getLineBlend3(), 4),
         process: {
           refract: cbProcRefract.checked,
-          blend: cbProcBlend.checked,
           decimate: cbProcDecimate.checked,
           delaunay: cbProcDelaunay.checked,
           sederberg: cbProcSederberg.checked,
           mix: cbProcMix.checked,
         },
         save_frames: cbSaveFrames.checked,
+        png_size: pngSize.checkValidity() ? pngSize.valueAsNumber : 1080,
         contour_delta_e: roundNum(engine.getColorDistTh(), 4),
         merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
         merge_cos: roundNum(engine.getMergeCosThresh(), 6),
         ev_quant_scale: roundNum(engine.getEvQuantScale(), 4),
         refract_q: roundNum(engine.getRefractLen(), 4),
         min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
-        blend_q: roundNum(engine.getBlendLen(), 4),
         mix_q: roundNum(engine.getMixLen(), 4),
         automata_ngh: engine.getAutomataNgh(),
         automata_ngh2: engine.getAutomataNgh2(),
@@ -1329,6 +1299,12 @@ async function boot() {
         engine.setBrushColor(r, g, bl, 1.0);
         syncColorUI();
       }
+      if (typeof b.blend_q === 'number' && Number.isFinite(b.blend_q)) {
+        const v = Math.max(0.5, Math.min(300, b.blend_q));
+        sliderBlendLen.value = String(invBlendLen(v));
+        valBlendLen.textContent = `${v.toFixed(1)} q`;
+        engine.setBlendLen(v);
+      }
       if (typeof b.blending === 'number' && Number.isFinite(b.blending)) {
         currentBlending = Math.max(0, Math.min(1, b.blending));
         sliderBlend.value = String(Math.round(currentBlending * 1000));
@@ -1354,14 +1330,10 @@ async function boot() {
       }
       if (typeof b.rule === 'number' && Number.isFinite(b.rule)) {
         const v = Math.max(0, Math.min(2, b.rule));
-        sliderRule.value = String(Math.round(v * 1000));
-        valRule.textContent = v.toFixed(2);
         engine.setRuleScale(v);
       }
       if (typeof b.diffuse === 'number' && Number.isFinite(b.diffuse)) {
         const v = Math.max(0, Math.min(1, b.diffuse));
-        sliderDiffuse.value = String(Math.round(v * 1000));
-        valDiffuse.textContent = v.toFixed(2);
         engine.setDiffuseRate(v);
       }
       if (typeof b.radius === 'number' && Number.isFinite(b.radius)) {
@@ -1405,7 +1377,6 @@ async function boot() {
       }
       if (typeof t.reverse_flow === 'boolean') {
         engine.setReverseFlow(t.reverse_flow);
-        syncReverseFlowUI();
       }
       const tm = parseTipMode(t.tip_mode);
       if (tm !== undefined) {
@@ -1459,12 +1430,14 @@ async function boot() {
       }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
-        if (typeof t.process.blend === 'boolean') cbProcBlend.checked = t.process.blend;
         if (typeof t.process.decimate === 'boolean') cbProcDecimate.checked = t.process.decimate;
         if (typeof t.process.delaunay === 'boolean') cbProcDelaunay.checked = t.process.delaunay;
         if (typeof t.process.sederberg === 'boolean') cbProcSederberg.checked = t.process.sederberg;
         if (typeof t.process.mix === 'boolean') cbProcMix.checked = t.process.mix;
         syncProcessFlags();
+      }
+      if (typeof t.png_size === 'number' && Number.isInteger(t.png_size) && t.png_size > 0 && t.png_size <= Number(pngSize.max)) {
+        pngSize.value = String(t.png_size);
       }
       if (typeof t.save_frames === 'boolean') {
         cbSaveFrames.checked = t.save_frames;
@@ -1514,17 +1487,8 @@ async function boot() {
         valMinEdge.textContent = fmtMinEdge(v);
         engine.setMinEdgeLen(v);
       }
-      const blendQ = typeof t.blend_q === 'number' && Number.isFinite(t.blend_q)
-        ? t.blend_q
-        : (typeof t.blend_len_px === 'number' && Number.isFinite(t.blend_len_px) ? t.blend_len_px * 5.0 : undefined);
-      if (blendQ !== undefined) {
-        const v = Math.max(0.5, Math.min(300, blendQ));
-        sliderBlendLen.value = String(invBlendLen(v));
-        valBlendLen.textContent = `${v.toFixed(1)} q`;
-        engine.setBlendLen(v);
-      }
-      const mixQ = typeof t.mix_q === 'number' && Number.isFinite(t.mix_q) ? t.mix_q : blendQ;
-      if (mixQ !== undefined) {
+      const mixQ = t.mix_q;
+      if (typeof mixQ === 'number' && Number.isFinite(mixQ)) {
         const v = Math.max(0.5, Math.min(300, mixQ));
         sliderMixLen.value = String(invBlendLen(v));
         valMixLen.textContent = `${v.toFixed(1)} q`;
@@ -1748,22 +1712,16 @@ async function boot() {
   }
   if (!loadedStartupScene) {
     let loadedDefault = await loadPresetUrl('presets/rand20.qua');
-    if (loadedDefault) {
-      selectPreset.value = 'presets/rand20.qua';
-    } else {
+    if (!loadedDefault) {
       try {
-        await loadImageUrl('images/cameraman.bmp');
-        selectImage.value = 'images/cameraman.bmp';
-        loadedDefault = true;
+        loadedDefault = await loadImageUrl('images/cameraman.bmp');
       } catch {
-        loadedDefault = await loadPresetUrl('presets/out.qua');
-        if (loadedDefault) selectPreset.value = 'presets/out.qua';
+        // Fall through to the next preset if the sample image is unavailable.
       }
     }
+    if (!loadedDefault) loadedDefault = await loadPresetUrl('presets/out.qua');
     if (!loadedDefault) {
-      engine.newCanvas();
-      selectPreset.value = 'new';
-      markDirty(true);
+      newCanvas();
     }
   }
 
@@ -1775,7 +1733,7 @@ async function boot() {
     }
     if (
       e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLSelectElement ||
+      (e.target instanceof HTMLSelectElement && e.key.toLowerCase() !== 'r') ||
       e.target instanceof HTMLTextAreaElement
     ) {
       return;
@@ -1802,8 +1760,9 @@ async function boot() {
         break;
       case 'r':
       case 'R':
-        engine.randomBrushColor();
-        syncColorUI();
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+        e.preventDefault();
+        reloadMesh();
         break;
       case '0':
         engine.resetView();
@@ -1846,7 +1805,7 @@ async function boot() {
         break;
       case 'n':
       case 'N':
-        void reloadDefaultNewCanvas();
+        newCanvas();
         break;
       case 'p':
       case 'P':
@@ -1894,19 +1853,11 @@ async function boot() {
     }
 
     if (meshNeedsUpload) {
-      const frame = engine.prepareFrame();
-      renderer.uploadMesh(
-        frame.surfaceBytes,
-        frame.surfaceVertexCount,
-        frame.edgesBytes,
-        frame.edgesVertexCount
-      );
-      meshNeedsUpload = false;
-      frameNeedsRender = true;
-      syncStatsUI();
+      updateDisplayMesh();
     }
 
-    if (frameNeedsRender) {
+    // A restarted Run may still be waiting for the previous PNG write.
+    if (frameNeedsRender || (pendingSaveFrame && !savingFrame)) {
       renderer.render(engine, settings, true);
       frameNeedsRender = false;
       syncStatsUI();

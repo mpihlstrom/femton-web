@@ -208,6 +208,19 @@ body {
   min-width: 0;
 }
 
+#brush-settings[hidden] { display: none; }
+
+#brush-settings, [data-panel="painting"] h3 {
+  margin-top: 6px;
+  border-top: 1px solid var(--panel-border);
+  padding-top: 6px;
+}
+
+.image-import {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
 .panel-group h3 {
   margin: 0;
   font-size: 10px;

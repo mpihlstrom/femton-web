@@ -46,7 +46,6 @@ static double g_color_dist_th = 3.0;
 static double g_ev_quant_scale = 1.0;
 static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
 static double g_min_edge_q = 0.5; // multiples of ev_quant
-static double g_blend_q = 30.0;   // multiples of ev_quant (~300 units at Units=4096)
 static double g_mix_q = 30.0;     // multiples of ev_quant for automata color-rule bleed bound
 static int g_automata_ngh = 4;
 static int g_automata_ngh2 = 40;
@@ -59,7 +58,6 @@ static bool g_norm_smooth = false;
 static bool g_reverse_flow = false;
 static int g_color_render_mode = 1; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
-static bool g_do_blend = false;
 static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
@@ -82,7 +80,6 @@ static void apply_complex_params(Complex* c) {
     c->ev_quant_scale = g_ev_quant_scale;
     c->refract_q = g_refract_q;
     c->min_edge_q = g_min_edge_q;
-    c->blend_q = g_blend_q;
     c->mix_q = g_mix_q;
     c->automata_ngh = g_automata_ngh;
     c->automata_ngh2 = g_automata_ngh2;
@@ -95,7 +92,6 @@ static void apply_complex_params(Complex* c) {
     c->norm_smooth = g_norm_smooth;
     c->reverse_flow = g_reverse_flow;
     c->do_refracture = g_do_refracture;
-    c->do_blend = g_do_blend;
     c->do_decimate = g_do_decimate;
     c->do_delaunay = g_do_delaunay;
     c->do_sederberg = g_do_sederberg;
@@ -577,16 +573,14 @@ int femton_sederberg(int converged) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_process_flags(int refracture, int blend, int decimate, int delaunay, int sederberg, int mix) {
+void femton_set_process_flags(int refracture, int decimate, int delaunay, int sederberg, int mix) {
     g_do_refracture = (refracture != 0);
-    g_do_blend = (blend != 0);
     g_do_decimate = (decimate != 0);
     g_do_delaunay = (delaunay != 0);
     g_do_sederberg = (sederberg != 0);
     g_do_mix = (mix != 0);
     if (com) {
         com->do_refracture = g_do_refracture;
-        com->do_blend = g_do_blend;
         com->do_decimate = g_do_decimate;
         com->do_delaunay = g_do_delaunay;
         com->do_sederberg = g_do_sederberg;
@@ -826,13 +820,12 @@ EMSCRIPTEN_KEEPALIVE
 void femton_set_blend_len(double v) {
     if (v < 0.5) v = 0.5;
     if (v > 300.0) v = 300.0;
-    g_blend_q = v;
-    if (com) com->blend_q = v;
+    brush.blend_q = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_blend_len() {
-    return com ? com->blend_q : g_blend_q;
+    return brush.blend_q;
 }
 
 EMSCRIPTEN_KEEPALIVE
