@@ -90,6 +90,14 @@ export default defineConfig({
     watch: {
       usePolling: true,
       interval: 250,
+      ignored: [
+        '**/data/**',
+        '**/.wasm-build/**',
+        '**/wasm/**',
+        '**/dist/**',
+        '**/.git/**',
+        '**/node_modules/**',
+      ],
     },
   },
 });
