@@ -364,7 +364,10 @@ export class FemtonRenderer {
   render(engine: FemtonEngine, settings: RenderSettings, includeCursor = true): void {
     const gl = this.gl;
     const cam = engine.getCamera();
-    const proj = createOrthoMatrix(-cam.canvasX, cam.canvasX, -cam.canvasY, cam.canvasY, -cam.canvasX * 10, cam.canvasX * 10);
+    const aspect = this.width / this.height;
+    const halfWidth = Math.max(cam.canvasX, cam.canvasY * aspect);
+    const halfHeight = halfWidth / aspect;
+    const proj = createOrthoMatrix(-halfWidth, halfWidth, -halfHeight, halfHeight, -cam.canvasX * 10, cam.canvasX * 10);
     const mv = createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
 
     gl.viewport(0, 0, this.width, this.height);

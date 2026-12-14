@@ -88,7 +88,6 @@ struct Complex {
     double ev_quant_scale;
     double refract_q;
     double min_edge_q;
-    double blend_q;
     double mix_q;
     double min_edge_length_sq;
     int64_t refract_split_area_min;
@@ -98,7 +97,6 @@ struct Complex {
     double automata_v0_scale;
     double automata_damp;
     bool do_refracture;
-    bool do_blend;
     bool do_decimate;
     bool do_delaunay;
     bool do_sederberg;
@@ -169,7 +167,7 @@ struct Complex {
     void edger_flat();
     void process();
     void process(Node& n);
-    void blend_flat(Node& n);
+    void blend_flat(Node& n, double blend_q);
     void mix_global();
     void refracture_flat(Node& n);
     void minlengthmerge(Node& n);

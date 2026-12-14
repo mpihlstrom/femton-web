@@ -115,7 +115,7 @@ interface FemtonWasmModule {
   _femton_randomize(): void;
   _femton_automata(): void;
   _femton_process(): void;
-  _femton_set_process_flags(refracture: number, blend: number, decimate: number, delaunay: number, sederberg: number, mix: number): void;
+  _femton_set_process_flags(refracture: number, decimate: number, delaunay: number, sederberg: number, mix: number): void;
   _femton_get_iteration_count(): number;
   _femton_set_automata_mode(mode: number): void;
   _femton_get_automata_mode(): number;
@@ -420,10 +420,9 @@ export class FemtonEngine {
     this.mod._femton_process();
   }
 
-  setProcessFlags(refracture: boolean, blend: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean, mix: boolean): void {
+  setProcessFlags(refracture: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean, mix: boolean): void {
     this.mod._femton_set_process_flags(
       refracture ? 1 : 0,
-      blend ? 1 : 0,
       decimate ? 1 : 0,
       delaunay ? 1 : 0,
       sederberg ? 1 : 0,
@@ -627,13 +626,16 @@ export class FemtonEngine {
     return this.mod._femton_get_color_render_mode() as 0 | 1 | 2;
   }
 
-  prepareFrame(): {
+  prepareFrame(): void {
+    this.mod._femton_prepare_frame();
+  }
+
+  getPreparedFrame(): {
     surfaceBytes: Uint8Array;
     surfaceVertexCount: number;
     edgesBytes: Uint8Array;
     edgesVertexCount: number;
   } {
-    this.mod._femton_prepare_frame();
     const sCount = this.mod._femton_get_surface_vertex_count();
     const sPtr = this.mod._femton_get_surface_ptr();
     const eCount = this.mod._femton_get_edges_vertex_count();

@@ -18,6 +18,7 @@ export interface FemtonConfig {
     tool?: 'brush' | 'pincers' | 'camera' | 'colorpicker';
     color?: string;
     blending?: number;
+    blend_q?: number;
     mix?: number;
     mix_contour?: number;
     smooth?: number;
@@ -41,13 +42,13 @@ export interface FemtonConfig {
     line_blend_3?: number;
     process?: {
       refract?: boolean;
-      blend?: boolean;
       decimate?: boolean;
       delaunay?: boolean;
       sederberg?: boolean;
       mix?: boolean;
     };
     save_frames?: boolean;
+    png_size?: number;
     contour_delta_e?: number;
     merge_delta_e?: number;
     merge_cos?: number;
@@ -321,6 +322,14 @@ export function normalizeConfig(raw: unknown): FemtonConfig {
   }
   if (obj.triangulation && typeof obj.triangulation === 'object' && !Array.isArray(obj.triangulation)) {
     cfg.triangulation = { ...(obj.triangulation as FemtonConfig['triangulation']) };
+  }
+  // Older config files stored the brush length alongside triangulation settings.
+  if (cfg.triangulation && cfg.brush?.blend_q === undefined) {
+    const { blend_q, blend_len_px } = cfg.triangulation;
+    const length = blend_q ?? (typeof blend_len_px === 'number' ? blend_len_px * 5 : undefined);
+    if (typeof length === 'number' && Number.isFinite(length)) {
+      cfg.brush = { ...cfg.brush, blend_q: length };
+    }
   }
   if (obj.layers && typeof obj.layers === 'object' && !Array.isArray(obj.layers)) {
     cfg.layers = { ...(obj.layers as FemtonConfig['layers']) };
