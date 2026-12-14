@@ -143,8 +143,8 @@
           <summary>Automata</summary>
           <div class="panel-body">
             <div class="btn-row">
-              <button id="btn-automata" title="Single automata iteration + Edge::c process() (Q)">Step (Q)</button>
-              <button id="btn-run-automata" title="Toggle continuous chaos flow iteration (Shift+Q)">Run</button>
+              <button id="btn-run-automata" aria-keyshortcuts="Q" title="Start or stop the automata (Q)">Run (Q)</button>
+              <button id="btn-automata" aria-keyshortcuts="Shift+Q" title="Single automata iteration (Shift+Q)">Step (Shift+Q)</button>
             </div>
             <div class="segmented segmented-2x2" role="group" aria-label="Automata rule mode">
               <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour automata via bounded Graph-BFS (handles loops, trees, open tips)">BFS</button>
@@ -258,7 +258,7 @@
                   <option value="0">Original</option>
                 </select>
               </label>
-              <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step Q). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
+              <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step (Shift+Q)). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
                 <span>Mesh</span>
                 <select id="select-image-mode">
                   <option value="0" selected>Pixel quads</option>

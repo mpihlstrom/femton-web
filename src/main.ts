@@ -187,8 +187,8 @@ async function boot() {
 
   const syncRunUI = () => {
     btnRunAutomata.textContent = autoIterate
-      ? (cbSaveFrames.checked ? `Stop (${savedFramesInRun})` : 'Stop')
-      : 'Run';
+      ? (cbSaveFrames.checked ? `Stop (Q) · ${savedFramesInRun}` : 'Stop (Q)')
+      : 'Run (Q)';
     btnRunAutomata.classList.toggle('active', autoIterate);
   };
 
@@ -1797,11 +1797,14 @@ async function boot() {
         markDirty(true);
         break;
       case 'q':
-        engine.automata();
-        markDirty(true);
-        break;
       case 'Q':
-        toggleAutoIterate();
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.shiftKey) {
+          engine.automata();
+          markDirty(true);
+        } else if (!e.repeat) {
+          toggleAutoIterate();
+        }
         break;
       case 'n':
       case 'N':
