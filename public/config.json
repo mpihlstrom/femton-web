@@ -1,8 +1,8 @@
 {
-  "load": "new",
+  "load": "presets/rand20.qua",
   "brush": {
     "tool": "brush",
-    "color": "#5a6370",
+    "color": "#103c37",
     "blending": 1,
     "mix": 0,
     "mix_contour": 0,
@@ -39,20 +39,20 @@
     "process": {
       "refract": true,
       "blend": false,
-      "decimate": false,
-      "delaunay": false,
-      "sederberg": false,
+      "decimate": true,
+      "delaunay": true,
+      "sederberg": true,
       "mix": true
     },
     "save_frames": true,
-    "contour_delta_e": 7.8163,
-    "merge_delta_e": 0.6457,
-    "merge_cos": 0.995894,
+    "contour_delta_e": 10.0231,
+    "merge_delta_e": 0.4571,
+    "merge_cos": 0.994821,
     "ev_quant_scale": 1.0027,
     "refract_q": 10,
     "min_edge_q": 0.5462,
-    "blend_q": 10.2212,
-    "mix_q": 21.1597,
+    "blend_q": 29.297,
+    "mix_q": 100,
     "automata_ngh": 5,
     "automata_ngh2": 79,
     "automata_v3_scale": 2.2,
@@ -69,6 +69,6 @@
   },
   "image_import": {
     "max_dim": 256,
-    "mesh_mode": "pixel_quads"
+    "mesh_mode": "pixel_centers"
   }
 }
