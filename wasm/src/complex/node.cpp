@@ -59,7 +59,7 @@ void Node::swap_p() {
 Vec2 Node::min_edge() const {
     Vec2 v(0);
     for(iterator i = begin(); i != end(); ++i) {
-        auto v1 = Vec2((**i).nxt->n->p_() - p_());
+        auto v1 = (*i)->v();
         if(v.l2() <= 0 || v1.l2() < v.l2())
             v = v1;
     }
@@ -89,8 +89,8 @@ std::tuple<double,double> Node::calc_flip_t() {
     Edge* min_e1 = e;
     Edge* min_e2 = e;
     do {
-        Vec2i h1h2(e->prv->n->cp - e->nxt->n->cp);
-        int64_t num = h1h2^(e->n->np - e->nxt->n->cp);
+        Vec2i h1h2(e->thirdPoint() - e->endPoint());
+        int64_t num = h1h2^(e->n->np - e->endPoint());
         double t = 1.0 - (double)num / (double)(h1h2^(e->n->np - e->n->cp));
         if(num <= 0) {
             if (t <= min_t1) {

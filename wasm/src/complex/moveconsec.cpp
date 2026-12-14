@@ -32,7 +32,7 @@ Core::Result Complex::move_consec(Node& n, Vec2i p) {
         p = n.cp + Vec2i((b*b.dot(Vec2(p - n.cp))/b.dot(b)));
     }
 
-    clip(_canvas, p);
+    if (!periodic) clip(_canvas, p);
 
     n.pp = n.cp;
     n.cp = p;
@@ -41,6 +41,7 @@ Core::Result Complex::move_consec(Node& n, Vec2i p) {
 
     auto ret = core.rectify(n);
     n.pp = n.cp;
+    wrapNode(n);
     return ret;
 }
 
@@ -129,6 +130,9 @@ void Core::remove(Edge* e) {
     Edge* j = e->j;
 
     inherit_collapse_color(e, n, s);
+    const Vec2i shift = e->shift;
+    if (!shift.is_zero())
+        for (auto out : *s) out->setShift(out->shift + shift);
 
     //N.B. we iterate through the entire star.
     for(Node::iterator i = s->begin(); i != s->begin(); ++i) {
@@ -159,7 +163,7 @@ void Core::remove(Edge* e) {
 //Checks for node overlapping and amends if such is the case.
 inline bool Core::eqpos_prv(Edge** pe) {
     Edge* e = *pe;
-    if(e->n->cp != e->prv->n->cp) return false;
+    if(e->n->cp != e->thirdPoint()) return false;
     *pe = e->snxt()->snxt();
     remove(e->snxt());
     ri = EqPos;
@@ -169,18 +173,20 @@ inline bool Core::eqpos_prv(Edge** pe) {
 //Checks for node overlapping and amends if such is the case.
 inline bool Core::eqpos_nxt(Edge** pe) {
     Edge* e = *pe;
-    if(e->n->cp != e->nxt->n->cp) return false;
+    if(e->n->cp != e->endPoint()) return false;
     *pe = e->snxt();
     remove(e);
     ri = EqPos;
     return true;
 }
 
-double Core::crossing_lambda(Node const* D, Node const* E, Node const* C, double tau) {
+double Core::crossing_lambda(Edge const* edge, double tau) {
+    const auto D = edge->n, E = edge->nxt->n, C = edge->j->prv->n;
+    const Vec2 deShift = edge->shift, dcShift = edge->j->nxt->shift;
     if (tau < 0.0) {
         Vec2 d0 = D->pp, d1 = D->cp;
-        Vec2 e0 = E->pp, e1 = E->cp;
-        Vec2 c0 = C->pp, c1 = C->cp;
+        Vec2 e0 = Vec2(E->pp) + deShift, e1 = Vec2(E->cp) + deShift;
+        Vec2 c0 = Vec2(C->pp) + dcShift, c1 = Vec2(C->cp) + dcShift;
         double a0 = (e0 - d0) ^ (c0 - d0);
         double a1 = (e1 - d1) ^ (c1 - d1);
         double denom = a0 - a1;
@@ -193,8 +199,8 @@ double Core::crossing_lambda(Node const* D, Node const* E, Node const* C, double
         }
     }
     Vec2 ptD = D->ppcp(tau);
-    Vec2 ptE = E->ppcp(tau);
-    Vec2 ptC = C->ppcp(tau);
+    Vec2 ptE = E->ppcp(tau) + deShift;
+    Vec2 ptC = C->ppcp(tau) + dcShift;
     Vec2 de = ptE - ptD;
     double len2 = de & de;
     if (len2 < 1e-12) return 0.5;
@@ -225,13 +231,10 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     double acw = e->w, caw = e->j->w, daw = e->prv->w, bcw = j->prv->w;
 
     // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle e->t
-    Node const* nodeD = e->n;
-    Node const* nodeE = e->nxt->n;
-    Node const* nodeC = j->prv->n;
     Col col_D = e->c;
     Col col_E = e->nxt->c;
     Col col_F = e->prv->c;
-    double lam = crossing_lambda(nodeD, nodeE, nodeC, -1.0);
+    double lam = crossing_lambda(e, -1.0);
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->j->t->type = e->t->type;
@@ -241,9 +244,13 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     e->n = j->prv->n;
     if(j->n->entry() == j) --*j->n;
     j->n = e->prv->n;
+    const Vec2i ce = j->prv->shift, fd = e->prv->shift;
     e->link(j->prv->j);
     j->link(e->prv->j);
     e->prv->link(j->prv);
+    e->setShift(ce);
+    j->setShift(fd);
+    e->prv->setShift((ce + e->nxt->shift) * -1);
 
     // Assign half-edge colors: e->t = (C, E, F), j->t = (F, D, C)
     e->c = col_C;
@@ -286,13 +293,10 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
 
     // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle j->t
-    Node const* nodeD = j->n;
-    Node const* nodeE = j->nxt->n;
-    Node const* nodeC = e->prv->n;
     Col col_D = j->c;
     Col col_E = j->nxt->c;
     Col col_F = j->prv->c;
-    double lam = crossing_lambda(nodeD, nodeE, nodeC, tau);
+    double lam = crossing_lambda(j, tau);
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->t->type = j->t->type;
@@ -302,9 +306,13 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     e->nxt->n = j->prv->n;
     if(e->n->entry() == j->nxt) ++*e->n;
     j->nxt->n = e->prv->n;
+    const Vec2i af = j->nxt->shift, bc = e->nxt->shift;
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
+    e->setShift(af);
+    j->setShift(bc);
+    e->nxt->setShift((af + e->prv->shift) * -1);
 
     // Assign half-edge colors: e->t = (E, F, C), j->t = (D, C, F)
     e->c = col_E;
@@ -337,9 +345,9 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     Col col_A, col_B;
     if (keep_larger) {
         Vec2 pA = e->n->ppcp(tau);
-        Vec2 pB = e->nxt->n->ppcp(tau);
-        Vec2 pC = e->prv->n->ppcp(tau);
-        Vec2 pF = j->prv->n->ppcp(tau);
+        Vec2 pB = e->nxt->n->ppcp(tau) + Vec2(e->shift);
+        Vec2 pC = e->prv->n->ppcp(tau) - Vec2(e->prv->shift);
+        Vec2 pF = j->prv->n->ppcp(tau) + Vec2(j->nxt->shift);
         double a1 = std::fabs((pB - pA) ^ (pC - pA));
         double a2 = std::fabs((pA - pB) ^ (pF - pB));
         col_A = (a1 >= a2) ? col_A1 : col_A2;
@@ -356,9 +364,13 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     e->nxt->n = j->prv->n;
     if(e->n->entry() == j->nxt) ++*e->n;
     j->nxt->n = e->prv->n;
+    const Vec2i af = j->nxt->shift, bc = e->nxt->shift;
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
+    e->setShift(af);
+    j->setShift(bc);
+    e->nxt->setShift((af + e->prv->shift) * -1);
 
     // After swap: e->t = (A, F, C), j->t = (B, C, F)
     e->c = col_A;
@@ -551,10 +563,10 @@ we end up with a scenario where A < B < C < A.
 */
 
 Flip::Cross Flip::cross(Edge* e) {
-    Vec2i h1p0(e->n->pp - e->nxt->n->cp);
-    Vec2i h1p1(e->n->cp - e->nxt->n->cp);
-    Vec2i h2p0(e->n->pp - e->prv->n->cp);
-    Vec2i h2p1(e->n->cp - e->prv->n->cp);
+    Vec2i h1p0(e->n->pp - e->endPoint());
+    Vec2i h1p1(e->n->cp - e->endPoint());
+    Vec2i h2p0(e->n->pp - e->thirdPoint());
+    Vec2i h2p1(e->n->cp - e->thirdPoint());
 
     //return (Cross)(((h1p1^h1p0) >= 0) || ((h2p0^h2p1) >  0) << 1);
     if((h1p1^h1p0) >= 0) return ((h2p0^h2p1) > 0)? Mid : Right;
@@ -562,8 +574,8 @@ Flip::Cross Flip::cross(Edge* e) {
 }
 
 bool Flip::ndc() {
-    Vec2i h1h2(e->prv->n->cp - e->nxt->n->cp);
-    Vec2i h1p1(e->n->cp - e->nxt->n->cp);
+    Vec2i h1h2(e->thirdPoint() - e->endPoint());
+    Vec2i h1p1(e->n->cp - e->endPoint());
     n = h1h2^h1p1;
 
     if(n > 0) { //Positive area, we are done.
@@ -580,10 +592,10 @@ bool Flip::ndc() {
         c = (h1p1.dot() < h1h2.dot())? Mid : Right;
     } else {
         //Standard case. We could use cross() but we will shortcut a determinant calculation here (AntiMid can never occur).
-        Vec2i h1p0(e->n->pp - e->nxt->n->cp);
+        Vec2i h1p0(e->n->pp - e->endPoint());
         if((h1p1^h1p0) >= 0) {
-            Vec2i h2p1(e->n->cp - e->prv->n->cp);
-            Vec2i h2p0(e->n->pp - e->prv->n->cp); //<-- is this correct, "e->prv->n->cp"? i don't want to change this, seems to work.
+            Vec2i h2p1(e->n->cp - e->thirdPoint());
+            Vec2i h2p0(e->n->pp - e->thirdPoint()); //<-- is this correct, "e->thirdPoint()"? i don't want to change this, seems to work.
             c = ((h2p0^h2p1) > 0)? Mid : Right;
         }
         else c = Left;

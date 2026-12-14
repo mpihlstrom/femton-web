@@ -13,7 +13,7 @@
 bool Complex::merge(Edge* e)
 {
     //todo: make sure that merge is not done across the canvas??
-    return move(*e->n, e->nxt->n->cp);
+    return move(*e->n, e->endPoint());
 }
 
 bool Complex::move(Node &n, Vec2i np) {
@@ -26,7 +26,7 @@ bool Complex::move(Node &n, Vec2i np) {
         np = n.cp + Vec2i((b*b.dot(Vec2(np - n.cp))/b.dot(b)));
     }
 
-    clip(_canvas, np);
+    if (!periodic) clip(_canvas, np);
     if(np == n.cp)
         return false;
 
@@ -134,10 +134,12 @@ void Complex::move_nodes_concur()
         delete c;
     }
 
-    set_node_type();
+    if (!periodic) set_node_type();
 
-    for(auto *n : mv_nodes)
+    for(auto *n : mv_nodes) {
         n->pp = n->cp;
+        wrapNode(*n);
+    }
 
     mv_tris.clear();
     mv_nodes.clear();
@@ -273,6 +275,9 @@ Node* Complex::remove(Cross* c)
         Core::inherit_collapse_color(e, s, n);
     }
 
+    const Vec2i shift = e->shift;
+    if (!shift.is_zero())
+        for (auto out : *s) out->setShift(out->shift + shift);
     for(auto i = jprv->j; i != enxt; i = i->snxt()) {
         i->n = n;
         cross_case(i->t, c);

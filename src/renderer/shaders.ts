@@ -562,6 +562,7 @@ uniform int draw_nodes;
 uniform int draw_painting;
 uniform int draw_gaussian_v;
 uniform int draw_cursor;
+uniform int tile_preview;
 
 uniform vec2 cursor;
 uniform vec3 bg_color;
@@ -591,6 +592,7 @@ float vsin(vec2 v1, vec2 v2) {
 
 void main() {
     vec2 viewport_coord = (v_position + vec2(1.0, 1.0)) * 0.5;
+    if (tile_preview == 1) viewport_coord = fract(viewport_coord * 3.0);
     f_color = vec4(bg_color, 1.0);
 
     if (draw_surface == 1) {

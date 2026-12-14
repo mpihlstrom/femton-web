@@ -15,6 +15,13 @@ struct Edge {
 
 	Edge* snxt() const { return prv->j; }
     Edge* sprv() const { return j->nxt; }
+    // Translation to the destination copy, in canvas units (whole periods).
+    Vec2i shift;
+    Vec2i endPoint() const;
+    Vec2i thirdPoint() const;
+    Vec2i oppositePoint() const;
+    Vec2i delta() const;
+    void setShift(Vec2i translation);
     Vec2 v() const;
     inline bool line() const { return w > 0.0; }                             // Directed half-edge line: w > 0
     inline bool half_line() const { bool a = w > 0.0, b = j && j->w > 0.0; return a != b; }

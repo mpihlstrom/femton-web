@@ -38,3 +38,22 @@ npm run build
 ```
 
 > **WSL Ubuntu tip:** Clone the repository inside the Linux filesystem (e.g. `~/femton-web`) rather than `/mnt/c/...` for fast file watching and fast C++/Vite builds. `npm run dev` binds port `5173`, which WSL2 automatically forwards to `http://localhost:5173/` in your Windows browser.
+
+## Experimental torus
+
+Select **Triangulation → Torus** or **Mesh → Preset → rand20.qua · Torus**.
+Changing topology loads a fresh rand20 mesh and replaces the current scene.
+Save edits first. The original planar preset stays unchanged.
+
+The torus joins opposite boundary nodes, including the four corners, leaving
+400 nodes and 800 triangles. Each directed edge stores a translation by whole
+periods. The twin has the opposite translation and the three translations
+around a face sum to zero. This lets local operations use planar coordinates
+even when a triangle crosses a seam.
+
+**Preview 3 × 3** repeats the view on screen. PNG output remains a single
+view. Torus meshes use version 5 of the .qua format to preserve translations.
+Use this branch to reopen them. Planar saves still use version 4.
+
+Run `npm run build:wasm` and then `node scripts/test-torus.mjs` to check the
+topology, automata modes, brush operations and save/load round trips.

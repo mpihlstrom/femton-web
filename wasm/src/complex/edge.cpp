@@ -2,7 +2,7 @@
 #include "node.h"
 
 Edge::Edge() : n(nullptr), j(nullptr), nxt(nullptr), prv(nullptr), t(nullptr), w(0) {}
-Edge::Edge(Edge const& e) : n(e.n), j(e.j), nxt(e.nxt), prv(e.prv), t(nullptr), w(0) {}
+Edge::Edge(Edge const& e) : n(e.n), j(e.j), nxt(e.nxt), prv(e.prv), t(nullptr), w(0), shift(e.shift) {}
 
 Edge::Edge(Node* en, Edge* ej, Edge* nxt, Edge* prv, Tri* t)
     : n(en), j(ej), nxt(nxt), prv(prv), t(t), w(0) {
@@ -15,25 +15,34 @@ void Edge::link(Edge*e) {
 	if(j) j->j = this;
 }
 
+Vec2i Edge::endPoint() const { return nxt->n->cp + shift; }
+Vec2i Edge::thirdPoint() const { return prv->n->cp - prv->shift; }
+Vec2i Edge::oppositePoint() const { return j->prv->n->cp + j->nxt->shift; }
+Vec2i Edge::delta() const { return endPoint() - n->cp; }
+void Edge::setShift(Vec2i translation) {
+    shift = translation;
+    if (j) j->shift = translation * -1;
+}
+
 Vec2 Edge::v() const {
-    return Vec2(nxt->n->cp - n->cp);
+    return Vec2(delta());
 }
 
 double Edge::ang() const {
-    Vec2 a(nxt->n->p_()-n->p_()),
-             b(prv->n->p_()-n->p_());
+    Vec2 a(delta()),
+             b(thirdPoint()-n->cp);
     return asin(a.unit()^b.unit()) / (2*M_PI);
 }
 
 double Edge::cos() const {
-    Vec2 a(nxt->n->p_()-n->p_()),
-             b(prv->n->p_()-n->p_());
+    Vec2 a(delta()),
+             b(thirdPoint()-n->cp);
     return a.unit().dot(b.unit());
 }
 
 double Edge::sin() const {
-    Vec2 a(nxt->n->p_()-n->p_()),
-         b(prv->n->p_()-n->p_());
+    Vec2 a(delta()),
+         b(thirdPoint()-n->cp);
     return a.unit()^b.unit();
 }
 

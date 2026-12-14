@@ -38,6 +38,7 @@ export interface RenderSettings {
   minGaussianQ: number;
   contrastScale: number;
   drawCursor: boolean;
+  tilePreview?: boolean;
 }
 
 interface PassFbo {
@@ -514,6 +515,7 @@ export class FemtonRenderer {
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_nodes'), settings.nodes ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), settings.painting ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), settings.gaussian ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'tile_preview'), includeCursor && settings.tilePreview ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor ? 1 : 0);
 
     gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'cursor'), curX, curY);
