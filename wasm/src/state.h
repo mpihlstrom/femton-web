@@ -88,5 +88,8 @@ private:
     std::vector<File::Node> nodes;
     std::vector<File::Tri> trigons;
     std::vector<File::EdgeColors> edge_colors;
+    // Version 5 appends two directed translations per face. The third closes it.
+    struct Periods { int64_t abx, aby, bcx, bcy; };
+    std::vector<Periods> periods;
     bool ready_to_load;
 };

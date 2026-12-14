@@ -71,6 +71,11 @@ struct Complex {
         TipRetract = 3
     };
 
+    bool periodic = false;
+    bool sewPeriodic();
+    bool validPeriodic() const;
+    void wrapNode(Node& node);
+    Vec2 nearestDelta(Vec2 d) const;
     const int Units;
     double color_dist_th;
     double ev_quant;

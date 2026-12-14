@@ -937,8 +937,8 @@ void femton_prepare_frame() {
         Node const& nc = t.nc();
 
         Vec2 pa = na.ppcp(curt);
-        Vec2 pb = nb.ppcp(curt);
-        Vec2 pc = nc.ppcp(curt);
+        Vec2 pb = nb.ppcp(curt) + Vec2(t.ea().shift);
+        Vec2 pc = nc.ppcp(curt) - Vec2(t.ec().shift);
 
         Col tca, tcb, tcc, nca, ncb, ncc;
         if (g_color_render_mode == 1) {
@@ -981,10 +981,6 @@ void femton_prepare_frame() {
             g_surface_buf.push_back(sv);
         };
 
-        push_sv(na.id, pa, nca, tca, na.w(), na.c(), 0, ga);
-        push_sv(nb.id, pb, ncb, tcb, nb.w(), nb.c(), 1, gb);
-        push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
-
         float ew[3] = { (float)t.ea().w, (float)t.eb().w, (float)t.ec().w };
         float jw[3] = {
             t.ea().j ? (float)t.ea().j->w : 0.0f,
@@ -1006,9 +1002,35 @@ void femton_prepare_frame() {
             g_edges_buf.push_back(ev);
         };
 
-        push_ev(pa, Col::Red, 0);
-        push_ev(pb, Col::Green, 1);
-        push_ev(pc, Col::Blue, 2);
+        auto emit = [&]() {
+            push_sv(na.id, pa, nca, tca, na.w(), na.c(), 0, ga);
+            push_sv(nb.id, pb, ncb, tcb, nb.w(), nb.c(), 1, gb);
+            push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
+
+            push_ev(pa, Col::Red, 0);
+            push_ev(pb, Col::Green, 1);
+            push_ev(pc, Col::Blue, 2);
+        };
+        if (!com->periodic) {
+            emit();
+            continue;
+        }
+        // Emit each translated triangle intersecting the fundamental rectangle.
+        const Vec2 half = com->canvas(), period = half * 2;
+        const Vec2 a = pa, b = pb, c = pc;
+        int left = ceil((-half.x - std::max({a.x,b.x,c.x})) / period.x);
+        int right = floor((half.x - std::min({a.x,b.x,c.x})) / period.x);
+        int bottom = ceil((-half.y - std::max({a.y,b.y,c.y})) / period.y);
+        int top = floor((half.y - std::min({a.y,b.y,c.y})) / period.y);
+        for (int y = bottom; y <= top; ++y) {
+            for (int x = left; x <= right; ++x) {
+                Vec2 offset(period.x * x, period.y * y);
+                pa = a + offset;
+                pb = b + offset;
+                pc = c + offset;
+                emit();
+            }
+        }
     }
     mesh_dirty = false;
 }
@@ -1062,10 +1084,20 @@ int femton_load_image(const uint8_t* rgba, int w, int h, int mode) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-int femton_load_qua(const uint8_t* data, int len) {
+int femton_periodic() { return com && com->periodic; }
+
+EMSCRIPTEN_KEEPALIVE
+int femton_validate_periodic() { return com && com->validPeriodic(); }
+
+EMSCRIPTEN_KEEPALIVE
+int femton_load_qua(const uint8_t* data, int len, int sew) {
     if (!data || len <= 0) return 0;
     Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
     Complex* new_com = State::load_from_memory(data, (size_t)len);
+    if (new_com && sew && !new_com->periodic && !new_com->sewPeriodic()) {
+        delete new_com;
+        return 0;
+    }
     if (!new_com) return 0;
     delete com;
     com = new_com;

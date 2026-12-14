@@ -73,7 +73,7 @@ void Brush::blend()
 
     std::vector<Node*> touched;
     for (auto n : com->ns) {
-        if ((n->p() - m_can).l2() > r_can)
+        if (com->nearestDelta(n->p() - m_can).l2() > r_can)
             continue;
         touched.push_back(n);
         for (auto e : *n) {
@@ -125,7 +125,7 @@ void Brush::mix()
         std::vector<StarSample> star_edges;
 
         for (auto n : com->ns) {
-            if ((n->p() - m_can).l2() > r_can)
+            if (com->nearestDelta(n->p() - m_can).l2() > r_can)
                 continue;
 
             star_edges.clear();
@@ -179,7 +179,7 @@ void Brush::mix()
     if (c_mix != 0.0) {
         std::vector<std::pair<Edge*, Col>> updates;
         for (auto n : com->ns) {
-            if ((n->p() - m_can).l2() > r_can)
+            if (com->nearestDelta(n->p() - m_can).l2() > r_can)
                 continue;
             for (auto e : *n) {
                 if (!e->t || e->t->invalid())
@@ -205,7 +205,7 @@ void Brush::rub(Vec2 scr_v)
 
     for (auto n : com->ns) {
         if (n->type_() != Node::Floating) continue;
-        auto diff = (n->p() - mp_can).length();
+        auto diff = com->nearestDelta(n->p() - mp_can).length();
         double r = diff / r_can;
         if (r < 1.0) {
             auto v = view->scr_can_v(scr_v) * exp(-r * 0.25);
@@ -215,9 +215,10 @@ void Brush::rub(Vec2 scr_v)
                 v = v.scalerotate(Vec2(cos(ang), sin(ang)) * len);
             }
             auto newpos = (n->p() + v).round();
-            double q = (newpos - mp_can).l2() / r_can;
+            auto offset = com->nearestDelta(newpos - mp_can);
+            double q = offset.l2() / r_can;
             if (q > 1.0) {
-                newpos = mp_can + (newpos - mp_can) / q;
+                newpos = newpos - offset + offset / q;
             }
             com->move(*n, newpos);
         }
@@ -233,7 +234,7 @@ void Brush::push()
     auto r = view->uni_can_s(radius);
 
     for (auto n : com->ns) {
-        Vec2 v(n->p() - m);
+        Vec2 v = com->nearestDelta(n->p() - m);
         double vl = v.l2();
         if (vl < r && vl > 1e-6) {
             double fringe_dist = r - vl;
@@ -264,7 +265,7 @@ void Brush::rule()
     for (auto n : com->ns) {
         if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
-        if ((n->p() - m).l2() >= r)
+        if (com->nearestDelta(n->p() - m).l2() >= r)
             continue;
 
         Vec2 v;
@@ -276,7 +277,7 @@ void Brush::rule()
             Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
             Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
             if (t_hi->color.intensity() - t_lo->color.intensity() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp);
+                v += e->v();
                 ++count;
             } else {
                 t_hi->color += (t_lo->color - t_hi->color) * com->diffuse_rate;
@@ -318,7 +319,7 @@ void Brush::split_line(Vec2 scr_v)
                 candidates.push_back(e->j->t);
             }
 
-            Vec2 em = mp - e->n->p();
+            Vec2 em = com->nearestDelta(mp - e->n->p());
             double eml = em.length();
             Vec2 ev = e->v();
             double evl = ev.length();
@@ -341,7 +342,7 @@ void Brush::split_line(Vec2 scr_v)
                 }
             }
 
-            if (eml > r || (mp - e->nxt->n->p()).l2() > r || evl < min_split_length * 2)
+            if (eml > r || com->nearestDelta(mp - e->nxt->n->p()).l2() > r || evl < min_split_length * 2)
                 continue;
             if ((new_n = com->split_edge(e, 0.5)) != nullptr)
                 for (auto i : *new_n)
@@ -373,7 +374,8 @@ void Brush::split_radius()
     }
     if (t == nullptr) return;
 
-    Node* n = com->split(*t, t->p2u(ps[start]));
+    Vec2 startPoint = t->na().p() + com->nearestDelta(ps[start] - t->na().p());
+    Node* n = com->split(*t, t->p2u(startPoint));
     if (n == nullptr) return;
 
     for (int i = start; i < start + g && n != nullptr; ++i) {
@@ -382,6 +384,7 @@ void Brush::split_radius()
 
     for (auto tri : com->ts) {
         auto p = tri->centroid();
+        if (com->periodic) p = mp + com->nearestDelta(p - mp);
         int h = 0;
         for (size_t i = 0; i < ps.size(); ++i) {
             auto p0 = ps[i];
@@ -405,7 +408,7 @@ void Brush::change_contrast()
 
     for (auto t : com->ts) {
         for (auto e : *t) {
-            if ((e->n->p() - can_cur).length() > can_radius)
+            if (com->nearestDelta(e->n->p() - can_cur).length() > can_radius)
                 continue;
             if (left)  e->n->contrast = e->n->contrast <= 1.0 ? std::min(1.0, e->n->contrast + fid) : 1.0;
             if (right) e->n->contrast = e->n->contrast >= 0.0 ? std::max(0.0, e->n->contrast - fid) : 0.0;
@@ -426,7 +429,7 @@ void Brush::change_blur()
 
     for (auto t : com->ts) {
         for (auto e : *t) {
-            if ((e->n->p() - p).length() > can_radius)
+            if (com->nearestDelta(e->n->p() - p).length() > can_radius)
                 continue;
             if (left)  e->n->w_ = e->n->w_ <= 1.0 ? std::min(1.0, e->n->w_ + fid) : 1.0;
             if (right) e->n->w_ = e->n->w_ >= 0.0 ? std::max(0.0, e->n->w_ - fid) : 0.0;
@@ -450,7 +453,7 @@ void Brush::smooth() {
     for (auto n : com->ns) {
         if (n->type == Node::Corner || n->type == Node::Padding)
             continue;
-        if ((cur_can - Vec2(n->cp)).length() >= canvas_radius)
+        if (com->nearestDelta(cur_can - Vec2(n->cp)).length() >= canvas_radius)
             continue;
 
         Vec2 v;
@@ -577,7 +580,7 @@ void Selecttool::motion(Vec2 rel) {
             Node& n = *(Node*)selected;
             Vec2 mv = view->scr_can_v(rel);
             com->move(n, (Vec2(n.cp) + mv).round());
-            com->clip(com->_canvas, n.cp);
+            if (!com->periodic) com->clip(com->_canvas, n.cp);
             break;
         }
         case Class::Class_trigon:

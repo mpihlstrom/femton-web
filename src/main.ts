@@ -349,7 +349,26 @@ async function boot() {
     return { rgba: new Uint8Array(imgData.data.buffer), width: w, height: h };
   };
 
+  const torusPreset = 'torus/rand20.qua';
+  const planePreset = 'presets/rand20.qua';
+  const planeButton = document.getElementById('topology-plane') as HTMLButtonElement;
+  const torusButton = document.getElementById('topology-torus') as HTMLButtonElement;
+  const previewTiles = document.getElementById('preview-tiles') as HTMLInputElement;
+  previewTiles.addEventListener('change', () => {
+    settings.tilePreview = previewTiles.checked;
+    engine.resetView();
+    previewTiles.blur();
+    markDirty(false);
+  });
+
   const finishMeshLoad = () => {
+    const periodic = engine.isPeriodic();
+    planeButton.classList.toggle('active', !periodic);
+    torusButton.classList.toggle('active', periodic);
+    planeButton.setAttribute('aria-pressed', String(!periodic));
+    torusButton.setAttribute('aria-pressed', String(periodic));
+    document.getElementById('preview-label')!.hidden = !periodic;
+    settings.tilePreview = periodic && previewTiles.checked;
     autoIterate = false;
     pendingSaveFrame = false;
     syncRunUI();
@@ -389,7 +408,7 @@ async function boot() {
   };
 
   const applyQua = (bytes: Uint8Array, preset = '') => {
-    if (!engine.loadQua(bytes)) return false;
+    if (!engine.loadQua(bytes, preset === torusPreset)) return false;
     meshSource = { kind: 'qua', bytes, preset };
     selectPreset.value = preset;
     finishMeshLoad();
@@ -406,7 +425,8 @@ async function boot() {
     const request = ++loadRequest;
     try {
       const base = new URL(import.meta.env.BASE_URL, window.location.href);
-      const res = await fetch(new URL(url, base).href);
+      const path = url === torusPreset ? planePreset : url;
+      const res = await fetch(new URL(path, base).href);
       if (!res.ok) return false;
       const bytes = new Uint8Array(await res.arrayBuffer());
       return request === loadRequest && applyQua(bytes, url);
@@ -414,6 +434,15 @@ async function boot() {
       return false;
     }
   };
+
+  const switchTopology = async (periodic: boolean) => {
+    if (engine.isPeriodic() === periodic) return;
+    if (!await loadPresetUrl(periodic ? torusPreset : planePreset)) {
+      statusHint.textContent = 'Could not load rand20.qua';
+    }
+  };
+  planeButton.addEventListener('click', () => switchTopology(false));
+  torusButton.addEventListener('click', () => switchTopology(true));
 
   const newCanvas = () => {
     engine.newCanvas();
@@ -466,7 +495,10 @@ async function boot() {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
-    return [(e.clientX - rect.left) * scaleX, (e.clientY - rect.top) * scaleY];
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    if (settings.tilePreview) return [(3 * x) % canvas.width, (3 * y) % canvas.height];
+    return [x, y];
   };
 
   const prepareBlendBufferIfNeeded = () => {
@@ -529,8 +561,12 @@ async function boot() {
 
   canvas.addEventListener('pointermove', (e) => {
     const [x, y] = getCanvasCoords(e);
-    const dx = hasPointer ? x - lastPointerX : 0;
-    const dy = hasPointer ? y - lastPointerY : 0;
+    let dx = hasPointer ? x - lastPointerX : 0;
+    let dy = hasPointer ? y - lastPointerY : 0;
+    if (settings.tilePreview) {
+      dx -= canvas.width * Math.round(dx / canvas.width);
+      dy -= canvas.height * Math.round(dy / canvas.height);
+    }
     lastPointerX = x;
     lastPointerY = y;
     hasPointer = true;

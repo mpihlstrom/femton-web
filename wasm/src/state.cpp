@@ -95,11 +95,12 @@ void State::save(Complex const& cmplx) {
                 aji, bji, cji,
                 ajl, bjl, cjl,
                 t.a.w, t.b.w, t.c.w));
+        if (cmplx.periodic) periods.push_back({t.a.shift.x, t.a.shift.y, t.b.shift.x, t.b.shift.y});
         edge_colors.push_back(File::EdgeColors(t.a.c.to32(), t.b.c.to32(), t.c.c.to32()));
 		++index;
 	}
 
-    header = File::Header(4, (uint32_t)nodes.size(), (uint32_t)trigons.size(), cmplx._canvas);
+    header = File::Header(cmplx.periodic ? 5 : 4, (uint32_t)nodes.size(), (uint32_t)trigons.size(), cmplx._canvas);
 
     ready_to_load = true;
 }
@@ -152,6 +153,11 @@ Complex* State::load() {
         t.b.j = ft.bj_index == (uint32_t)-1? 0 : index_trigon_map[ft.bj_index]->edge((Tri::Label)ft.bj_label);
         t.c.j = ft.cj_index == (uint32_t)-1? 0 : index_trigon_map[ft.cj_index]->edge((Tri::Label)ft.cj_label);
 
+        if (header.version == 5) {
+            t.a.shift = Vec2i(periods[i].abx, periods[i].aby) * up;
+            t.b.shift = Vec2i(periods[i].bcx, periods[i].bcy) * up;
+            t.c.shift = (t.a.shift + t.b.shift) * -1;
+        }
         t.a.w = ft.aw;
         t.b.w = ft.bw;
         t.c.w = ft.cw;
@@ -171,16 +177,30 @@ Complex* State::load() {
     if(ts.size() > 1) cmplx->colb = ts[1]->color;
     if(ts.size() > 3) cmplx->colc = ts[3]->color;
 
+    if (header.version == 5) {
+        cmplx->periodic = true;
+        if (!cmplx->validPeriodic()) {
+            delete cmplx;
+            return nullptr;
+        }
+    }
     return cmplx;
 }
 
 bool State::import_from_memory(const uint8_t* data, size_t len) {
     if (!data || len < sizeof(File::Header)) return false;
     std::memcpy(&header, data, sizeof(File::Header));
+    periods.clear();
+    if (header.version == 5) {
+        uint64_t required = sizeof(header) + uint64_t(header.num_nodes) * sizeof(File::Node)
+            + uint64_t(header.num_trigons) * (sizeof(File::Tri) + sizeof(File::EdgeColors) + sizeof(Periods));
+        if (required != len || !header.num_nodes || header.num_trigons != 2 * header.num_nodes) return false;
+    }
     size_t nodes_bytes = static_cast<size_t>(header.num_nodes) * sizeof(File::Node);
     size_t tris_bytes  = static_cast<size_t>(header.num_trigons) * sizeof(File::Tri);
     if (len < sizeof(File::Header) + nodes_bytes + tris_bytes) return false;
 
+    if (header.num_nodes > len / sizeof(File::Node) || header.num_trigons > len / sizeof(File::Tri)) return false;
     nodes.resize(header.num_nodes);
     trigons.resize(header.num_trigons);
     edge_colors.clear();
@@ -197,6 +217,31 @@ bool State::import_from_memory(const uint8_t* data, size_t len) {
         }
     }
 
+    if (header.version == 5) {
+        size_t pos = sizeof(header) + nodes_bytes + tris_bytes + edge_colors.size() * sizeof(File::EdgeColors);
+        if (edge_colors.size() != trigons.size() || len - pos != trigons.size() * sizeof(Periods)) return false;
+        periods.resize(trigons.size());
+        std::memcpy(periods.data(), data + pos, len - pos);
+        // Bound geometry before integer area calculations and tile enumeration.
+        const int64_t w = header.canvas.x, h = header.canvas.y;
+        if (w <= 0 || h <= 0 || w > (1LL << 25) || h > (1LL << 25)) return false;
+        auto bounded = [](int64_t x, int64_t half) { return x >= -8 * half && x <= 8 * half; };
+        for (const auto& p : periods)
+            if (!bounded(p.abx, w) || !bounded(p.aby, h) ||
+                !bounded(p.bcx, w) || !bounded(p.bcy, h)) return false;
+        // Check all indices before following adjacency pointers in load().
+        auto validEdge = [&](uint32_t i, uint8_t label) {
+            return i < trigons.size() && label >= Tri::A && label <= Tri::C;
+        };
+        for (const auto& n : nodes)
+            if (n.type != Node::Floating || !validEdge(n.entry_ti, n.entry_label) ||
+                n.x < -w || n.x >= w || n.y < -h || n.y >= h ||
+                !bounded(n.px, w) || !bounded(n.py, h)) return false;
+        for (const auto& t : trigons)
+            if (t.type != Tri::Regular || t.node_a >= nodes.size() || t.node_b >= nodes.size() ||
+                t.node_c >= nodes.size() || !validEdge(t.aj_index, t.aj_label) ||
+                !validEdge(t.bj_index, t.bj_label) || !validEdge(t.cj_index, t.cj_label)) return false;
+    }
     return ready_to_load = true;
 }
 
@@ -207,7 +252,9 @@ bool State::export_to_memory(std::vector<uint8_t>& out) const {
     size_t ec_bytes    = (header.version >= 4 && edge_colors.size() == trigons.size())
                          ? edge_colors.size() * sizeof(File::EdgeColors)
                          : 0;
-    out.resize(sizeof(File::Header) + nodes_bytes + tris_bytes + ec_bytes);
+    size_t pos = sizeof(File::Header) + nodes_bytes + tris_bytes + ec_bytes;
+    out.resize(pos + periods.size() * sizeof(Periods));
+    if (!periods.empty()) std::memcpy(out.data() + pos, periods.data(), periods.size() * sizeof(Periods));
     std::memcpy(out.data(), &header, sizeof(File::Header));
     if (nodes_bytes > 0)
         std::memcpy(out.data() + sizeof(File::Header), nodes.data(), nodes_bytes);
@@ -241,33 +288,14 @@ bool State::export_to(std::string const& filename) {
 		return false;
 	}
 
-    outfile.write((char*)&header, sizeof(header));
-    outfile.write((char*)&nodes[0], sizeof(File::Node)*nodes.size());
-    outfile.write((char*)&trigons[0], sizeof(File::Tri)*trigons.size());
-    if (header.version >= 4 && edge_colors.size() == trigons.size() && !edge_colors.empty()) {
-        outfile.write((char*)&edge_colors[0], sizeof(File::EdgeColors)*edge_colors.size());
-    }
-
-    return true;
+    std::vector<uint8_t> bytes;
+    if (!export_to_memory(bytes)) return false;
+    return bool(outfile.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
 bool State::import_from(std::string const& filename) {
-
-    std::ifstream infile(filename, std::ifstream::binary);
-	infile.read((char*)&header, sizeof(header));
-	if(!infile.is_open()) return false;
-
-	nodes.resize(header.num_nodes);
-	trigons.resize(header.num_trigons);
-    edge_colors.clear();
-
-    //This data is read into a buffer as it will be used multiple times in different iterations.
-    infile.read((char*)&nodes[0], sizeof(File::Node)*header.num_nodes);
-    infile.read((char*)&trigons[0], sizeof(File::Tri)*header.num_trigons);
-    if (header.version >= 4 && header.num_trigons > 0) {
-        edge_colors.resize(header.num_trigons);
-        infile.read((char*)&edge_colors[0], sizeof(File::EdgeColors)*header.num_trigons);
-    }
-	
-    return ready_to_load = true;
+    std::ifstream input(filename, std::ios::binary);
+    if (!input) return false;
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)), {});
+    return import_from_memory(bytes.data(), bytes.size());
 }

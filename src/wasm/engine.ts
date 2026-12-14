@@ -174,7 +174,8 @@ interface FemtonWasmModule {
   _femton_get_stats(outPtr: number): void;
 
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
-  _femton_load_qua(ptr: number, len: number): number;
+  _femton_periodic(): number;
+  _femton_load_qua(ptr: number, len: number, sew: number): number;
   _femton_export_qua(): number;
   _femton_get_export_ptr(): number;
 }
@@ -664,11 +665,15 @@ export class FemtonEngine {
     }
   }
 
-  loadQua(data: Uint8Array): boolean {
+  isPeriodic(): boolean {
+    return this.mod._femton_periodic() !== 0;
+  }
+
+  loadQua(data: Uint8Array, sew = false): boolean {
     const ptr = this.mod._malloc(data.byteLength);
     try {
       this.mod.HEAPU8.set(data, ptr);
-      return this.mod._femton_load_qua(ptr, data.byteLength) !== 0;
+      return this.mod._femton_load_qua(ptr, data.byteLength, Number(sew)) !== 0;
     } finally {
       this.mod._free(ptr);
     }

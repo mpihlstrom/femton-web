@@ -28,11 +28,11 @@ Tri::Tri(Node* an, Node* bn, Node* cn, Type t, Col const& col) : cross(nullptr),
 
 Tri::Label Tri::label(Node const& n) const { return label(n.entry()); }
 
-Vec2 Tri::ab() const { return b.n->p_() - a.n->p_(); }
-Vec2 Tri::bc() const { return c.n->p_() - b.n->p_(); }
-Vec2 Tri::ca() const { return a.n->p_() - c.n->p_(); }
+Vec2 Tri::ab() const { return a.delta(); }
+Vec2 Tri::bc() const { return b.delta(); }
+Vec2 Tri::ca() const { return c.delta(); }
 
-int64_t Tri::area() const { return (b.n->p_() - a.n->p_())^(c.n->p_() - a.n->p_()); }
+int64_t Tri::area() const { return (a.delta())^(a.thirdPoint() - a.n->cp); }
 
 Vec3 Tri::p2u(Vec2 const& a, Vec2 const& b, Vec2 const& c, Vec2 const& q) {
     double ar_pbc = (c - b)^(q - b),
@@ -69,7 +69,7 @@ Tri::Cross::Root::Root(int64_t Ap, int64_t Bp, int64_t Cp, Tri::Cross::Root cons
 
 Tri::Cross::Root::Root(Tri const& t, Tri::Cross::Root const* cur, int sqrtsgn) : sqrtsgn(sqrtsgn)
 {
-    auto a0 = t.a.n->pp, a1 = t.a.n->cp, b0 = t.b.n->pp, b1 = t.b.n->cp, c0 = t.c.n->pp, c1 = t.c.n->cp;
+    auto a0 = t.a.n->pp, a1 = t.a.n->cp, b0 = t.b.n->pp + t.a.shift, b1 = t.a.endPoint(), c0 = t.c.n->pp - t.c.shift, c1 = t.a.thirdPoint();
     auto ab0 = b0 - a0, ab1 = b1 - a1, ac0 = c0 - a0, ac1 = c1 - a1;
     auto ab0ac0 = ab0^ac0, ab1ac1 = ab1^ac1, ab0ac1 = ab0^ac1, ab1ac0 = ab1^ac0;
     A = ab0ac0 - ab0ac1 - ab1ac0 + ab1ac1;
@@ -202,7 +202,7 @@ int Cross::Root::operator-(Root const& s) const
 
 Cross::SqL2::SqL2(Edge* e, Root* t) : t(t)
 {
-    Vec2 a0 = e->n->pp, a1 = e->n->cp, b0 = e->nxt->n->pp, b1 = e->nxt->n->cp;
+    Vec2 a0 = e->n->pp, a1 = e->n->cp, b0 = e->nxt->n->pp + e->shift, b1 = e->endPoint();
     Vec2 ab0 = b0 - a0, ab1 = b1 - a1;
     double ab0ab0 = ab0&ab0;
     double ab1ab1 = ab1&ab1;
@@ -293,18 +293,18 @@ double ecost(Edge const& e) {
 }
 
 Vec2 Tri::centroid() const {
-    return Vec2(a.n->p_() + b.n->p_() + c.n->p_()) / 3.;
+    return Vec2(a.n->p_() + a.endPoint() + a.thirdPoint()) / 3.;
 }
 
 Vec2 Tri::clamp(Vec2 o) {
     Vec2 ab(this->ab()), bc(this->bc()), ca(this->ca()), ao(o-a.n->p_());
     if((ab^ao) < 0) o = a.n->p_() + ab.norm()*(ab.norm().dot(ao));
-    Vec2 bo(o - b.n->p_());
-    if((bc^bo) < 0) o = b.n->p_() + bc.norm()*(bc.norm().dot(bo));
-    Vec2 co(o - c.n->p_());
-    if((ca^co) < 0) o = c.n->p_() + ca.norm()*(ca.norm().dot(co));
-    if((ab^ao) < 0 && (bc^bo) < 0) return b.n->p_();
-    if((bc^bo) < 0 && (ca^co) < 0) return c.n->p_();
+    Vec2 bo(o - a.endPoint());
+    if((bc^bo) < 0) o = a.endPoint() + bc.norm()*(bc.norm().dot(bo));
+    Vec2 co(o - a.thirdPoint());
+    if((ca^co) < 0) o = a.thirdPoint() + ca.norm()*(ca.norm().dot(co));
+    if((ab^ao) < 0 && (bc^bo) < 0) return a.endPoint();
+    if((bc^bo) < 0 && (ca^co) < 0) return a.thirdPoint();
     if((ca^co) < 0 && (ab^ao) < 0) return a.n->p_();
     return o;
 }
@@ -327,10 +327,10 @@ Tri::Label Tri::label(Edge const* e) const {
 }
 
 Vec3 Tri::p2u(Vec2 const& p) const {
-    double ar_pbc = (b.n->p_() - p)^(c.n->p_() - p),
-           ar_apc = (p - a.n->p_())^(c.n->p_() - a.n->p_()),
-           ar_abp = (b.n->p_() - a.n->p_())^(p - a.n->p_()),
-           ar_abc = (b.n->p_() - a.n->p_())^(c.n->p_() - a.n->p_());
+    double ar_pbc = (a.endPoint() - p)^(a.thirdPoint() - p),
+           ar_apc = (p - a.n->p_())^(a.thirdPoint() - a.n->cp),
+           ar_abp = (a.delta())^(p - a.n->p_()),
+           ar_abc = (a.delta())^(a.thirdPoint() - a.n->cp);
     return Vec3(ar_pbc,ar_apc,ar_abp)/ar_abc;
 }
 
@@ -355,14 +355,14 @@ int64_t Tri::deter(Node& a, Node& b, Node& c) {
 }
 
 bool Tri::inside(Vec2i const& o) const {
-    Vec2i ab(b.n->cp - a.n->cp), ao(o - a.n->cp),
-          bc(c.n->cp - b.n->cp), bo(o - b.n->cp),
-          ca(a.n->cp - c.n->cp), co(o - c.n->cp);
+    Vec2i ab(a.delta()), ao(o - a.n->cp),
+          bc(b.delta()), bo(o - a.endPoint()),
+          ca(c.delta()), co(o - a.thirdPoint());
     return (ab^ao) >= 0 && (bc^bo) >= 0 && (ca^co) >= 0;
 }
 
 Vec2 Tri::operator*(Vec3 const& s) const {
-    return a.n->p()*s.x + b.n->p()*s.y + c.n->p()*s.z;
+    return a.n->p()*s.x + Vec2(a.endPoint())*s.y + Vec2(a.thirdPoint())*s.z;
 }
 Vec3 Tri::cntrst() {
     return Vec3(a.n->contrast, b.n->contrast, c.n->contrast);

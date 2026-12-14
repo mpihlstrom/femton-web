@@ -4,6 +4,7 @@
 #include "common/common.h"
 
 #include <math.h>
+#include <map>
 #include <algorithm>
 
 #include <vector>
@@ -11,6 +12,108 @@
 #include "globals.h"
 
 #define ortsin(a,b) Vector3d::ort_sin((a),(b))
+
+Vec2 Complex::nearestDelta(Vec2 d) const {
+    if (periodic) {
+        d.x = ::remainder(d.x, 2.0 * _canvas.x);
+        d.y = ::remainder(d.y, 2.0 * _canvas.y);
+    }
+    return d;
+}
+
+void Complex::wrapNode(Node& node) {
+    if (!periodic || node.invalid()) return;
+    Vec2i translation;
+    for (auto axis : {0, 1}) {
+        auto x = axis ? node.cp.y : node.cp.x;
+        auto half = axis ? _canvas.y : _canvas.x;
+        auto period = 2 * half;
+        auto local = ((x + half) % period + period) % period - half;
+        (axis ? translation.y : translation.x) = x - local;
+    }
+    if (translation.is_zero()) return;
+    node.cp -= translation;
+    node.pp -= translation;
+    node.np -= translation;
+    for (Edge* e : node) e->setShift(e->shift - translation);
+}
+
+// Work on a freshly loaded mesh. Discard it on failure, before replacing the live scene.
+bool Complex::sewPeriodic() {
+    if (_canvas.x <= 0 || _canvas.y <= 0) return false;
+    std::map<std::pair<int64_t, int64_t>, Node*> unique;
+    std::unordered_map<Node*, Node*> representative;
+    for (Node* n : nodes) {
+        if (n->type == Node::Padding) {
+            n->status = Node::Dead;
+            continue;
+        }
+        Vec2i p = n->cp;
+        if (p.x == _canvas.x) p.x = -_canvas.x;
+        if (p.y == _canvas.y) p.y = -_canvas.y;
+        auto result = unique.emplace(std::make_pair(p.x,p.y), n);
+        representative[n] = result.first->second;
+        if (!result.second) n->status = Node::Dead;
+    }
+    std::map<std::pair<Node*, Node*>, Edge*> pending;
+    for (Tri* t : trigons) {
+        if (t->type == Tri::Padding) {
+            t->status = Tri::Dead;
+            continue;
+        }
+        for (Edge* e : *t) {
+            Node* a = representative.at(e->n);
+            Node* b = representative.at(e->nxt->n);
+            e->shift = e->delta() - (b->cp - a->cp);
+            auto it = pending.find({b,a});
+            if (it == pending.end()) {
+                if (!pending.emplace(std::make_pair(a,b),e).second) return false;
+            } else {
+                e->link(it->second);
+                pending.erase(it);
+            }
+        }
+        for (Edge* e : *t) {
+            e->n = representative.at(e->n);
+            e->n->setentry(e);
+        }
+    }
+    if (!pending.empty()) return false;
+    waste();
+    periodic = true;
+    for (Node* n : nodes) {
+        n->type = Node::Floating;
+        wrapNode(*n);
+    }
+    return validPeriodic();
+}
+
+bool Complex::validPeriodic() const {
+    if (!periodic || _canvas.x <= 0 || _canvas.y <= 0 || nodes.empty()) return false;
+    size_t faces = 0, vertices = 0;
+    int64_t total = 0;
+    for (Tri* t : trigons) {
+        if (t->status == Tri::Dead) continue;
+        ++faces;
+        if (t->invalid() || t->area() <= 0) return false;
+        total += t->area();
+        if (!(t->a.shift + t->b.shift + t->c.shift).is_zero()) return false;
+        for (Edge* e : *t) {
+            if (!e->j || e->j->t->invalid() || e->n->invalid() || e->j->j != e || e->j->n != e->nxt->n ||
+                !(e->shift + e->j->shift).is_zero() ||
+                e->shift.x % (2 * _canvas.x) || e->shift.y % (2 * _canvas.y)) return false;
+        }
+    }
+    size_t visited = 0;
+    for (Node* n : nodes) {
+        if (n->status == Node::Dead) continue;
+        ++vertices;
+        if (n->type != Node::Floating || !n->entry()) return false;
+        for (Edge* e : *n)
+            if (e->n != n || ++visited > 3 * faces) return false;
+    }
+    return faces == 2 * vertices && visited == 3 * faces && total == 8 * _canvas.x * _canvas.y;
+}
 
 bool Complex::clip(Vec2i& c, Vec2i& p) {
     bool clipped = false;
@@ -45,7 +148,8 @@ Node* Complex::line_split_node(Node* n, Vec2 p1)
 {
     if(n->type == Node::Padding)
         return n;
-    clipd(_canvas - Vec2(1), p1);
+    if (periodic) p1 = n->p() + nearestDelta(p1 - n->p());
+    else clipd(_canvas - Vec2(1), p1);
     if(n->cp == p1)
         return n;
 
@@ -53,8 +157,8 @@ Node* Complex::line_split_node(Node* n, Vec2 p1)
         if(f->t->type != Tri::Regular)
             continue;
         auto e = f->nxt;
-        double t = intersect(e->n->cp, e->nxt->n->cp, f->n->cp, p1);
-        double s = intersect(p1, f->n->cp, e->n->cp, e->nxt->n->cp);
+        double t = intersect(f->endPoint(), f->thirdPoint(), f->n->cp, p1);
+        double s = intersect(p1, f->n->cp, f->endPoint(), f->thirdPoint());
 
         if(s >= 0.0 && s <= 1.0 && t > 0) {
             if(t < 1.0) {
@@ -63,7 +167,7 @@ Node* Complex::line_split_node(Node* n, Vec2 p1)
                     return line_split_node(m, p1);
                 }
                 auto np = (Vec2(n->cp) + (p1 - Vec2(n->cp)) * t).round() + ((p1 - Vec2(n->cp)).unit()).round();
-                auto u = f->t->p2u(f->n->cp, e->n->cp, e->nxt->n->cp, np);
+                auto u = f->t->p2u(f->n->cp, f->endPoint(), f->thirdPoint(), np);
                 if(u.x < u.y && u.x < u.z) {
                     if(n->type == Node::Floating) {
                         move_consec(*n, np);
@@ -76,7 +180,7 @@ Node* Complex::line_split_node(Node* n, Vec2 p1)
             Node* m = split(*e->t, Vec3(1.0/3.0));
             if(m == nullptr)
                 return n;
-            move_consec(*m, p1);
+            move_consec(*m, periodic ? m->p() + nearestDelta(p1 - m->p()) : p1);
             return m;
         }
     }
@@ -106,12 +210,14 @@ a1                               a1                  b1      */
 Node* Complex::split(Tri &t, Vec3 u) {
     Node &na = *t.a.n, &nb = *t.b.n, &nc = *t.c.n;
 
-    auto p = Vec2(t.a.n->p()*u.x + t.b.n->p()*u.y + t.c.n->p()*u.z);
+    auto p = Vec2(t.a.n->p()*u.x + Vec2(t.a.endPoint())*u.y + Vec2(t.a.thirdPoint())*u.z);
     Vec2i p2 = p.round();
 
+    const Vec2i bPos = t.a.endPoint(), cPos = t.a.thirdPoint();
+    const Vec2i ab = t.a.shift, bc = t.b.shift, ca = t.c.shift;
     const int Min_ar = 0;
     int64_t ar1, ar2, ar3;
-    if((ar1 = Vec2i::area(na.cp, nb.cp, p2)) <= Min_ar || (ar2 = Vec2i::area(nb.cp, nc.cp, p2)) <= Min_ar || (ar3 = Vec2i::area(nc.cp, na.cp, p2)) <= Min_ar)
+    if((ar1 = Vec2i::area(na.cp, bPos, p2)) <= Min_ar || (ar2 = Vec2i::area(bPos, cPos, p2)) <= Min_ar || (ar3 = Vec2i::area(cPos, na.cp, p2)) <= Min_ar)
         return nullptr;
 
     Edge* e = &t.a;
@@ -125,6 +231,12 @@ Node* Complex::split(Tri &t, Vec3 u) {
     Tri &t1 = t,
            &t2 = *(new Tri(&nb, e->nxt->j, &nc, nullptr, &nm, e->nxt, e->t->type, t1.color)),
            &t3 = *(new Tri(&nc, e->prv->j, &na, e->prv, &nm, &t2.b, e->t->type, t1.color));
+    t2.a.setShift(bc);
+    t3.a.setShift(ca);
+    t1.b.setShift(ab * -1);
+    t1.c.setShift(Vec2i());
+    t2.b.setShift(ca);
+    wrapNode(nm);
     t1.id = ++gid; //though only a transmutation of trigon t, the trigon t1 should take on a new identity.
     if(nb.entry() ==  e->nxt) nb.setentry(&t2.a); //this will ensure entry nodes on
     if(nc.entry() ==  e->prv) nc.setentry(&t3.a); //border edges for border nodes.
@@ -197,14 +309,16 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
 
     Edge* j = e->j;
 
-    Vec2 op = (e->n->p() * f + e->nxt->n->p() * (1-f)).round();
+    Vec2 op = (e->n->p() * f + Vec2(e->endPoint()) * (1-f)).round();
     Vec2i opi = op;
 
     Node *p = e->n, *q = j->prv->n, *r = j->n, *s = e->prv->n;
 
+    const Vec2i R = e->endPoint(), S = e->thirdPoint(), Q = e->oppositePoint();
+    const Vec2i pr = e->shift, rs = e->nxt->shift, qr = j->prv->shift;
     //Pre-calculate areas (successful split).
     int64_t ar1, ar2, ar3, ar4;
-    if((ar1 = Vec2i::area(p->p_(), opi, s->p_())) <= ma || (ar2 = Vec2i::area(opi, r->p_(), s->p_())) <= ma || (ar3 = Vec2i::area(p->p_(), q->p_(), opi)) <= ma || (ar4 = Vec2i::area(opi, q->p_(), r->p_())) <= ma)
+    if((ar1 = Vec2i::area(p->p_(), opi, S)) <= ma || (ar2 = Vec2i::area(opi, R, S)) <= ma || (ar3 = Vec2i::area(p->p_(), Q, opi)) <= ma || (ar4 = Vec2i::area(opi, Q, R)) <= ma)
         return nullptr;
 
     double ow = e->n->w_ * f + e->nxt->n->w_ * (1-f);
@@ -238,6 +352,13 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     if(r->entry() == j) r->setentry(&t4->c);
     if(q->entry() == j->prv) q->setentry(&t4->b);
 
+    j->setShift(Vec2i());
+    t2->a.setShift(pr);
+    t2->b.setShift(rs);
+    t4->b.setShift(qr);
+    e->nxt->setShift(pr + rs);
+    t4->a.setShift(pr - qr);
+    wrapNode(*o);
     // Assign exact interpolated half-edge colors on both sides of the split edge
     e->c = c_p1;
     e->nxt->c = c_o1;
@@ -290,7 +411,7 @@ Tri* Complex::inside(Vec2i const& p) const {
     for(Trigons::const_iterator i = trigons.begin(); i != trigons.end(); ++i) {
         Tri& t = **i;
         if(t.invalid()) continue;
-        if(t.inside(p)) return &t;
+        if(t.inside(periodic ? Vec2i(t.na().p() + nearestDelta(Vec2(p) - t.na().p())) : p)) return &t;
     }
     return nullptr;
 }
