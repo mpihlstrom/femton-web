@@ -38,6 +38,7 @@ Complex::Complex(bool configure) :
     automata_v0_scale(1.0),
     automata_damp(0.6),
     automata_radial_push(0.0),
+    automata_radial_field(0),
     automata_radial_mode(0),
     automata_radial_falloff(0.0),
     automata_drift_x(0.0),

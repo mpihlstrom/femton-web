@@ -35,9 +35,11 @@ import {
   parseMeshMode,
   parseMoveMode,
   parseProjection,
+  parseRadialField,
   parseRadialMode,
   parseTipMode,
   parseTool,
+  radialFieldToString,
   radialModeToString,
   roundNum,
   tipModeToString,
@@ -118,6 +120,7 @@ async function boot() {
   const valAutoDamp = document.getElementById('val-auto-damp') as HTMLElement;
   const sliderAutoRadial = document.getElementById('slider-auto-radial') as HTMLInputElement;
   const valAutoRadial = document.getElementById('val-auto-radial') as HTMLElement;
+  const selectAutoRadialField = document.getElementById('select-auto-radial-field') as HTMLSelectElement;
   const selectAutoRadialMode = document.getElementById('select-auto-radial-mode') as HTMLSelectElement;
   const sliderAutoRadialFalloff = document.getElementById('slider-auto-radial-falloff') as HTMLInputElement;
   const valAutoRadialFalloff = document.getElementById('val-auto-radial-falloff') as HTMLElement;
@@ -1013,12 +1016,15 @@ async function boot() {
     return `k=${k.toFixed(1)}`;
   };
   const syncAutoRadialShape = () => {
+    const field = Math.max(0, Math.min(2, Number(selectAutoRadialField.value) || 0)) as 0 | 1 | 2;
     const mode = (Number(selectAutoRadialMode.value) === 1 ? 1 : 0) as 0 | 1;
     const k = Number(sliderAutoRadialFalloff.value) / 100.0;
+    engine.setAutomataRadialField(field);
     engine.setAutomataRadialMode(mode);
     engine.setAutomataRadialFalloff(k);
     valAutoRadialFalloff.textContent = fmtRadialFalloff(k, mode);
   };
+  selectAutoRadialField.addEventListener('change', syncAutoRadialShape);
   selectAutoRadialMode.addEventListener('change', syncAutoRadialShape);
   sliderAutoRadialFalloff.addEventListener('input', syncAutoRadialShape);
   syncAutoRadialShape();
@@ -1129,7 +1135,7 @@ async function boot() {
   });
   sliderLpOctaves.addEventListener('input', () => {
     const raw = Number(sliderLpOctaves.value);
-    octaveTorusOctaves = Math.max(1.0, Math.min(9.0, Number.isFinite(raw) ? Math.round(raw * 2) / 2 : 2.0));
+    octaveTorusOctaves = Math.max(1.0, Math.min(12.0, Number.isFinite(raw) ? Math.round(raw * 2) / 2 : 2.0));
     valLpOctaves.textContent = fmtOctaves(octaveTorusOctaves);
   });
   sliderLpCols.addEventListener('input', () => {
@@ -1140,7 +1146,7 @@ async function boot() {
     buildOctaveTorus(octaveTorusOctaves, octaveTorusCols);
   });
   sliderLpSectors.addEventListener('input', () => {
-    settings.logPolarSectors = Math.max(1, Math.min(8, Math.round(Number(sliderLpSectors.value)) || 1));
+    settings.logPolarSectors = Math.max(1, Math.min(16, Math.round(Number(sliderLpSectors.value)) || 1));
     valLpSectors.textContent = String(settings.logPolarSectors);
     markDirty(false);
   });
@@ -1413,6 +1419,7 @@ async function boot() {
         automata_v0_scale: roundNum(engine.getAutomataV0Scale(), 4),
         automata_damp: roundNum(engine.getAutomataDamp(), 4),
         automata_radial_push: roundNum(engine.getAutomataRadialPush(), 4),
+        automata_radial_field: radialFieldToString(engine.getAutomataRadialField()),
         automata_radial_mode: radialModeToString(engine.getAutomataRadialMode()),
         automata_radial_falloff: roundNum(engine.getAutomataRadialFalloff(), 4),
         automata_drift_x: roundNum(engine.getAutomataDriftX(), 4),
@@ -1715,6 +1722,11 @@ async function boot() {
         valAutoRadial.textContent = `${v.toFixed(2)} q`;
         engine.setAutomataRadialPush(v);
       }
+      const rf = parseRadialField(t.automata_radial_field);
+      if (rf !== undefined) {
+        selectAutoRadialField.value = String(rf);
+        engine.setAutomataRadialField(rf);
+      }
       const rm = parseRadialMode(t.automata_radial_mode);
       if (rm !== undefined) {
         selectAutoRadialMode.value = String(rm);
@@ -1754,7 +1766,7 @@ async function boot() {
         settings.projection = proj;
       }
       if (typeof l.log_polar_sectors === 'number' && Number.isFinite(l.log_polar_sectors)) {
-        settings.logPolarSectors = Math.max(1, Math.min(8, Math.round(l.log_polar_sectors)));
+        settings.logPolarSectors = Math.max(1, Math.min(16, Math.round(l.log_polar_sectors)));
       }
       if (typeof l.log_polar_rings === 'number' && Number.isFinite(l.log_polar_rings)) {
         settings.logPolarRings = Math.max(0.25, Math.min(8.0, l.log_polar_rings));
@@ -1763,7 +1775,7 @@ async function boot() {
         settings.logPolarTwist = Math.max(-4, Math.min(4, Math.round(l.log_polar_twist)));
       }
       if (typeof l.log_polar_octaves === 'number' && Number.isFinite(l.log_polar_octaves)) {
-        octaveTorusOctaves = Math.max(1.0, Math.min(9.0, Math.round(l.log_polar_octaves * 2) / 2));
+        octaveTorusOctaves = Math.max(1.0, Math.min(12.0, Math.round(l.log_polar_octaves * 2) / 2));
       }
       if (typeof l.log_polar_cols === 'number' && Number.isFinite(l.log_polar_cols)) {
         octaveTorusCols = Math.max(16, Math.min(128, Math.round(l.log_polar_cols)));

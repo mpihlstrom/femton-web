@@ -167,6 +167,8 @@ interface FemtonWasmModule {
   _femton_get_automata_damp(): number;
   _femton_set_automata_radial_push(v: number): void;
   _femton_get_automata_radial_push(): number;
+  _femton_set_automata_radial_field(field: number): void;
+  _femton_get_automata_radial_field(): number;
   _femton_set_automata_radial_mode(mode: number): void;
   _femton_get_automata_radial_mode(): number;
   _femton_set_automata_radial_falloff(v: number): void;
@@ -647,6 +649,14 @@ export class FemtonEngine {
 
   getAutomataRadialPush(): number {
     return this.mod._femton_get_automata_radial_push();
+  }
+
+  setAutomataRadialField(field: 0 | 1 | 2): void {
+    this.mod._femton_set_automata_radial_field(field);
+  }
+
+  getAutomataRadialField(): 0 | 1 | 2 {
+    return this.mod._femton_get_automata_radial_field() as 0 | 1 | 2;
   }
 
   setAutomataRadialMode(mode: 0 | 1): void {
