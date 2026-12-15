@@ -172,6 +172,10 @@
               <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
               <input id="slider-sphere-walk" type="range" min="0" max="4000" step="25" value="1000" />
             </label>
+            <label class="select-row" title="Deterministic PRNG seed for Oklab sphere walk and Octave torus generation (0–4294967295); R reloads with the same seed">
+              <span>Walk seed</span>
+              <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
+            </label>
             <div class="select-row" title="Breakpoints N1 &amp; N2 for the three line-color blend sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
               <span>Line splits</span>
               <div class="split-pair">
@@ -219,6 +223,29 @@
               <span>Step damp <strong id="val-auto-damp">0.60</strong></span>
               <input id="slider-auto-damp" type="range" min="0" max="2000" step="10" value="600" />
             </label>
+            <label class="slider-row" title="Radial push from center toward edges per automata step in ev_quant units q (-10.00 to +10.00 q at center, smoothly falling to 0 at edges)">
+              <span>Radial push <strong id="val-auto-radial">0.00 q</strong></span>
+              <input id="slider-auto-radial" type="range" min="-10000" max="10000" step="50" value="0" />
+            </label>
+            <label class="select-row" title="Radial falloff shape: Exponential e^(-k·r) has a sharp cusp at center; Gravity well 1/(1+(k·r)^2) creates a horizon with radius r0 = 1/k (both equal the cosine dome at k = 0)">
+              <span>Radial shape</span>
+              <select id="select-auto-radial-mode">
+                <option value="0" selected>Exponential</option>
+                <option value="1">Gravity well</option>
+              </select>
+            </label>
+            <label class="slider-row" title="Radial falloff steepness k (0.0–20.0): k=0 gives the soft cosine dome; higher k tightens the center pull (in Gravity well, horizon radius r0 = 1/k)">
+              <span>Radial falloff <strong id="val-auto-radial-falloff">0.0 (flat)</strong></span>
+              <input id="slider-auto-radial-falloff" type="range" min="0" max="2000" step="10" value="0" />
+            </label>
+            <label class="slider-row" title="Constant vertical torus drift per step in ev_quant units q (-10.00 to +10.00 q): produces exact infinite exponential zoom in Log-polar projection">
+              <span>Zoom drift <strong id="val-auto-drift-y">0.00 q</strong></span>
+              <input id="slider-auto-drift-y" type="range" min="-10000" max="10000" step="50" value="0" />
+            </label>
+            <label class="slider-row" title="Constant horizontal torus drift per step in ev_quant units q (-10.00 to +10.00 q): produces exact infinite rotation in Log-polar projection">
+              <span>Spin drift <strong id="val-auto-drift-x">0.00 q</strong></span>
+              <input id="slider-auto-drift-x" type="range" min="-10000" max="10000" step="50" value="0" />
+            </label>
           </div>
         </details>
 
@@ -234,6 +261,33 @@
               <label title="F6"><input id="layer-nodes" type="checkbox" /> nodes</label>
               <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
               <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
+            </div>
+            <div class="segmented" role="group" aria-label="View projection">
+              <button id="proj-planar" class="seg-btn active" title="Standard flat planar view">Planar</button>
+              <button id="proj-log-polar" class="seg-btn" title="Conformal log-polar mapping of the torus: infinite zoom tunnel">Log-polar</button>
+            </div>
+            <div id="log-polar-controls" class="panel-body" style="padding: 0;" hidden>
+              <label class="slider-row" title="Conformal octave torus depth K (1.0–9.0): sets torus aspect H/W = K·ln(2)/(2π) so the zoom repeats at 2^K× with zero corner symmetry at Sectors=1">
+                <span>Octaves <strong id="val-lp-octaves">2.0 (4.0×)</strong></span>
+                <input id="slider-lp-octaves" type="range" min="1" max="9" step="0.5" value="2" />
+              </label>
+              <label class="slider-row" title="Initial columns around the 360° circumference when building an Octave torus (16–128)">
+                <span>Cols <strong id="val-lp-cols">80</strong></span>
+                <input id="slider-lp-cols" type="range" min="16" max="128" step="4" value="80" />
+              </label>
+              <button id="btn-build-octave-torus" title="Build a fresh conformal K-octave rectangular torus mesh">Build octave torus</button>
+              <label class="slider-row" title="Angular repetitions around the circle (1–8; 1 = unique 360° image, higher = kaleidoscope symmetry)">
+                <span>Sectors <strong id="val-lp-sectors">1</strong></span>
+                <input id="slider-lp-sectors" type="range" min="1" max="8" step="1" value="1" />
+              </label>
+              <label class="slider-row" title="Radial ring density multiplier (0.50–6.00; 1.00 = exact conformal mapping, higher = more visible Droste rings at once)">
+                <span>Rings <strong id="val-lp-rings">1.00×</strong></span>
+                <input id="slider-lp-rings" type="range" min="50" max="600" step="10" value="100" />
+              </label>
+              <label class="slider-row" title="Integer Escher-Droste spiral twist (-4 to +4 full turns per radial period, seamless on torus)">
+                <span>Twist <strong id="val-lp-twist">0</strong></span>
+                <input id="slider-lp-twist" type="range" min="-4" max="4" step="1" value="0" />
+              </label>
             </div>
           </div>
         </details>
@@ -272,7 +326,9 @@
               <span>Preset</span>
               <select id="select-preset">
                 <option value="">— pick preset —</option>
-                <option value="presets/rand20.qua" selected>rand20.qua (20 px)</option>
+                <option value="octave_torus" selected>Octave torus (conformal)</option>
+                <option value="presets/rand20_torus.qua">rand20_torus.qua (20 px Torus)</option>
+                <option value="presets/rand20.qua">rand20.qua (20 px)</option>
                 <option value="presets/rand.qua">rand.qua (48 px)</option>
                 <option value="new">Blank B/W split</option>
                 <option value="images/cameraman.bmp">cameraman.bmp</option>

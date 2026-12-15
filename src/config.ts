@@ -35,6 +35,7 @@ export interface FemtonConfig {
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     color_space?: 'cielab' | 'oklab_sphere';
     sphere_walk?: number;
+    sphere_seed?: number;
     line_blend_split?: number;
     line_blend_split_2?: number;
     line_blend_1?: number;
@@ -66,9 +67,20 @@ export interface FemtonConfig {
     automata_v3_scale?: number;
     automata_v0_scale?: number;
     automata_damp?: number;
+    automata_radial_push?: number;
+    automata_radial_mode?: 'exponential' | 'gravity';
+    automata_radial_falloff?: number;
+    automata_drift_x?: number;
+    automata_drift_y?: number;
   };
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
+    projection?: 'planar' | 'log_polar';
+    log_polar_sectors?: number;
+    log_polar_rings?: number;
+    log_polar_twist?: number;
+    log_polar_octaves?: number;
+    log_polar_cols?: number;
     surface?: boolean;
     gaussian?: boolean;
     painting?: boolean;
@@ -258,6 +270,22 @@ export function colorSpaceToString(space: 0 | 1): 'cielab' | 'oklab_sphere' {
   return space === 1 ? 'oklab_sphere' : 'cielab';
 }
 
+export function radialModeToString(mode: 0 | 1): 'exponential' | 'gravity' {
+  return mode === 1 ? 'gravity' : 'exponential';
+}
+
+export function parseRadialMode(s: unknown): 0 | 1 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'exponential':
+    case 'exp': return 0;
+    case 'gravity':
+    case 'gravity_well':
+    case 'well': return 1;
+    default: return undefined;
+  }
+}
+
 export function parseColorSpace(s: unknown): 0 | 1 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
@@ -283,6 +311,19 @@ export function parseColorMode(s: unknown): 0 | 1 | 2 | undefined {
     case 'edge': return 1;
     case 'tri':
     case 'trigon': return 2;
+    default: return undefined;
+  }
+}
+
+export function parseProjection(s: unknown): 'planar' | 'log_polar' | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'planar':
+    case 'flat': return 'planar';
+    case 'log_polar':
+    case 'log-polar':
+    case 'logpolar':
+    case 'polar': return 'log_polar';
     default: return undefined;
   }
 }

@@ -57,6 +57,13 @@ namespace File {
         EdgeColors(uint32_t ac, uint32_t bc, uint32_t cc) : ac(ac), bc(bc), cc(cc) {}
         uint32_t ac, bc, cc;
     };
+
+    struct EdgeShifts {
+        EdgeShifts() : asx(0), asy(0), bsx(0), bsy(0), csx(0), csy(0) {}
+        EdgeShifts(int8_t asx, int8_t asy, int8_t bsx, int8_t bsy, int8_t csx, int8_t csy)
+            : asx(asx), asy(asy), bsx(bsx), bsy(bsy), csx(csx), csy(csy) {}
+        int8_t asx, asy, bsx, bsy, csx, csy;
+    };
 }
 
 #pragma pack(pop)
@@ -88,5 +95,6 @@ private:
     std::vector<File::Node> nodes;
     std::vector<File::Tri> trigons;
     std::vector<File::EdgeColors> edge_colors;
+    std::vector<File::EdgeShifts> edge_shifts;
     bool ready_to_load;
 };

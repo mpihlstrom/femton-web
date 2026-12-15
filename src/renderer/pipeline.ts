@@ -38,6 +38,10 @@ export interface RenderSettings {
   minGaussianQ: number;
   contrastScale: number;
   drawCursor: boolean;
+  projection: 'planar' | 'log_polar';
+  logPolarSectors: number;
+  logPolarRings: number;
+  logPolarTwist: number;
 }
 
 interface PassFbo {
@@ -84,6 +88,17 @@ export class FemtonRenderer {
   private gaussianVFbo!: PassFbo;
   private paintingFbo!: PassFbo;
 
+  private maxTexSize = 4096;
+  private anisoExt: EXT_texture_filter_anisotropic | null = null;
+  private maxAniso = 1;
+  private lpW = 0;
+  private lpH = 0;
+  private lpDepth: WebGLRenderbuffer | null = null;
+  private lpSurfaceFbo?: PassFbo;
+  private lpEdgesFbo?: PassFbo;
+  private lpControlNetFbo?: PassFbo;
+  private lpNodesFbo?: PassFbo;
+
   private u32ReadBuf = new Uint32Array(4);
   private u16ReadBuf = new Uint16Array(4);
   private u8ReadBuf = new Uint8Array(4);
@@ -99,6 +114,11 @@ export class FemtonRenderer {
       throw new Error('WebGL 2 is not supported by this browser.');
     }
     this.gl = gl;
+    this.maxTexSize = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096;
+    this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (this.anisoExt) {
+      this.maxAniso = Math.min(16, (gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) || 1);
+    }
 
     this.surfaceProg = createProgram(gl, SURFACE_VERT, SURFACE_FRAG);
     this.nodesProg = createProgram(gl, NODES_VERT, NODES_FRAG);
@@ -317,6 +337,65 @@ export class FemtonRenderer {
     return pass;
   }
 
+  private destroyLogPolarFbos(): void {
+    const gl = this.gl;
+    const drop = (p?: PassFbo) => {
+      if (!p) return;
+      gl.deleteFramebuffer(p.fbo);
+      gl.deleteTexture(p.color);
+    };
+    drop(this.lpSurfaceFbo);
+    drop(this.lpEdgesFbo);
+    drop(this.lpControlNetFbo);
+    drop(this.lpNodesFbo);
+    this.lpSurfaceFbo = undefined;
+    this.lpEdgesFbo = undefined;
+    this.lpControlNetFbo = undefined;
+    this.lpNodesFbo = undefined;
+    if (this.lpDepth) {
+      gl.deleteRenderbuffer(this.lpDepth);
+      this.lpDepth = null;
+    }
+    this.lpW = 0;
+    this.lpH = 0;
+  }
+
+  private createLogPolarFbo(w: number, h: number): PassFbo {
+    const gl = this.gl;
+    if (!this.lpDepth) {
+      this.lpDepth = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.lpDepth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    }
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const color = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.lpDepth);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error(`Incomplete WebGL2 log-polar framebuffer: 0x${status.toString(16)}`);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, color };
+  }
+
+  private ensureLogPolarSize(torusAspect: number): { w: number; h: number } {
+    // At the outer edge of a square canvas of width W, the circle circumference is pi*W (~3.14*W;
+    // corners ~4.44*W). Supersample the torus FBO up to 4x along circumference (capped at 4096),
+    // and match the torus aspect ratio H/W so pixels stay square in torus space with minimal VRAM.
+    const a = Math.max(0.05, Math.min(2.0, torusAspect));
+    const targetW = Math.min(this.maxTexSize, 4096, Math.max(2048, Math.ceil(Math.max(this.width, this.height) * 4)));
+    const targetH = Math.max(128, Math.min(this.maxTexSize, 4096, Math.round(targetW * a)));
+    if (this.lpW !== targetW || this.lpH !== targetH) {
+      this.destroyLogPolarFbos();
+      this.lpW = targetW;
+      this.lpH = targetH;
+    }
+    return { w: this.lpW, h: this.lpH };
+  }
+
   resize(width: number, height: number): void {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
@@ -340,6 +419,7 @@ export class FemtonRenderer {
     this.gaussianHFbo = this.createPassFbo({ color2: true, color2AtLoc1: true });
     this.gaussianVFbo = this.createPassFbo({ color2: true, color2AtLoc1: true });
     this.paintingFbo = this.createPassFbo({});
+    this.destroyLogPolarFbos();
   }
 
   uploadMesh(
@@ -364,29 +444,47 @@ export class FemtonRenderer {
   render(engine: FemtonEngine, settings: RenderSettings, includeCursor = true): void {
     const gl = this.gl;
     const cam = engine.getCamera();
+    const isLogPolar = settings.projection === 'log_polar';
     const aspect = this.width / this.height;
-    const halfWidth = Math.max(cam.canvasX, cam.canvasY * aspect);
-    const halfHeight = halfWidth / aspect;
+    const halfWidth = isLogPolar ? cam.canvasX : Math.max(cam.canvasX, cam.canvasY * aspect);
+    const halfHeight = isLogPolar ? cam.canvasY : halfWidth / aspect;
     const proj = createOrthoMatrix(-halfWidth, halfWidth, -halfHeight, halfHeight, -cam.canvasX * 10, cam.canvasX * 10);
-    const mv = createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
+    const mv = isLogPolar
+      ? createModelViewMatrix(0, 0, 0, 1.0)
+      : createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
 
-    gl.viewport(0, 0, this.width, this.height);
+    const torusAspect = cam.canvasX > 0 ? cam.canvasY / cam.canvasX : 1.0;
+    const lpDim = isLogPolar ? this.ensureLogPolarSize(torusAspect) : { w: this.width, h: this.height };
+    const passW = lpDim.w;
+    const passH = lpDim.h;
+    gl.viewport(0, 0, passW, passH);
 
     // 1. Surface pass
+    let surfTex = this.surfaceFbo.color;
     if (settings.surface) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.surfaceFbo.fbo);
-      gl.drawBuffers([
-        gl.COLOR_ATTACHMENT0,
-        gl.COLOR_ATTACHMENT1,
-        gl.COLOR_ATTACHMENT2,
-        gl.COLOR_ATTACHMENT3,
-      ]);
-      gl.enable(gl.DEPTH_TEST);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
-      gl.clearBufferuiv(gl.COLOR, 2, [0, 0, 0, 0]);
-      gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      if (isLogPolar) {
+        this.lpSurfaceFbo ??= this.createLogPolarFbo(passW, passH);
+        surfTex = this.lpSurfaceFbo.color;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpSurfaceFbo.fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.surfaceFbo.fbo);
+        gl.drawBuffers([
+          gl.COLOR_ATTACHMENT0,
+          gl.COLOR_ATTACHMENT1,
+          gl.COLOR_ATTACHMENT2,
+          gl.COLOR_ATTACHMENT3,
+        ]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+        gl.clearBufferuiv(gl.COLOR, 2, [0, 0, 0, 0]);
+        gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
 
       gl.useProgram(this.surfaceProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.surfaceProg, 'modelview'), false, mv);
@@ -396,30 +494,48 @@ export class FemtonRenderer {
     }
 
     // 2. Edges pass (contour lines)
+    let edgesTex = this.edgesFbo.color;
     if (settings.edges) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.edgesFbo.fbo);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-      gl.enable(gl.DEPTH_TEST);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      if (isLogPolar) {
+        this.lpEdgesFbo ??= this.createLogPolarFbo(passW, passH);
+        edgesTex = this.lpEdgesFbo.color;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpEdgesFbo.fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.edgesFbo.fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
 
       gl.useProgram(this.edgesProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'projection'), false, proj);
-      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'W'), this.width);
-      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'H'), this.height);
+      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'W'), passW);
+      gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'H'), passH);
       gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'screen_scale_x'), 1.0);
       gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'screen_scale_y'), 1.0);
-      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'zoom'), cam.zoom);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'zoom'), isLogPolar ? 1.0 : cam.zoom);
       gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'line_width'), settings.lineWidth);
       gl.bindVertexArray(this.edgesVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
     }
 
     // 3. Control net pass (wireframe mesh)
+    let controlNetTex = this.controlNetFbo.color;
     if (settings.controlNet) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.controlNetFbo.fbo);
+      if (isLogPolar) {
+        this.lpControlNetFbo ??= this.createLogPolarFbo(passW, passH);
+        controlNetTex = this.lpControlNetFbo.color;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpControlNetFbo.fbo);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.controlNetFbo.fbo);
+      }
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
       gl.enable(gl.DEPTH_TEST);
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
@@ -428,43 +544,55 @@ export class FemtonRenderer {
       gl.useProgram(this.controlNetProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'projection'), false, proj);
-      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'W'), this.width);
-      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'H'), this.height);
+      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'W'), passW);
+      gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'H'), passH);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_x'), 1.0);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_y'), 1.0);
-      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), cam.zoom);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), isLogPolar ? 1.0 : cam.zoom);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'line_width'), settings.lineWidth);
       gl.bindVertexArray(this.controlNetVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
     }
 
     // 4. Nodes pass
+    let nodesTex = this.nodesFbo.color;
     if (settings.nodes) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.nodesFbo.fbo);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-      gl.enable(gl.DEPTH_TEST);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      if (isLogPolar) {
+        this.lpNodesFbo ??= this.createLogPolarFbo(passW, passH);
+        nodesTex = this.lpNodesFbo.color;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpNodesFbo.fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.nodesFbo.fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
 
       gl.useProgram(this.nodesProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'projection'), false, proj);
-      gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'point_size'), Math.max(4.0, settings.lineWidth * settings.pointSize * 5.0));
+      const ptScale = isLogPolar ? passW / Math.max(1, Math.min(this.width, this.height)) : 1.0;
+      gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'point_size'), Math.max(4.0, settings.lineWidth * settings.pointSize * 5.0 * ptScale));
       gl.bindVertexArray(this.nodesVao);
       gl.drawArrays(gl.POINTS, 0, this.surfaceVertexCount);
     }
 
     gl.disable(gl.DEPTH_TEST);
 
-    // 5. Gaussian H & V passes
-    if (settings.surface && settings.gaussian) {
+    // 5. Gaussian H & V passes (planar only)
+    if (!isLogPolar && settings.surface && settings.gaussian) {
       this.renderGaussian(this.surfaceFbo, this.gaussianHFbo, 0, cam.zoom, settings);
       this.renderGaussian(this.gaussianHFbo, this.gaussianVFbo, 1, cam.zoom, settings);
     }
 
-    // 6. Painting pass (Gaussian + Contrast filter)
-    if (settings.surface && settings.painting) {
+    // 6. Painting pass (planar only)
+    if (!isLogPolar && settings.surface && settings.painting) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.paintingFbo.fbo);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
@@ -492,16 +620,24 @@ export class FemtonRenderer {
     }
 
     // 7. Composition pass to screen
+    if (settings.surface) this.configureSampling(surfTex, isLogPolar);
+    if (settings.controlNet) this.configureSampling(controlNetTex, isLogPolar);
+    if (settings.edges) this.configureSampling(edgesTex, isLogPolar);
+    if (settings.nodes) this.configureSampling(nodesTex, isLogPolar);
+    if (!isLogPolar && settings.surface && settings.gaussian) this.configureSampling(this.gaussianVFbo.color, false);
+    if (!isLogPolar && settings.surface && settings.painting) this.configureSampling(this.paintingFbo.color, false);
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(0.06, 0.06, 0.07, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     gl.useProgram(this.compositionProg);
-    this.bindTex(this.compositionProg, 'surface_buffer', 0, this.surfaceFbo.color);
+    this.bindTex(this.compositionProg, 'surface_buffer', 0, surfTex);
     this.bindTex(this.compositionProg, 'surface_id_buffer', 1, this.surfaceFbo.id!);
-    this.bindTex(this.compositionProg, 'control_net_buffer', 2, this.controlNetFbo.color);
-    this.bindTex(this.compositionProg, 'edges_buffer', 3, this.edgesFbo.color);
-    this.bindTex(this.compositionProg, 'nodes_buffer', 4, this.nodesFbo.color);
+    this.bindTex(this.compositionProg, 'control_net_buffer', 2, controlNetTex);
+    this.bindTex(this.compositionProg, 'edges_buffer', 3, edgesTex);
+    this.bindTex(this.compositionProg, 'nodes_buffer', 4, nodesTex);
     this.bindTex(this.compositionProg, 'gaussian_v_buffer', 5, this.gaussianVFbo.color);
     this.bindTex(this.compositionProg, 'painting_buffer', 6, this.paintingFbo.color);
 
@@ -512,9 +648,24 @@ export class FemtonRenderer {
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_control_net'), settings.controlNet ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_edges'), settings.edges ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_nodes'), settings.nodes ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), settings.painting ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), settings.gaussian ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), !isLogPolar && settings.painting ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), !isLogPolar && settings.gaussian ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor && !isLogPolar ? 1 : 0);
+
+    const sectors = Math.max(1, Math.min(8, Math.round(settings.logPolarSectors || 1)));
+    const rings = Math.max(0.25, Math.min(8.0, settings.logPolarRings || 1.0));
+    const twist = Math.max(-4, Math.min(4, Math.round(settings.logPolarTwist || 0)));
+    const twoPi = 2 * Math.PI;
+    const safeAspect = Math.max(0.01, torusAspect);
+    const logPolarZoom = -Math.log(Math.max(cam.zoom, 0.001)) * ((sectors * rings) / (twoPi * safeAspect));
+    const logPolarRot = -((cam.rotzDeg * Math.PI) / 180) * (sectors / twoPi);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'projection_mode'), isLogPolar ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_sectors'), sectors);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rings'), rings);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_twist'), twist);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_zoom'), logPolarZoom);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rot'), logPolarRot);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'torus_aspect'), safeAspect);
 
     gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'cursor'), curX, curY);
     gl.uniform3f(gl.getUniformLocation(this.compositionProg, 'bg_color'), 0.08, 0.08, 0.09);
@@ -561,6 +712,27 @@ export class FemtonRenderer {
 
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  private configureSampling(tex: WebGLTexture, isLogPolar: boolean): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (isLogPolar) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      if (this.anisoExt && this.maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+      }
+      gl.generateMipmap(gl.TEXTURE_2D);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private bindTex(prog: WebGLProgram, name: string, unit: number, tex: WebGLTexture): void {

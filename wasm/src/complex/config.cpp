@@ -37,6 +37,11 @@ Complex::Complex(bool configure) :
     automata_v3_scale(2.2),
     automata_v0_scale(1.0),
     automata_damp(0.6),
+    automata_radial_push(0.0),
+    automata_radial_mode(0),
+    automata_radial_falloff(0.0),
+    automata_drift_x(0.0),
+    automata_drift_y(0.0),
     do_refracture(true),
     do_decimate(true),
     do_delaunay(true),
@@ -50,7 +55,7 @@ Complex::Complex(bool configure) :
     line_blend_3(0.10),
     line_blend_split(2),
     line_blend_split_2(3),
-    sphere_walk(1.0),
+    sphere_walk{1.0, 0},
     automata_mode(ContourBFS),
     tip_mode(TipFree),
     iteration_count(0),
@@ -59,7 +64,10 @@ Complex::Complex(bool configure) :
     move_mode(Consec),
     cross_counter(0),
     curt(1),
-    _canvas(Units, Units) {
+    _canvas(Units, Units),
+    torus_mode(false),
+    period_x(0),
+    period_y(0) {
 
     if(!configure)
         return;

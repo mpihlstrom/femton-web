@@ -3,7 +3,7 @@
 #include "util.h"
 #include "common/common.h"
 
-#include <math.h>
+#include <cmath>
 #include <algorithm>
 
 #include <vector>
@@ -106,13 +106,30 @@ a1                               a1                  b1      */
 Node* Complex::split(Tri &t, Vec3 u) {
     Node &na = *t.a.n, &nb = *t.b.n, &nc = *t.c.n;
 
-    auto p = Vec2(t.a.n->p()*u.x + t.b.n->p()*u.y + t.c.n->p()*u.z);
-    Vec2i p2 = p.round();
+    Vec2i pa = na.cp;
+    Vec2i pb = lifted_nxt_cp(&t.a);
+    Vec2i pc = lifted_prv_cp(&t.a);
+
+    auto p = Vec2(pa) * u.x + Vec2(pb) * u.y + Vec2(pc) * u.z;
+    Vec2i p2_lifted = p.round();
 
     const int Min_ar = 0;
     int64_t ar1, ar2, ar3;
-    if((ar1 = Vec2i::area(na.cp, nb.cp, p2)) <= Min_ar || (ar2 = Vec2i::area(nb.cp, nc.cp, p2)) <= Min_ar || (ar3 = Vec2i::area(nc.cp, na.cp, p2)) <= Min_ar)
+    if((ar1 = Vec2i::area(pa, pb, p2_lifted)) <= Min_ar || (ar2 = Vec2i::area(pb, pc, p2_lifted)) <= Min_ar || (ar3 = Vec2i::area(pc, pa, p2_lifted)) <= Min_ar)
         return nullptr;
+
+    Vec2i p2 = p2_lifted;
+    int8_t qx = 0, qy = 0;
+    if (torus_mode) {
+        while (p2.x >= _canvas.x)  { p2.x -= period_x; ++qx; }
+        while (p2.x < -_canvas.x)  { p2.x += period_x; --qx; }
+        while (p2.y >= _canvas.y)  { p2.y -= period_y; ++qy; }
+        while (p2.y < -_canvas.y)  { p2.y += period_y; --qy; }
+    }
+
+    int8_t sax = t.a.sx, say = t.a.sy;
+    int8_t sbx = t.b.sx, sby = t.b.sy;
+    int8_t scx = t.c.sx, scy = t.c.sy;
 
     Edge* e = &t.a;
 
@@ -131,6 +148,20 @@ Node* Complex::split(Tri &t, Vec3 u) {
     nm.w_ = nmw;
     nm.contrast = nmcontrast;
     nm.v = nmv;
+
+    // Assign exact torus shifts for the 3 sub-triangles (pa -> p2 has shift (qx, qy))
+    // t1 = (a, b, m): a->b (sa), b->m (q - sa), m->a (-q)
+    t1.a.sx = sax;                  t1.a.sy = say;
+    t1.b.sx = (int8_t)(qx - sax);   t1.b.sy = (int8_t)(qy - say);
+    t1.c.sx = (int8_t)(-qx);        t1.c.sy = (int8_t)(-qy);
+    // t2 = (b, c, m): b->c (sb), c->m (q + sc), m->b (sa - q)
+    t2.a.sx = sbx;                  t2.a.sy = sby;
+    t2.b.sx = (int8_t)(qx + scx);   t2.b.sy = (int8_t)(qy + scy);
+    t2.c.sx = (int8_t)(sax - qx);   t2.c.sy = (int8_t)(say - qy);
+    // t3 = (c, a, m): c->a (sc), a->m (q), m->c (-q - sc)
+    t3.a.sx = scx;                  t3.a.sy = scy;
+    t3.b.sx = qx;                   t3.b.sy = qy;
+    t3.c.sx = (int8_t)(-qx - scx);  t3.c.sy = (int8_t)(-qy - scy);
 
     Col t1ac = t1.a.c;
     Col t1bc = t1.b.c;
@@ -196,16 +227,38 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
         return nullptr;
 
     Edge* j = e->j;
-
-    Vec2 op = (e->n->p() * f + e->nxt->n->p() * (1-f)).round();
-    Vec2i opi = op;
+    Edge* em = const_cast<Edge*>(e);
 
     Node *p = e->n, *q = j->prv->n, *r = j->n, *s = e->prv->n;
 
+    int8_t s_pr_x = e->sx,       s_pr_y = e->sy;
+    int8_t s_rs_x = e->nxt->sx,  s_rs_y = e->nxt->sy;
+    int8_t s_sp_x = e->prv->sx,  s_sp_y = e->prv->sy;
+    int8_t s_pq_x = j->nxt->sx,  s_pq_y = j->nxt->sy;
+    int8_t s_qr_x = j->prv->sx,  s_qr_y = j->prv->sy;
+
+    // Lift all 4 quad vertices into p's local covering sheet
+    Vec2i Pp = p->cp;
+    Vec2i Pr = lifted_nxt_cp(e);
+    Vec2i Ps = lifted_prv_cp(e);
+    Vec2i Pq = lifted_nxt_cp(j->nxt);
+
+    Vec2 op_lifted = (Vec2(Pp) * f + Vec2(Pr) * (1.0 - f)).round();
+    Vec2i opi_lifted = op_lifted;
+
     //Pre-calculate areas (successful split).
     int64_t ar1, ar2, ar3, ar4;
-    if((ar1 = Vec2i::area(p->p_(), opi, s->p_())) <= ma || (ar2 = Vec2i::area(opi, r->p_(), s->p_())) <= ma || (ar3 = Vec2i::area(p->p_(), q->p_(), opi)) <= ma || (ar4 = Vec2i::area(opi, q->p_(), r->p_())) <= ma)
+    if((ar1 = Vec2i::area(Pp, opi_lifted, Ps)) <= ma || (ar2 = Vec2i::area(opi_lifted, Pr, Ps)) <= ma || (ar3 = Vec2i::area(Pp, Pq, opi_lifted)) <= ma || (ar4 = Vec2i::area(opi_lifted, Pq, Pr)) <= ma)
         return nullptr;
+
+    Vec2i opi = opi_lifted;
+    int8_t qx = 0, qy = 0;
+    if (torus_mode) {
+        while (opi.x >= _canvas.x)  { opi.x -= period_x; ++qx; }
+        while (opi.x < -_canvas.x)  { opi.x += period_x; --qx; }
+        while (opi.y >= _canvas.y)  { opi.y -= period_y; ++qy; }
+        while (opi.y < -_canvas.y)  { opi.y += period_y; --qy; }
+    }
 
     double ow = e->n->w_ * f + e->nxt->n->w_ * (1-f);
     double ocontrast = e->n->contrast * f + e->nxt->n->contrast * (1-f);
@@ -231,12 +284,35 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     e->nxt->n = o;
     if(r->entry() ==  e->nxt) r->setentry(&t2->b);
     o->setentry(&t2->a);
-    if(epadding(e) || jpadding(e)) o->type = Node::Border;
+    if(!torus_mode && (epadding(e) || jpadding(e))) o->type = Node::Border;
     j->n = o;
     Tri *t3 = j->t,
         *t4 = new Tri(o, j->prv, q, j->prv->j, r, &t2->a, t3->type, t3->color);
     if(r->entry() == j) r->setentry(&t4->c);
     if(q->entry() == j->prv) q->setentry(&t4->b);
+
+    // Assign exact torus shifts on all 12 half-edges of the 4 resulting triangles:
+    // s_po = (qx, qy), s_or = s_pr - s_po, s_os = -s_sp - s_po, s_oq = s_pq - s_po
+    int8_t s_or_x = (int8_t)(s_pr_x - qx), s_or_y = (int8_t)(s_pr_y - qy);
+    int8_t s_os_x = (int8_t)(-s_sp_x - qx), s_os_y = (int8_t)(-s_sp_y - qy);
+    int8_t s_oq_x = (int8_t)(s_pq_x - qx), s_oq_y = (int8_t)(s_pq_y - qy);
+
+    // t1 = (p, o, s)
+    em->sx = qx;                     em->sy = qy;
+    em->nxt->sx = s_os_x;            em->nxt->sy = s_os_y;
+    em->prv->sx = s_sp_x;            em->prv->sy = s_sp_y;
+    // t2 = (o, r, s)
+    t2->a.sx = s_or_x;               t2->a.sy = s_or_y;
+    t2->b.sx = s_rs_x;               t2->b.sy = s_rs_y;
+    t2->c.sx = (int8_t)(-s_os_x);    t2->c.sy = (int8_t)(-s_os_y);
+    // t3 = (o, p, q)
+    j->sx = (int8_t)(-qx);           j->sy = (int8_t)(-qy);
+    j->nxt->sx = s_pq_x;             j->nxt->sy = s_pq_y;
+    j->prv->sx = (int8_t)(-s_oq_x);  j->prv->sy = (int8_t)(-s_oq_y);
+    // t4 = (o, q, r)
+    t4->a.sx = s_oq_x;               t4->a.sy = s_oq_y;
+    t4->b.sx = s_qr_x;               t4->b.sy = s_qr_y;
+    t4->c.sx = (int8_t)(-s_or_x);    t4->c.sy = (int8_t)(-s_or_y);
 
     // Assign exact interpolated half-edge colors on both sides of the split edge
     e->c = c_p1;
@@ -318,5 +394,347 @@ void Complex::waste() {
 Complex::~Complex() {
     for(Nodes::iterator i = nodes.begin(); i != nodes.end(); ++i) delete (*i);
     for(Trigons::iterator i = trigons.begin(); i != trigons.end(); ++i) delete (*i);
+}
+
+void Complex::wrap_node(Node& n) {
+    if (!torus_mode || n.invalid() || period_x <= 0 || period_y <= 0) return;
+    int64_t qx = 0, qy = 0;
+    while (n.cp.x >= _canvas.x)  { n.cp.x -= period_x; n.pp.x -= period_x; ++qx; }
+    while (n.cp.x < -_canvas.x)  { n.cp.x += period_x; n.pp.x += period_x; --qx; }
+    while (n.cp.y >= _canvas.y)  { n.cp.y -= period_y; n.pp.y -= period_y; ++qy; }
+    while (n.cp.y < -_canvas.y)  { n.cp.y += period_y; n.pp.y += period_y; --qy; }
+    if (qx != 0 || qy != 0) {
+        for (auto e : n) {
+            e->sx = (int8_t)(e->sx - qx);
+            e->sy = (int8_t)(e->sy - qy);
+            if (e->j) {
+                e->j->sx = (int8_t)(e->j->sx + qx);
+                e->j->sy = (int8_t)(e->j->sy + qy);
+            }
+        }
+    }
+}
+
+bool Complex::can_collapse_torus(Edge const* e) const {
+    if (!torus_mode) return true;
+    if (!e || !e->j || !e->n || !e->nxt || !e->nxt->n) return false;
+    Node* a = e->n;
+    Node* b = e->nxt->n;
+    if (a == b) return false;
+    Node* c = e->prv->n;
+    Node* d = e->j->prv->n;
+    if (c == d) return false;
+
+    // Link Condition for simplicial complexes on a closed surface:
+    // N(a) ∩ N(b) must be strictly {c, d} (prevents self-loops and parallel edges on the torus).
+    for (auto ea : *a) {
+        Node* na = ea->nxt->n;
+        if (na == b || na == c || na == d) continue;
+        for (auto eb : *b) {
+            if (eb->nxt->n == na) return false;
+        }
+    }
+
+    // 1-sheeted covering guard: keep every resulting edge within < W/3 in x and < H/3 in y.
+    int64_t max_dx = period_x / 3;
+    int64_t max_dy = period_y / 3;
+    Vec2i pb_lifted = lifted_nxt_cp(e);
+    for (auto ea : *a) {
+        Node* na = ea->nxt->n;
+        if (na == b) continue;
+        Vec2i pna_lifted = lifted_nxt_cp(ea);
+        Vec2i dv = pna_lifted - pb_lifted;
+        if (std::abs(dv.x) >= max_dx || std::abs(dv.y) >= max_dy) return false;
+        // Guard against shift overflow beyond [-1, 1]
+        int sx_new = (int)ea->sx - (int)e->sx;
+        int sy_new = (int)ea->sy - (int)e->sy;
+        if (sx_new < -1 || sx_new > 1 || sy_new < -1 || sy_new > 1) return false;
+    }
+    return true;
+}
+
+bool Complex::can_flip_torus(Edge const* e) const {
+    if (!torus_mode) return true;
+    if (!e || !e->j) return false;
+    Node* c = e->prv->n;
+    Node* d = e->j->prv->n;
+    if (c == d) return false;
+
+    // New diagonal C -> D must not already exist as an edge in C's star (prevents parallel edges).
+    for (auto ec : *c) {
+        if (ec->nxt->n == d) return false;
+    }
+
+    // New diagonal shift s_{C->D} = s_{C->A} + s_{A->D}
+    int nsx = (int)e->prv->sx + (int)e->j->nxt->sx;
+    int nsy = (int)e->prv->sy + (int)e->j->nxt->sy;
+    if (nsx < -1 || nsx > 1 || nsy < -1 || nsy > 1) return false;
+
+    // 1-sheeted covering guard: new diagonal within < W/3 in x and < H/3 in y.
+    Vec2i Pc = lifted_prv_cp(e);
+    Vec2i Pd = lifted_nxt_cp(e->j->nxt);
+    Vec2i dv = Pd - Pc;
+    if (std::abs(dv.x) >= period_x / 3 || std::abs(dv.y) >= period_y / 3) return false;
+
+    return true;
+}
+
+bool Complex::stitch_to_torus() {
+    if (torus_mode) return true;
+    const int64_t cx = _canvas.x;
+    const int64_t cy = _canvas.y;
+    if (cx <= 0 || cy <= 0) return false;
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+
+    auto key_xy = [](int64_t x, int64_t y) -> uint64_t {
+        uint64_t ux = (uint64_t)(x + (1LL << 30));
+        uint64_t uy = (uint64_t)(y + (1LL << 30));
+        return (ux << 32) ^ uy;
+    };
+
+    // 1. Index all canonical interior/left/bottom regular nodes (x < +cx, y < +cy)
+    std::unordered_map<uint64_t, Node*> canon_by_xy;
+    std::vector<Node*> live_reg_nodes;
+    for (auto n : nodes) {
+        if (n->status == Node::Dead || n->type == Node::Padding) continue;
+        live_reg_nodes.push_back(n);
+        if (n->cp.x < cx && n->cp.y < cy) {
+            canon_by_xy[key_xy(n->cp.x, n->cp.y)] = n;
+        }
+    }
+
+    // 2. Map every live regular node to (canonical Node*, sheet offset (qx, qy))
+    struct CanonMap { Node* cn; int8_t qx, qy; };
+    std::unordered_map<Node*, CanonMap> node_map;
+    for (Node* n : live_reg_nodes) {
+        int64_t tx = n->cp.x, ty = n->cp.y;
+        int8_t qx = 0, qy = 0;
+        if (tx == cx) { tx = -cx; qx = 1; }
+        if (ty == cy) { ty = -cy; qy = 1; }
+        auto it = canon_by_xy.find(key_xy(tx, ty));
+        if (it == canon_by_xy.end()) {
+            return false; // Border vertices do not match pairwise across opposite edges
+        }
+        node_map[n] = { it->second, qx, qy };
+    }
+
+    // 3. Collect regular triangles and rebind their vertices & shifts
+    std::vector<Tri*> reg_tris;
+    for (auto t : trigons) {
+        if (t->status == Tri::Dead) continue;
+        if (t->type == Tri::Regular) {
+            reg_tris.push_back(t);
+        } else {
+            t->status = Tri::Dead;
+        }
+    }
+    if (reg_tris.empty()) return false;
+
+    // Collect border half-edges (formerly adjacent to Padding triangles) to stitch pairwise
+    std::vector<Edge*> border_edges;
+    for (Tri* t : reg_tris) {
+        Edge* es[3] = { &t->a, &t->b, &t->c };
+        CanonMap cm[3];
+        for (int k = 0; k < 3; ++k) {
+            cm[k] = node_map.at(es[k]->n);
+        }
+        for (int k = 0; k < 3; ++k) {
+            int kn = (k + 1) % 3;
+            bool was_border = (!es[k]->j || es[k]->j->t->type == Tri::Padding);
+            es[k]->n = cm[k].cn;
+            es[k]->sx = (int8_t)(cm[kn].qx - cm[k].qx);
+            es[k]->sy = (int8_t)(cm[kn].qy - cm[k].qy);
+            if (was_border) {
+                es[k]->j = nullptr;
+                border_edges.push_back(es[k]);
+            }
+        }
+    }
+
+    // 4. Pairwise link opposite border half-edges: e(u->v, s) <-> f(v->u, -s)
+    for (size_t i = 0; i < border_edges.size(); ++i) {
+        Edge* e = border_edges[i];
+        if (e->j) continue;
+        Node* u = e->n;
+        Node* v = e->nxt->n;
+        Edge* match = nullptr;
+        for (size_t k = i + 1; k < border_edges.size(); ++k) {
+            Edge* f = border_edges[k];
+            if (f->j) continue;
+            if (f->n == v && f->nxt->n == u && f->sx == -e->sx && f->sy == -e->sy) {
+                match = f;
+                break;
+            }
+        }
+        if (!match) return false;
+        e->link(match);
+    }
+
+    // 5. Retire padding and duplicate +cx/+cy nodes, mark survivors Floating, assign valid entry edges
+    for (auto n : nodes) {
+        if (n->status == Node::Dead) continue;
+        if (n->type == Node::Padding) {
+            n->status = Node::Dead;
+            continue;
+        }
+        auto it = node_map.find(n);
+        if (it == node_map.end() || it->second.cn != n) {
+            n->status = Node::Dead;
+        } else {
+            n->type = Node::Floating;
+            n->pp = n->cp;
+        }
+    }
+
+    for (Tri* t : reg_tris) {
+        t->a.n->setentry(&t->a);
+        t->b.n->setentry(&t->b);
+        t->c.n->setentry(&t->c);
+    }
+
+    torus_mode = true;
+    period_x = W;
+    period_y = H;
+    waste();
+    recompute_resolution();
+    color_to_line();
+    return true;
+}
+
+Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
+    if (octaves < 1.0) octaves = 1.0;
+    if (octaves > 12.0) octaves = 12.0;
+    const double two_pi = 6.28318530717958647692;
+    const double ln2    = 0.69314718055994530942;
+    const double aspect = (octaves * ln2) / two_pi; // H / W for exact conformal K-octave log-polar torus
+
+    Complex* c = new Complex(false);
+    const int64_t cx = c->Units;
+    const int64_t cy = std::max<int64_t>(8192, (int64_t)std::llround((double)c->Units * aspect));
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+    c->_canvas = Vec2i(cx, cy);
+    c->torus_mode = true;
+    c->period_x = W;
+    c->period_y = H;
+
+    // Enforce even grid dimensions so the alternating Khalimsky checkerboard diagonals
+    // wrap seamlessly across both periodic seams (every node has degree 4 or 8).
+    int nx = std::max(6, std::min(128, cols));
+    if (nx & 1) ++nx;
+    int ny = (int)std::llround((double)nx * aspect * 0.5) * 2;
+    ny = std::max(4, std::min(128, ny));
+
+    // Deterministic seeded PRNG so reloading (R) with the same Walk seed reproduces the exact starting mesh,
+    // with a unique random color on every half-edge (matching rand20.qua / randomize()).
+    SphereWalk rng{0.0, seed ^ 0x9e3779b9u};
+    auto rand_col = [&]() -> Col {
+        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+    };
+
+    std::vector<Node*> grid((size_t)nx * (size_t)ny, nullptr);
+    auto node_at = [&](int ix, int iy) -> Node* {
+        return grid[(size_t)iy * (size_t)nx + (size_t)ix];
+    };
+
+    for (int iy = 0; iy < ny; ++iy) {
+        int64_t y = -cy + (H * iy) / ny;
+        for (int ix = 0; ix < nx; ++ix) {
+            int64_t x = -cx + (W * ix) / nx;
+            Node* n = new Node(Vec2i(x, y), Node::Floating, rand_col());
+            n->w_ = 0;
+            n->contrast = 1;
+            c->nodes.push_back(n);
+            grid[(size_t)iy * (size_t)nx + (size_t)ix] = n;
+        }
+    }
+
+    struct CellEdges { Edge *S, *E, *N, *W; };
+    std::vector<CellEdges> cells((size_t)nx * (size_t)ny);
+    auto idx = [&](int ix, int iy) -> size_t {
+        return (size_t)iy * (size_t)nx + (size_t)ix;
+    };
+
+    for (int iy = 0; iy < ny; ++iy) {
+        int iy1 = (iy + 1) % ny;
+        int8_t qy1 = (iy + 1 == ny) ? 1 : 0;
+        for (int ix = 0; ix < nx; ++ix) {
+            int ix1 = (ix + 1) % nx;
+            int8_t qx1 = (ix + 1 == nx) ? 1 : 0;
+
+            Node* bl = node_at(ix,  iy);
+            Node* br = node_at(ix1, iy);
+            Node* tr = node_at(ix1, iy1);
+            Node* tl = node_at(ix,  iy1);
+
+            CellEdges& ce = cells[idx(ix, iy)];
+            Tri* t0 = nullptr;
+            Tri* t1 = nullptr;
+
+            if (((ix + iy) & 1) == 0) {
+                // Khalimsky diagonal bl -- tr
+                t0 = new Tri(bl, br, tr, Tri::Regular, rand_col());
+                t0->a.sx = qx1;  t0->a.sy = 0;
+                t0->b.sx = 0;    t0->b.sy = qy1;
+                t0->c.sx = -qx1; t0->c.sy = -qy1;
+
+                t1 = new Tri(bl, tr, tl, Tri::Regular, rand_col());
+                t1->a.sx = qx1;  t1->a.sy = qy1;
+                t1->b.sx = -qx1; t1->b.sy = 0;
+                t1->c.sx = 0;    t1->c.sy = -qy1;
+
+                t0->c.link(&t1->a);
+                ce.S = &t0->a; // bl -> br
+                ce.E = &t0->b; // br -> tr
+                ce.N = &t1->b; // tr -> tl
+                ce.W = &t1->c; // tl -> bl
+            } else {
+                // Khalimsky diagonal tl -- br
+                t0 = new Tri(bl, br, tl, Tri::Regular, rand_col());
+                t0->a.sx = qx1;  t0->a.sy = 0;
+                t0->b.sx = -qx1; t0->b.sy = qy1;
+                t0->c.sx = 0;    t0->c.sy = -qy1;
+
+                t1 = new Tri(br, tr, tl, Tri::Regular, rand_col());
+                t1->a.sx = 0;    t1->a.sy = qy1;
+                t1->b.sx = -qx1; t1->b.sy = 0;
+                t1->c.sx = qx1;  t1->c.sy = -qy1;
+
+                t0->b.link(&t1->c);
+                ce.S = &t0->a; // bl -> br
+                ce.E = &t1->a; // br -> tr
+                ce.N = &t1->b; // tr -> tl
+                ce.W = &t0->c; // tl -> bl
+            }
+
+            t0->a.c = rand_col(); t0->b.c = rand_col(); t0->c.c = rand_col();
+            t1->a.c = rand_col(); t1->b.c = rand_col(); t1->c.c = rand_col();
+
+            c->trigons.push_back(t0);
+            c->trigons.push_back(t1);
+        }
+    }
+
+    // Link horizontal (left<->right) and vertical (bottom<->top) neighbors across periodic seams
+    for (int iy = 0; iy < ny; ++iy) {
+        int iy_prev = (iy + ny - 1) % ny;
+        for (int ix = 0; ix < nx; ++ix) {
+            int ix_next = (ix + 1) % nx;
+            CellEdges& ce = cells[idx(ix, iy)];
+            ce.S->link(cells[idx(ix, iy_prev)].N);
+            ce.E->link(cells[idx(ix_next, iy)].W);
+        }
+    }
+
+    for (int iy = 0; iy < ny; ++iy) {
+        for (int ix = 0; ix < nx; ++ix) {
+            node_at(ix, iy)->setentry(cells[idx(ix, iy)].S);
+        }
+    }
+
+    c->recompute_resolution();
+    c->color_to_line();
+    return c;
 }
 

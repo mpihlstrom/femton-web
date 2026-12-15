@@ -34,8 +34,11 @@ import {
   parseColorSpace,
   parseMeshMode,
   parseMoveMode,
+  parseProjection,
+  parseRadialMode,
   parseTipMode,
   parseTool,
+  radialModeToString,
   roundNum,
   tipModeToString,
   toolToString,
@@ -113,9 +116,19 @@ async function boot() {
   const valAutoV0 = document.getElementById('val-auto-v0') as HTMLElement;
   const sliderAutoDamp = document.getElementById('slider-auto-damp') as HTMLInputElement;
   const valAutoDamp = document.getElementById('val-auto-damp') as HTMLElement;
+  const sliderAutoRadial = document.getElementById('slider-auto-radial') as HTMLInputElement;
+  const valAutoRadial = document.getElementById('val-auto-radial') as HTMLElement;
+  const selectAutoRadialMode = document.getElementById('select-auto-radial-mode') as HTMLSelectElement;
+  const sliderAutoRadialFalloff = document.getElementById('slider-auto-radial-falloff') as HTMLInputElement;
+  const valAutoRadialFalloff = document.getElementById('val-auto-radial-falloff') as HTMLElement;
+  const sliderAutoDriftY = document.getElementById('slider-auto-drift-y') as HTMLInputElement;
+  const valAutoDriftY = document.getElementById('val-auto-drift-y') as HTMLElement;
+  const sliderAutoDriftX = document.getElementById('slider-auto-drift-x') as HTMLInputElement;
+  const valAutoDriftX = document.getElementById('val-auto-drift-x') as HTMLElement;
   const selectColorSpace = document.getElementById('select-color-space') as HTMLSelectElement;
   const sliderSphereWalk = document.getElementById('slider-sphere-walk') as HTMLInputElement;
   const valSphereWalk = document.getElementById('val-sphere-walk') as HTMLElement;
+  const inputSphereSeed = document.getElementById('input-sphere-seed') as HTMLInputElement;
   const inputLineSplit = document.getElementById('input-line-split') as HTMLInputElement;
   const inputLineSplit2 = document.getElementById('input-line-split2') as HTMLInputElement;
   const lblLineBlend1 = document.getElementById('lbl-line-blend1') as HTMLElement;
@@ -141,9 +154,12 @@ async function boot() {
   const pngSize = document.getElementById('png-size') as HTMLInputElement;
   type MeshSource =
     | { kind: 'blank' }
+    | { kind: 'octave'; octaves: number; cols: number }
     | { kind: 'qua'; bytes: Uint8Array; preset: string }
     | { kind: 'image'; image: HTMLImageElement; sample: string };
   let meshSource: MeshSource = { kind: 'blank' };
+  let octaveTorusOctaves = 2.0;
+  let octaveTorusCols = 80;
   let loadRequest = 0;
   let configuredLoadPath = 'presets/rand20.qua';
   let currentBlending = 1.0;
@@ -164,6 +180,10 @@ async function boot() {
     minGaussianQ: 0.0,
     contrastScale: 25.0,
     drawCursor: false,
+    projection: 'planar',
+    logPolarSectors: 1,
+    logPolarRings: 1.0,
+    logPolarTwist: 0,
   };
 
   let autoIterate = false;
@@ -225,8 +245,9 @@ async function boot() {
     document.getElementById('mode-concur')?.classList.toggle('active', mode === MoveMode.Concur);
     document.getElementById('mode-consec')?.classList.toggle('active', mode === MoveMode.Consec);
 
-    if (mode === MoveMode.Concur) statusMode.textContent = 'Mode: Concur (grad 2 exact)';
-    else statusMode.textContent = 'Mode: Consec';
+    const topo = engine.isTorus() ? ' · Torus' : '';
+    if (mode === MoveMode.Concur) statusMode.textContent = `Mode: Concur (grad 2 exact)${topo}`;
+    else statusMode.textContent = `Mode: Consec${topo}`;
   };
 
   const syncToolUI = () => {
@@ -258,7 +279,9 @@ async function boot() {
     const availW = Math.max(200, rect.width - 24);
     const availH = Math.max(200, rect.height - 24);
     const cam = engine.getCamera();
-    const aspect = cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0;
+    const aspect = settings.projection === 'log_polar'
+      ? 1.0
+      : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0);
 
     let cssW = availW;
     let cssH = availW / aspect;
@@ -356,6 +379,7 @@ async function boot() {
     engine.resetView();
     resizeCanvas();
     markDirty();
+    syncModeUI();
     syncStatsUI();
   };
 
@@ -423,10 +447,24 @@ async function boot() {
     finishMeshLoad();
   };
 
+  const buildOctaveTorus = (octaves = octaveTorusOctaves, cols = octaveTorusCols) => {
+    const k = Math.max(1.0, Math.min(12.0, Math.round(octaves * 2) / 2));
+    const c = Math.max(6, Math.min(128, Math.round(cols)));
+    octaveTorusOctaves = k;
+    octaveTorusCols = c;
+    if (!engine.newOctaveTorus(k, c)) return false;
+    ++loadRequest;
+    meshSource = { kind: 'octave', octaves: k, cols: c };
+    selectPreset.value = 'octave_torus';
+    finishMeshLoad();
+    return true;
+  };
+
   const reloadMesh = () => {
     ++loadRequest;
     if (meshSource.kind === 'image') applyLoadedImage(meshSource.image, meshSource.sample);
     else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
+    else if (meshSource.kind === 'octave') buildOctaveTorus(meshSource.octaves, meshSource.cols);
     else newCanvas();
   };
 
@@ -440,6 +478,10 @@ async function boot() {
     if (trimmed.toLowerCase() === 'new') {
       newCanvas();
       return true;
+    }
+
+    if (trimmed.toLowerCase() === 'octave_torus') {
+      return buildOctaveTorus(octaveTorusOctaves, octaveTorusCols);
     }
 
     if (/\.(png|jpe?g|webp|bmp|gif)$/i.test(trimmed)) {
@@ -758,6 +800,15 @@ async function boot() {
   sliderSphereWalk.addEventListener('input', syncSphereWalk);
   syncSphereWalk();
 
+  const syncSphereSeed = () => {
+    const raw = Number(inputSphereSeed.value);
+    const seed = Number.isFinite(raw) ? (Math.max(0, Math.min(4294967295, Math.floor(raw))) >>> 0) : 0;
+    inputSphereSeed.value = String(seed);
+    engine.setSphereSeed(seed);
+  };
+  inputSphereSeed.addEventListener('change', syncSphereSeed);
+  syncSphereSeed();
+
   const updateLineSplitLabels = (n1: number, n2: number) => {
     lblLineBlend1.textContent = `<${n1} lines`;
     if (n2 <= n1) {
@@ -948,6 +999,46 @@ async function boot() {
   sliderAutoDamp.addEventListener('input', syncAutoDamp);
   syncAutoDamp();
 
+  const syncAutoRadial = () => {
+    const v = Number(sliderAutoRadial.value) / 1000.0;
+    valAutoRadial.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataRadialPush(v);
+  };
+  sliderAutoRadial.addEventListener('input', syncAutoRadial);
+  syncAutoRadial();
+
+  const fmtRadialFalloff = (k: number, mode: 0 | 1): string => {
+    if (k <= 0) return '0.0 (flat)';
+    if (mode === 1) return `${k.toFixed(1)} (r₀=${(1 / k).toFixed(2)})`;
+    return `k=${k.toFixed(1)}`;
+  };
+  const syncAutoRadialShape = () => {
+    const mode = (Number(selectAutoRadialMode.value) === 1 ? 1 : 0) as 0 | 1;
+    const k = Number(sliderAutoRadialFalloff.value) / 100.0;
+    engine.setAutomataRadialMode(mode);
+    engine.setAutomataRadialFalloff(k);
+    valAutoRadialFalloff.textContent = fmtRadialFalloff(k, mode);
+  };
+  selectAutoRadialMode.addEventListener('change', syncAutoRadialShape);
+  sliderAutoRadialFalloff.addEventListener('input', syncAutoRadialShape);
+  syncAutoRadialShape();
+
+  const syncAutoDriftY = () => {
+    const v = Number(sliderAutoDriftY.value) / 1000.0;
+    valAutoDriftY.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataDriftY(v);
+  };
+  sliderAutoDriftY.addEventListener('input', syncAutoDriftY);
+  syncAutoDriftY();
+
+  const syncAutoDriftX = () => {
+    const v = Number(sliderAutoDriftX.value) / 1000.0;
+    valAutoDriftX.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataDriftX(v);
+  };
+  sliderAutoDriftX.addEventListener('input', syncAutoDriftX);
+  syncAutoDriftX();
+
   // Layers
   const btnRenderNode = document.getElementById('render-col-node') as HTMLButtonElement;
   const btnRenderEdge = document.getElementById('render-col-edge') as HTMLButtonElement;
@@ -987,6 +1078,83 @@ async function boot() {
   const cbNodes = bindLayer('layer-nodes', 'nodes');
   const cbEdges = bindLayer('layer-edges', 'edges');
   const cbMesh = bindLayer('layer-mesh', 'controlNet');
+
+  const btnProjPlanar = document.getElementById('proj-planar') as HTMLButtonElement;
+  const btnProjLogPolar = document.getElementById('proj-log-polar') as HTMLButtonElement;
+  const logPolarControls = document.getElementById('log-polar-controls') as HTMLDivElement;
+  const sliderLpOctaves = document.getElementById('slider-lp-octaves') as HTMLInputElement;
+  const valLpOctaves = document.getElementById('val-lp-octaves') as HTMLElement;
+  const sliderLpCols = document.getElementById('slider-lp-cols') as HTMLInputElement;
+  const valLpCols = document.getElementById('val-lp-cols') as HTMLElement;
+  const btnBuildOctaveTorus = document.getElementById('btn-build-octave-torus') as HTMLButtonElement;
+  const sliderLpSectors = document.getElementById('slider-lp-sectors') as HTMLInputElement;
+  const valLpSectors = document.getElementById('val-lp-sectors') as HTMLElement;
+  const sliderLpRings = document.getElementById('slider-lp-rings') as HTMLInputElement;
+  const valLpRings = document.getElementById('val-lp-rings') as HTMLElement;
+  const sliderLpTwist = document.getElementById('slider-lp-twist') as HTMLInputElement;
+  const valLpTwist = document.getElementById('val-lp-twist') as HTMLElement;
+
+  const fmtOctaves = (k: number): string => {
+    const mult = Math.pow(2, k);
+    const multStr = Number.isInteger(mult) ? `${mult}×` : `${mult.toFixed(1)}×`;
+    return `${k.toFixed(1)} (${multStr})`;
+  };
+  const syncProjectionUI = () => {
+    const isLp = settings.projection === 'log_polar';
+    btnProjPlanar.classList.toggle('active', !isLp);
+    btnProjLogPolar.classList.toggle('active', isLp);
+    logPolarControls.hidden = !isLp;
+    sliderLpOctaves.value = String(octaveTorusOctaves);
+    valLpOctaves.textContent = fmtOctaves(octaveTorusOctaves);
+    sliderLpCols.value = String(octaveTorusCols);
+    valLpCols.textContent = String(octaveTorusCols);
+    sliderLpSectors.value = String(settings.logPolarSectors);
+    valLpSectors.textContent = String(settings.logPolarSectors);
+    sliderLpRings.value = String(Math.round(settings.logPolarRings * 100));
+    valLpRings.textContent = `${settings.logPolarRings.toFixed(2)}×`;
+    sliderLpTwist.value = String(settings.logPolarTwist);
+    valLpTwist.textContent = String(settings.logPolarTwist);
+  };
+  btnProjPlanar.addEventListener('click', () => {
+    settings.projection = 'planar';
+    syncProjectionUI();
+    resizeCanvas();
+    markDirty(false);
+  });
+  btnProjLogPolar.addEventListener('click', () => {
+    settings.projection = 'log_polar';
+    syncProjectionUI();
+    resizeCanvas();
+    markDirty(false);
+  });
+  sliderLpOctaves.addEventListener('input', () => {
+    const raw = Number(sliderLpOctaves.value);
+    octaveTorusOctaves = Math.max(1.0, Math.min(9.0, Number.isFinite(raw) ? Math.round(raw * 2) / 2 : 2.0));
+    valLpOctaves.textContent = fmtOctaves(octaveTorusOctaves);
+  });
+  sliderLpCols.addEventListener('input', () => {
+    octaveTorusCols = Math.max(16, Math.min(128, Math.round(Number(sliderLpCols.value)) || 80));
+    valLpCols.textContent = String(octaveTorusCols);
+  });
+  btnBuildOctaveTorus.addEventListener('click', () => {
+    buildOctaveTorus(octaveTorusOctaves, octaveTorusCols);
+  });
+  sliderLpSectors.addEventListener('input', () => {
+    settings.logPolarSectors = Math.max(1, Math.min(8, Math.round(Number(sliderLpSectors.value)) || 1));
+    valLpSectors.textContent = String(settings.logPolarSectors);
+    markDirty(false);
+  });
+  sliderLpRings.addEventListener('input', () => {
+    settings.logPolarRings = Math.max(0.25, Math.min(8.0, Number(sliderLpRings.value) / 100.0));
+    valLpRings.textContent = `${settings.logPolarRings.toFixed(2)}×`;
+    markDirty(false);
+  });
+  sliderLpTwist.addEventListener('input', () => {
+    settings.logPolarTwist = Math.max(-4, Math.min(4, Math.round(Number(sliderLpTwist.value)) || 0));
+    valLpTwist.textContent = String(settings.logPolarTwist);
+    markDirty(false);
+  });
+  syncProjectionUI();
 
   // Painting export / save / load / presets / new
   const pngCanvas = document.createElement('canvas');
@@ -1217,6 +1385,7 @@ async function boot() {
         tip_mode: tipModeToString(engine.getTipMode()),
         color_space: colorSpaceToString(engine.getColorSpace()),
         sphere_walk: roundNum(engine.getSphereWalk(), 4),
+        sphere_seed: engine.getSphereSeed(),
         line_blend_split: engine.getLineBlendSplit(),
         line_blend_split_2: engine.getLineBlendSplit2(),
         line_blend_1: roundNum(engine.getLineBlend1(), 4),
@@ -1243,9 +1412,20 @@ async function boot() {
         automata_v3_scale: roundNum(engine.getAutomataV3Scale(), 4),
         automata_v0_scale: roundNum(engine.getAutomataV0Scale(), 4),
         automata_damp: roundNum(engine.getAutomataDamp(), 4),
+        automata_radial_push: roundNum(engine.getAutomataRadialPush(), 4),
+        automata_radial_mode: radialModeToString(engine.getAutomataRadialMode()),
+        automata_radial_falloff: roundNum(engine.getAutomataRadialFalloff(), 4),
+        automata_drift_x: roundNum(engine.getAutomataDriftX(), 4),
+        automata_drift_y: roundNum(engine.getAutomataDriftY(), 4),
       },
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
+        projection: settings.projection,
+        log_polar_sectors: settings.logPolarSectors,
+        log_polar_rings: roundNum(settings.logPolarRings, 4),
+        log_polar_twist: settings.logPolarTwist,
+        log_polar_octaves: octaveTorusOctaves,
+        log_polar_cols: octaveTorusCols,
         nodes: settings.nodes,
         edges: settings.edges,
         mesh: settings.controlNet,
@@ -1395,6 +1575,11 @@ async function boot() {
         valSphereWalk.textContent = v.toFixed(2);
         engine.setSphereWalk(v);
       }
+      if (typeof t.sphere_seed === 'number' && Number.isFinite(t.sphere_seed)) {
+        const seed = (Math.max(0, Math.min(4294967295, Math.floor(t.sphere_seed))) >>> 0);
+        inputSphereSeed.value = String(seed);
+        engine.setSphereSeed(seed);
+      }
       if (typeof t.line_blend_split === 'number' && Number.isFinite(t.line_blend_split)) {
         const n1 = Math.max(1, Math.min(16, Math.round(t.line_blend_split)));
         inputLineSplit.value = String(n1);
@@ -1524,6 +1709,35 @@ async function boot() {
         valAutoDamp.textContent = v.toFixed(2);
         engine.setAutomataDamp(v);
       }
+      if (typeof t.automata_radial_push === 'number' && Number.isFinite(t.automata_radial_push)) {
+        const v = Math.max(-10, Math.min(10, t.automata_radial_push));
+        sliderAutoRadial.value = String(Math.max(-10000, Math.min(10000, Math.round(v * 1000))));
+        valAutoRadial.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataRadialPush(v);
+      }
+      const rm = parseRadialMode(t.automata_radial_mode);
+      if (rm !== undefined) {
+        selectAutoRadialMode.value = String(rm);
+        engine.setAutomataRadialMode(rm);
+      }
+      if (typeof t.automata_radial_falloff === 'number' && Number.isFinite(t.automata_radial_falloff)) {
+        const k = Math.max(0, Math.min(40, t.automata_radial_falloff));
+        sliderAutoRadialFalloff.value = String(Math.min(2000, Math.round(k * 100)));
+        engine.setAutomataRadialFalloff(k);
+      }
+      valAutoRadialFalloff.textContent = fmtRadialFalloff(engine.getAutomataRadialFalloff(), engine.getAutomataRadialMode());
+      if (typeof t.automata_drift_x === 'number' && Number.isFinite(t.automata_drift_x)) {
+        const v = Math.max(-10, Math.min(10, t.automata_drift_x));
+        sliderAutoDriftX.value = String(Math.max(-10000, Math.min(10000, Math.round(v * 1000))));
+        valAutoDriftX.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataDriftX(v);
+      }
+      if (typeof t.automata_drift_y === 'number' && Number.isFinite(t.automata_drift_y)) {
+        const v = Math.max(-10, Math.min(10, t.automata_drift_y));
+        sliderAutoDriftY.value = String(Math.max(-10000, Math.min(10000, Math.round(v * 1000))));
+        valAutoDriftY.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataDriftY(v);
+      }
     }
 
     // 4. Layers
@@ -1535,6 +1749,27 @@ async function boot() {
         syncRenderColorModeUI();
         meshChanged = true;
       }
+      const proj = parseProjection(l.projection);
+      if (proj !== undefined) {
+        settings.projection = proj;
+      }
+      if (typeof l.log_polar_sectors === 'number' && Number.isFinite(l.log_polar_sectors)) {
+        settings.logPolarSectors = Math.max(1, Math.min(8, Math.round(l.log_polar_sectors)));
+      }
+      if (typeof l.log_polar_rings === 'number' && Number.isFinite(l.log_polar_rings)) {
+        settings.logPolarRings = Math.max(0.25, Math.min(8.0, l.log_polar_rings));
+      }
+      if (typeof l.log_polar_twist === 'number' && Number.isFinite(l.log_polar_twist)) {
+        settings.logPolarTwist = Math.max(-4, Math.min(4, Math.round(l.log_polar_twist)));
+      }
+      if (typeof l.log_polar_octaves === 'number' && Number.isFinite(l.log_polar_octaves)) {
+        octaveTorusOctaves = Math.max(1.0, Math.min(9.0, Math.round(l.log_polar_octaves * 2) / 2));
+      }
+      if (typeof l.log_polar_cols === 'number' && Number.isFinite(l.log_polar_cols)) {
+        octaveTorusCols = Math.max(16, Math.min(128, Math.round(l.log_polar_cols)));
+      }
+      syncProjectionUI();
+      resizeCanvas();
       if (typeof l.surface === 'boolean') settings.surface = l.surface;
       if (typeof l.gaussian === 'boolean') settings.gaussian = l.gaussian;
       if (typeof l.painting === 'boolean') settings.painting = l.painting;

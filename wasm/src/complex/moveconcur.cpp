@@ -12,8 +12,8 @@
 
 bool Complex::merge(Edge* e)
 {
-    //todo: make sure that merge is not done across the canvas??
-    return move(*e->n, e->nxt->n->cp);
+    if (torus_mode && !can_collapse_torus(e)) return false;
+    return move(*e->n, lifted_nxt_cp(e));
 }
 
 bool Complex::move(Node &n, Vec2i np) {
@@ -26,7 +26,9 @@ bool Complex::move(Node &n, Vec2i np) {
         np = n.cp + Vec2i((b*b.dot(Vec2(np - n.cp))/b.dot(b)));
     }
 
-    clip(_canvas, np);
+    if (!torus_mode) {
+        clip(_canvas, np);
+    }
     if(np == n.cp)
         return false;
 
@@ -67,6 +69,10 @@ void Complex::detach(Cross* c)
             continue;
 
         Node* n = new Node(*e->nxt->n);
+        if (torus_mode) {
+            n->cp = e->n->cp;
+            n->pp = e->n->pp;
+        }
         auto entry = detach_o1o3(e, e, n, c);
         n->setentry(entry->sprv());
         nodes.push_front(n);
@@ -134,10 +140,16 @@ void Complex::move_nodes_concur()
         delete c;
     }
 
-    set_node_type();
+    if (!torus_mode) {
+        set_node_type();
+    }
 
-    for(auto *n : mv_nodes)
+    for(auto *n : mv_nodes) {
         n->pp = n->cp;
+        if (torus_mode && !n->invalid()) {
+            wrap_node(*n);
+        }
+    }
 
     mv_tris.clear();
     mv_nodes.clear();
@@ -273,6 +285,22 @@ Node* Complex::remove(Cross* c)
         Core::inherit_collapse_color(e, s, n);
     }
 
+    int8_t esx = e->sx, esy = e->sy;
+    if (esx != 0 || esy != 0) {
+        for (auto i = jprv->j; i != enxt; i = i->snxt()) {
+            i->sx = (int8_t)(i->sx + esx);
+            i->sy = (int8_t)(i->sy + esy);
+            if (i->j) {
+                i->j->sx = (int8_t)(i->j->sx - esx);
+                i->j->sy = (int8_t)(i->j->sy - esy);
+            }
+        }
+        if (enxt->j) {
+            enxt->j->sx = (int8_t)(enxt->j->sx - esx);
+            enxt->j->sy = (int8_t)(enxt->j->sy - esy);
+        }
+    }
+
     for(auto i = jprv->j; i != enxt; i = i->snxt()) {
         i->n = n;
         cross_case(i->t, c);
@@ -290,12 +318,14 @@ Node* Complex::remove(Cross* c)
     et->retire();
     jt->retire();
 
-    if (s->type > n->type) n->type = s->type;
-    if (n->type == Node::Border || n->type == Node::Corner) {
-        for (auto be : *n) {
-            if (!epadding(be) && jpadding(be)) {
-                n->setentry(be);
-                break;
+    if (!torus_mode) {
+        if (s->type > n->type) n->type = s->type;
+        if (n->type == Node::Border || n->type == Node::Corner) {
+            for (auto be : *n) {
+                if (!epadding(be) && jpadding(be)) {
+                    n->setentry(be);
+                    break;
+                }
             }
         }
     }

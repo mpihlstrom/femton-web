@@ -28,11 +28,16 @@ Tri::Tri(Node* an, Node* bn, Node* cn, Type t, Col const& col) : cross(nullptr),
 
 Tri::Label Tri::label(Node const& n) const { return label(n.entry()); }
 
-Vec2 Tri::ab() const { return b.n->p_() - a.n->p_(); }
-Vec2 Tri::bc() const { return c.n->p_() - b.n->p_(); }
-Vec2 Tri::ca() const { return a.n->p_() - c.n->p_(); }
+Vec2 Tri::ab() const { return a.v(); }
+Vec2 Tri::bc() const { return b.v(); }
+Vec2 Tri::ca() const { return c.v(); }
 
-int64_t Tri::area() const { return (b.n->p_() - a.n->p_())^(c.n->p_() - a.n->p_()); }
+int64_t Tri::area() const {
+    if (com) {
+        return com->edge_vec_i(&a) ^ (Vec2i(0, 0) - com->edge_vec_i(&c));
+    }
+    return (b.n->p_() - a.n->p_()) ^ (c.n->p_() - a.n->p_());
+}
 
 Vec3 Tri::p2u(Vec2 const& a, Vec2 const& b, Vec2 const& c, Vec2 const& q) {
     double ar_pbc = (c - b)^(q - b),
@@ -69,8 +74,10 @@ Tri::Cross::Root::Root(int64_t Ap, int64_t Bp, int64_t Cp, Tri::Cross::Root cons
 
 Tri::Cross::Root::Root(Tri const& t, Tri::Cross::Root const* cur, int sqrtsgn) : sqrtsgn(sqrtsgn)
 {
-    auto a0 = t.a.n->pp, a1 = t.a.n->cp, b0 = t.b.n->pp, b1 = t.b.n->cp, c0 = t.c.n->pp, c1 = t.c.n->cp;
-    auto ab0 = b0 - a0, ab1 = b1 - a1, ac0 = c0 - a0, ac1 = c1 - a1;
+    Vec2i ab0 = com ? com->edge_vec_pp_i(&t.a) : (t.b.n->pp - t.a.n->pp);
+    Vec2i ab1 = com ? com->edge_vec_i(&t.a)    : (t.b.n->cp - t.a.n->cp);
+    Vec2i ac0 = com ? (Vec2i(0, 0) - com->edge_vec_pp_i(&t.c)) : (t.c.n->pp - t.a.n->pp);
+    Vec2i ac1 = com ? (Vec2i(0, 0) - com->edge_vec_i(&t.c))    : (t.c.n->cp - t.a.n->cp);
     auto ab0ac0 = ab0^ac0, ab1ac1 = ab1^ac1, ab0ac1 = ab0^ac1, ab1ac0 = ab1^ac0;
     A = ab0ac0 - ab0ac1 - ab1ac0 + ab1ac1;
     B = -2*ab0ac0 + ab0ac1 + ab1ac0;
@@ -202,8 +209,8 @@ int Cross::Root::operator-(Root const& s) const
 
 Cross::SqL2::SqL2(Edge* e, Root* t) : t(t)
 {
-    Vec2 a0 = e->n->pp, a1 = e->n->cp, b0 = e->nxt->n->pp, b1 = e->nxt->n->cp;
-    Vec2 ab0 = b0 - a0, ab1 = b1 - a1;
+    Vec2 ab0 = Vec2(com ? com->edge_vec_pp_i(e) : (e->nxt->n->pp - e->n->pp));
+    Vec2 ab1 = Vec2(com ? com->edge_vec_i(e)    : (e->nxt->n->cp - e->n->cp));
     double ab0ab0 = ab0&ab0;
     double ab1ab1 = ab1&ab1;
     double ab0ab1 = ab0&ab1;
