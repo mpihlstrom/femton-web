@@ -33,6 +33,13 @@ Core::Result Complex::move_consec(Node& n, Vec2i p) {
     }
 
     if (!periodic) clip(_canvas, p);
+    if (zoom) {
+        // Keep the entire segment away from the missing origin.
+        if (Vec2(p - n.cp).length() > n.p().length() * 0.45) return Core::None;
+        bool collapse = false;
+        for (auto e : n) if (p == e->endPoint()) { collapse = true; break; }
+        if (!collapse) p = snapZoom(p);
+    }
 
     n.pp = n.cp;
     n.cp = p;
@@ -130,7 +137,7 @@ void Core::remove(Edge* e) {
     Edge* j = e->j;
 
     inherit_collapse_color(e, n, s);
-    const Vec2i shift = e->shift;
+    const Period shift = e->shift;
     if (!shift.is_zero())
         for (auto out : *s) out->setShift(out->shift + shift);
 
@@ -182,11 +189,11 @@ inline bool Core::eqpos_nxt(Edge** pe) {
 
 double Core::crossing_lambda(Edge const* edge, double tau) {
     const auto D = edge->n, E = edge->nxt->n, C = edge->j->prv->n;
-    const Vec2 deShift = edge->shift, dcShift = edge->j->nxt->shift;
+    const Period deShift = edge->shift, dcShift = edge->j->nxt->shift;
     if (tau < 0.0) {
         Vec2 d0 = D->pp, d1 = D->cp;
-        Vec2 e0 = Vec2(E->pp) + deShift, e1 = Vec2(E->cp) + deShift;
-        Vec2 c0 = Vec2(C->pp) + dcShift, c1 = Vec2(C->cp) + dcShift;
+        Vec2 e0 = deShift.apply(Vec2(E->pp)), e1 = deShift.apply(Vec2(E->cp));
+        Vec2 c0 = dcShift.apply(Vec2(C->pp)), c1 = dcShift.apply(Vec2(C->cp));
         double a0 = (e0 - d0) ^ (c0 - d0);
         double a1 = (e1 - d1) ^ (c1 - d1);
         double denom = a0 - a1;
@@ -199,8 +206,8 @@ double Core::crossing_lambda(Edge const* edge, double tau) {
         }
     }
     Vec2 ptD = D->ppcp(tau);
-    Vec2 ptE = E->ppcp(tau) + deShift;
-    Vec2 ptC = C->ppcp(tau) + dcShift;
+    Vec2 ptE = deShift.apply(E->ppcp(tau));
+    Vec2 ptC = dcShift.apply(C->ppcp(tau));
     Vec2 de = ptE - ptD;
     double len2 = de & de;
     if (len2 < 1e-12) return 0.5;
@@ -244,7 +251,7 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     e->n = j->prv->n;
     if(j->n->entry() == j) --*j->n;
     j->n = e->prv->n;
-    const Vec2i ce = j->prv->shift, fd = e->prv->shift;
+    const Period ce = j->prv->shift, fd = e->prv->shift;
     e->link(j->prv->j);
     j->link(e->prv->j);
     e->prv->link(j->prv);
@@ -306,7 +313,7 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     e->nxt->n = j->prv->n;
     if(e->n->entry() == j->nxt) ++*e->n;
     j->nxt->n = e->prv->n;
-    const Vec2i af = j->nxt->shift, bc = e->nxt->shift;
+    const Period af = j->nxt->shift, bc = e->nxt->shift;
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
@@ -345,9 +352,9 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     Col col_A, col_B;
     if (keep_larger) {
         Vec2 pA = e->n->ppcp(tau);
-        Vec2 pB = e->nxt->n->ppcp(tau) + Vec2(e->shift);
-        Vec2 pC = e->prv->n->ppcp(tau) - Vec2(e->prv->shift);
-        Vec2 pF = j->prv->n->ppcp(tau) + Vec2(j->nxt->shift);
+        Vec2 pB = e->shift.apply(e->nxt->n->ppcp(tau));
+        Vec2 pC = (e->prv->shift * -1).apply(e->prv->n->ppcp(tau));
+        Vec2 pF = j->nxt->shift.apply(j->prv->n->ppcp(tau));
         double a1 = std::fabs((pB - pA) ^ (pC - pA));
         double a2 = std::fabs((pA - pB) ^ (pF - pB));
         col_A = (a1 >= a2) ? col_A1 : col_A2;
@@ -364,7 +371,7 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     e->nxt->n = j->prv->n;
     if(e->n->entry() == j->nxt) ++*e->n;
     j->nxt->n = e->prv->n;
-    const Vec2i af = j->nxt->shift, bc = e->nxt->shift;
+    const Period af = j->nxt->shift, bc = e->nxt->shift;
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);

@@ -69,7 +69,7 @@ Tri::Cross::Root::Root(int64_t Ap, int64_t Bp, int64_t Cp, Tri::Cross::Root cons
 
 Tri::Cross::Root::Root(Tri const& t, Tri::Cross::Root const* cur, int sqrtsgn) : sqrtsgn(sqrtsgn)
 {
-    auto a0 = t.a.n->pp, a1 = t.a.n->cp, b0 = t.b.n->pp + t.a.shift, b1 = t.a.endPoint(), c0 = t.c.n->pp - t.c.shift, c1 = t.a.thirdPoint();
+    auto a0 = t.a.n->pp, a1 = t.a.n->cp, b0 = t.a.shift.apply(t.b.n->pp), b1 = t.a.endPoint(), c0 = (t.c.shift * -1).apply(t.c.n->pp), c1 = t.a.thirdPoint();
     auto ab0 = b0 - a0, ab1 = b1 - a1, ac0 = c0 - a0, ac1 = c1 - a1;
     auto ab0ac0 = ab0^ac0, ab1ac1 = ab1^ac1, ab0ac1 = ab0^ac1, ab1ac0 = ab1^ac0;
     A = ab0ac0 - ab0ac1 - ab1ac0 + ab1ac1;
@@ -202,7 +202,7 @@ int Cross::Root::operator-(Root const& s) const
 
 Cross::SqL2::SqL2(Edge* e, Root* t) : t(t)
 {
-    Vec2 a0 = e->n->pp, a1 = e->n->cp, b0 = e->nxt->n->pp + e->shift, b1 = e->endPoint();
+    Vec2 a0 = e->n->pp, a1 = e->n->cp, b0 = e->shift.apply(e->nxt->n->pp), b1 = e->endPoint();
     Vec2 ab0 = b0 - a0, ab1 = b1 - a1;
     double ab0ab0 = ab0&ab0;
     double ab1ab1 = ab1&ab1;

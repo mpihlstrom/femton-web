@@ -50,7 +50,6 @@ Complex::Complex(bool configure) :
     line_blend_3(0.10),
     line_blend_split(2),
     line_blend_split_2(3),
-    sphere_walk(1.0),
     automata_mode(ContourBFS),
     tip_mode(TipFree),
     iteration_count(0),

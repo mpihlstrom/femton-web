@@ -12,12 +12,18 @@ void main() {
 }
 `;
 
+const RING_TRANSFORM = `uniform mat4 modelview;
+uniform mat4 projection;
+uniform float octave_count;
+vec4 ringPoint(vec3 p) {
+    return projection * modelview * vec4(p.xy * exp2(-float(gl_InstanceID) * octave_count), p.z, 1.0);
+}`;
+
 export const SURFACE_VERT = `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform mat4 modelview;
-uniform mat4 projection;
+${RING_TRANSFORM}
 
 layout(location = 0) in uint id;
 layout(location = 1) in vec3 position;
@@ -37,7 +43,7 @@ out vec2 v_g;
 
 void main() {
     v_id = id;
-    gl_Position = projection * modelview * vec4(position, 1.0);
+    gl_Position = ringPoint(position);
     v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
     v_tc = tc;
     v_w = weight;
@@ -74,8 +80,7 @@ export const NODES_VERT = `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform mat4 modelview;
-uniform mat4 projection;
+${RING_TRANSFORM}
 uniform float point_size;
 
 layout(location = 0) in uint id;
@@ -91,7 +96,7 @@ flat out vec4 v_c;
 flat out vec2 v_g;
 
 void main() {
-    gl_Position = projection * modelview * vec4(position, 1.0);
+    gl_Position = ringPoint(position);
     gl_PointSize = point_size;
     v_id = id;
     v_w = weight;
@@ -124,8 +129,7 @@ export const EDGES_VERT = `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform mat4 modelview;
-uniform mat4 projection;
+${RING_TRANSFORM}
 
 layout(location = 0) in uint id;
 layout(location = 1) in vec3 position;
@@ -149,14 +153,14 @@ flat out vec3 v_nw;
 
 void main() {
     v_id = id;
-    vec4 clip = projection * modelview * vec4(position, 1.0);
+    vec4 clip = ringPoint(position);
     gl_Position = clip;
     v_c = color;
     v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
 
-    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
-    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
-    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
+    v_v0 = (ringPoint(v0)).xyz;
+    v_v1 = (ringPoint(v1)).xyz;
+    v_v2 = (ringPoint(v2)).xyz;
     v_pos = clip.xyz;
 
     v_ew = ew;
@@ -238,8 +242,7 @@ export const CONTROLNET_VERT = `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform mat4 modelview;
-uniform mat4 projection;
+${RING_TRANSFORM}
 
 layout(location = 1) in vec3 position;
 layout(location = 2) in vec4 color;
@@ -256,12 +259,12 @@ flat out vec3 v_v2;
 out vec3 v_pos;
 
 void main() {
-    vec4 clip = projection * modelview * vec4(position, 1.0);
+    vec4 clip = ringPoint(position);
     gl_Position = clip;
     v_c = color;
-    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
-    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
-    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
+    v_v0 = (ringPoint(v0)).xyz;
+    v_v1 = (ringPoint(v1)).xyz;
+    v_v2 = (ringPoint(v2)).xyz;
     v_pos = clip.xyz;
     v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
 }

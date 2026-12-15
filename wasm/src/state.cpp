@@ -43,6 +43,8 @@ void State::save(Complex const& cmplx) {
 	trigons.clear();
     trigons.reserve(cmplx.trigons.size()); //potentially dead trigons also counted
     edge_colors.clear();
+    if (cmplx.zoom && (cmplx.octaves != 1 || cmplx.zoomSide != 20))
+        zoomData = {uint8_t(cmplx.octaves), uint8_t(cmplx.zoomSide)};
     edge_colors.reserve(cmplx.trigons.size());
 
 	//set up trigon address-index map first
@@ -60,6 +62,7 @@ void State::save(Complex const& cmplx) {
         Node& n = **i;
         if(n.status == Node::Dead) continue;
         node_index_map[&n] = index;
+        if (!zoomData.empty()) zoomData.push_back(n.octave);
         Edge* e = n.entry();
         nodes.push_back(File::Node(n.cp.x, n.cp.y, n.pp.x, n.pp.y, (uint8_t)n.type, trigon_index_map[(n.entry())->t], (uint8_t)e->t->label(e), n.color.to32(), n.w_, n.contrast));
 		++index;
@@ -95,12 +98,13 @@ void State::save(Complex const& cmplx) {
                 aji, bji, cji,
                 ajl, bjl, cjl,
                 t.a.w, t.b.w, t.c.w));
-        if (cmplx.periodic) periods.push_back({t.a.shift.x, t.a.shift.y, t.b.shift.x, t.b.shift.y});
+        if (cmplx.zoom) periods.push_back({t.a.shift.level, 0, t.b.shift.level, 0});
+        else if (cmplx.periodic) periods.push_back({t.a.shift.offset.x, t.a.shift.offset.y, t.b.shift.offset.x, t.b.shift.offset.y});
         edge_colors.push_back(File::EdgeColors(t.a.c.to32(), t.b.c.to32(), t.c.c.to32()));
 		++index;
 	}
 
-    header = File::Header(cmplx.periodic ? 5 : 4, (uint32_t)nodes.size(), (uint32_t)trigons.size(), cmplx._canvas);
+    header = File::Header(!zoomData.empty() ? 7 : cmplx.zoom ? 6 : cmplx.periodic ? 5 : 4, (uint32_t)nodes.size(), (uint32_t)trigons.size(), cmplx._canvas);
 
     ready_to_load = true;
 }
@@ -127,6 +131,7 @@ Complex* State::load() {
         File::Node const& fn = nodes[i];
         Node* n = new Node(Vec2i(fn.x * up, fn.y * up), (Node::Type)fn.type, Col(fn.color));
         n->pp = Vec2i(fn.px * up, fn.py * up);
+        if (header.version == 7) n->octave = zoomData[2 + i];
         n->w_ = fn.w;
         n->contrast = fn.ctrst;
         cmplx->nodes.push_back(n);
@@ -153,9 +158,14 @@ Complex* State::load() {
         t.b.j = ft.bj_index == (uint32_t)-1? 0 : index_trigon_map[ft.bj_index]->edge((Tri::Label)ft.bj_label);
         t.c.j = ft.cj_index == (uint32_t)-1? 0 : index_trigon_map[ft.cj_index]->edge((Tri::Label)ft.cj_label);
 
-        if (header.version == 5) {
-            t.a.shift = Vec2i(periods[i].abx, periods[i].aby) * up;
-            t.b.shift = Vec2i(periods[i].bcx, periods[i].bcy) * up;
+        if (header.version >= 5) {
+            if (header.version >= 6) {
+                t.a.shift.level = periods[i].abx;
+                t.b.shift.level = periods[i].bcx;
+            } else {
+                t.a.shift = Vec2i(periods[i].abx, periods[i].aby) * up;
+                t.b.shift = Vec2i(periods[i].bcx, periods[i].bcy) * up;
+            }
             t.c.shift = (t.a.shift + t.b.shift) * -1;
         }
         t.a.w = ft.aw;
@@ -177,8 +187,13 @@ Complex* State::load() {
     if(ts.size() > 1) cmplx->colb = ts[1]->color;
     if(ts.size() > 3) cmplx->colc = ts[3]->color;
 
-    if (header.version == 5) {
+    if (header.version >= 5) {
         cmplx->periodic = true;
+        cmplx->zoom = header.version >= 6;
+        if (header.version == 7) {
+            cmplx->octaves = zoomData[0];
+            cmplx->zoomSide = zoomData[1];
+        }
         if (!cmplx->validPeriodic()) {
             delete cmplx;
             return nullptr;
@@ -191,9 +206,12 @@ bool State::import_from_memory(const uint8_t* data, size_t len) {
     if (!data || len < sizeof(File::Header)) return false;
     std::memcpy(&header, data, sizeof(File::Header));
     periods.clear();
-    if (header.version == 5) {
+    zoomData.clear();
+    if (header.version > 7) return false;
+    if (header.version >= 5) {
         uint64_t required = sizeof(header) + uint64_t(header.num_nodes) * sizeof(File::Node)
             + uint64_t(header.num_trigons) * (sizeof(File::Tri) + sizeof(File::EdgeColors) + sizeof(Periods));
+        if (header.version == 7) required += uint64_t(header.num_nodes) + 2;
         if (required != len || !header.num_nodes || header.num_trigons != 2 * header.num_nodes) return false;
     }
     size_t nodes_bytes = static_cast<size_t>(header.num_nodes) * sizeof(File::Node);
@@ -217,8 +235,15 @@ bool State::import_from_memory(const uint8_t* data, size_t len) {
         }
     }
 
-    if (header.version == 5) {
+    if (header.version >= 5) {
         size_t pos = sizeof(header) + nodes_bytes + tris_bytes + edge_colors.size() * sizeof(File::EdgeColors);
+        if (header.version == 7) {
+            len -= nodes.size() + 2;
+            zoomData.assign(data + len, data + len + nodes.size() + 2);
+            if (zoomData[0] < 1 || zoomData[0] > 8 || zoomData[1] < 4 || zoomData[1] > 64) return false;
+            for (size_t i = 2; i < zoomData.size(); ++i)
+                if (zoomData[i] >= zoomData[0]) return false;
+        }
         if (edge_colors.size() != trigons.size() || len - pos != trigons.size() * sizeof(Periods)) return false;
         periods.resize(trigons.size());
         std::memcpy(periods.data(), data + pos, len - pos);
@@ -229,6 +254,12 @@ bool State::import_from_memory(const uint8_t* data, size_t len) {
         for (const auto& p : periods)
             if (!bounded(p.abx, w) || !bounded(p.aby, h) ||
                 !bounded(p.bcx, w) || !bounded(p.bcy, h)) return false;
+        if (header.version >= 6) {
+            if (w != h || w > (1LL << 20)) return false;
+            for (const auto& p : periods)
+                if (p.aby || p.bcy || std::abs(p.abx) > 2 || std::abs(p.bcx) > 2 ||
+                    std::abs(p.abx + p.bcx) > 2) return false;
+        }
         // Check all indices before following adjacency pointers in load().
         auto validEdge = [&](uint32_t i, uint8_t label) {
             return i < trigons.size() && label >= Tri::A && label <= Tri::C;
@@ -254,6 +285,7 @@ bool State::export_to_memory(std::vector<uint8_t>& out) const {
                          : 0;
     size_t pos = sizeof(File::Header) + nodes_bytes + tris_bytes + ec_bytes;
     out.resize(pos + periods.size() * sizeof(Periods));
+    out.insert(out.end(), zoomData.begin(), zoomData.end());
     if (!periods.empty()) std::memcpy(out.data() + pos, periods.data(), periods.size() * sizeof(Periods));
     std::memcpy(out.data(), &header, sizeof(File::Header));
     if (nodes_bytes > 0)

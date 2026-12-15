@@ -35,6 +35,11 @@ export interface FemtonConfig {
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     color_space?: 'cielab' | 'oklab_sphere';
     sphere_walk?: number;
+    sphere_seed?: number;
+    zoom_octaves?: number;
+    zoom_side?: number;
+    zoom_frames?: number;
+    zoom_sync?: boolean;
     line_blend_split?: number;
     line_blend_split_2?: number;
     line_blend_1?: number;

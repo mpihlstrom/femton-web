@@ -129,7 +129,7 @@ bool Complex::can_merge_star(Node* n) const
     double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
     for (int i = 0; i < deg; ++i) {
         Edge* e = star[i];
-        double a_next = (double)e->t->area();
+        double a_next = (double)(e->delta() ^ (e->thirdPoint() - e->n->cp));
         if (a_next <= 0.0) return false;
         Edge* sp = e->sprv();
         double a_prev = 0.0;
@@ -190,7 +190,7 @@ bool Complex::can_merge_star(Node* n) const
         Edge* f = e->nxt;
         Edge* g = e->prv;
         Vec2 ef = Vec2(e->delta()) * inv_len;
-        Vec2 ge = Vec2(g->delta()) * inv_len;
+        Vec2 ge = Vec2(e->n->cp - e->thirdPoint()) * inv_len;
         if (ef.dot() < 1e-24 || ge.dot() < 1e-24) return false;
 
         double ie = e->c.intensity();
@@ -570,7 +570,6 @@ void Complex::blend_flat(Node& n, double blend_q) {
 void Complex::mix_global() {
     double s = std::max(-1.0, std::min(1.0, mix_intensity));
     double c_mix = std::max(-1.0, std::min(1.0, mix_contour));
-    double walk = std::max(0.0, sphere_walk);
 
     if (s != 0.0) {
         struct StarSample { Edge* e; double c0, c1, c2, alpha; };
@@ -583,11 +582,11 @@ void Complex::mix_global() {
             for (auto e : *n) {
                 if (!e->t || e->t->invalid()) continue;
 
-                double a_next = (double)e->t->area();
+                double a_next = (double)(e->delta() ^ (e->thirdPoint() - e->n->cp));
                 if (a_next <= 0.0) continue;
 
                 Edge* sp = e->sprv();
-                double a_prev = (sp && sp->t && !sp->t->invalid()) ? (double)sp->t->area() : 0.0;
+                double a_prev = (sp && sp->t && !sp->t->invalid()) ? (double)(sp->delta() ^ (sp->thirdPoint() - sp->n->cp)) : 0.0;
                 if (a_prev < 0.0) a_prev = 0.0;
 
                 double w_e = a_next + a_prev;
@@ -615,7 +614,7 @@ void Complex::mix_global() {
                     st.c1 * q + m1 * s,
                     st.c2 * q + m2 * s,
                     st.alpha * q + ma * s,
-                    walk
+                    &sphere_walk
                 );
             }
         }
@@ -629,7 +628,7 @@ void Complex::mix_global() {
                 if (!e->t || e->t->invalid()) continue;
                 if (!e->line()) continue;
                 if (!e->nxt || e->nxt->n->type == Node::Padding) continue;
-                updates.emplace_back(e, Col::lerp_space(e->c, e->nxt->c, c_mix, walk));
+                updates.emplace_back(e, Col::lerp_space(e->c, e->nxt->c, c_mix, &sphere_walk));
             }
         }
         for (auto& u : updates) {
@@ -640,7 +639,7 @@ void Complex::mix_global() {
 
 void Complex::refracture_flat(Node& n) {
     if (n.invalid()) return;
-    const double max_len = std::max(0.1, refract_q) * ev_quant;
+    const double max_len = std::max(0.1, refract_q) * ev_quant * localScale(n.p());
     const double max_len_sq = max_len * max_len;
     Edge* stack_star[32];
     std::vector<Edge*> heap_star;
@@ -686,7 +685,7 @@ void Complex::minlengthmerge(Node& n) {
             if (n.type == Node::Border && e != n.border()) continue;
             Vec2i dv = e->delta();
             double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
-            if (d2 < min_edge_length_sq) {
+            if (d2 < min_edge_length_sq * localScale(n.p()) * localScale(n.p())) {
                 short_e = e;
                 break;
             }
@@ -862,14 +861,18 @@ double Complex::ddt_flip(Edge* e, bool naive) {
         return 0.0;
 
     // Read precomputed per-half-edge lightness from Edge::o1 (populated by lawson_simple / lawson)
-    const double zscale = ev_quant * 5.0;
+    const double zscale = ev_quant * 5.0 * localScale(n1->p());
     double i_n1 = 0.5 * (e->o1 + j->nxt->o1);
     double i_n2 = 0.5 * (e->nxt->o1 + j->o1);
     double i_n3 = e->prv->o1;
     double i_n4 = j->prv->o1;
 
-    Vec3 p_old1 = tri_poly_edge_cached(e->t, zscale);
-    Vec3 p_old2 = tri_poly_edge_cached(j->t, zscale);
+    // Express all four faces in the same scale before comparing gradients.
+    auto cached = [&](Tri* t) {
+        return tri_poly_edge_cached(t, ev_quant * 5.0 * localScale(t->a.n->p()));
+    };
+    Vec3 p_old1 = cached(e->t);
+    Vec3 p_old2 = cached(j->t);
     Vec3 p_new1 = tri_poly_edge(n1->cp, i_n1, e->oppositePoint(), i_n4, e->thirdPoint(), i_n3, zscale);
     Vec3 p_new2 = tri_poly_edge(e->endPoint(), i_n2, e->thirdPoint(), i_n3, e->oppositePoint(), i_n4, zscale);
 
@@ -880,7 +883,7 @@ double Complex::ddt_flip(Edge* e, bool naive) {
         // 5-edge local neighborhood (2015 sederberg.cpp:80-86), skipping padding & sharp contours
         auto add_outer = [&](Edge* oe, Vec3 const& p_before, Vec3 const& p_after) {
             if (!oe || !oe->j || jpadding(oe) || oe->quasi_line()) return;
-            Vec3 pn = tri_poly_edge_cached(oe->j->t, zscale);
+            Vec3 pn = cached(oe->j->t);
             cost1 += scf_norm_edge(p_before, pn);
             cost2 += scf_norm_edge(p_after, pn);
         };
@@ -916,9 +919,9 @@ int Complex::lawson_simple(bool naive) {
     }
     int flips = 0;
     for (auto t : ts) {
-        if (t->a.j && &t->a < t->a.j && ddt_flip(&t->a, naive) < 0.0) ++flips;
-        if (t->b.j && &t->b < t->b.j && ddt_flip(&t->b, naive) < 0.0) ++flips;
-        if (t->c.j && &t->c < t->c.j && ddt_flip(&t->c, naive) < 0.0) ++flips;
+        if (t->a.firstHalf() && ddt_flip(&t->a, naive) < 0.0) ++flips;
+        if (t->b.firstHalf() && ddt_flip(&t->b, naive) < 0.0) ++flips;
+        if (t->c.firstHalf() && ddt_flip(&t->c, naive) < 0.0) ++flips;
     }
     return flips;
 }
@@ -932,7 +935,7 @@ int Complex::lawson(bool naive, double slack, int max_passes) {
     double pre_cost = 0.0;
     for (auto t : ts) {
         for (auto e : *t) {
-            if (e < e->j && !epadding(e) && !jpadding(e) && !e->quasi_line()) {
+            if (e->firstHalf() && !epadding(e) && !jpadding(e) && !e->quasi_line()) {
                 pre_cost += scf_norm_edge(tri_poly_edge_cached(e->t, ev_quant * 5.0), tri_poly_edge_cached(e->j->t, ev_quant * 5.0));
             }
         }
@@ -985,8 +988,8 @@ void Complex::automata_contour_bfs() {
     static std::vector<Node*> line_nodes;
     static std::vector<int> adj_head;
     static std::vector<int> adj_nbrs;
-    std::vector<Vec2i> adj_shift;
-    std::vector<Vec2i> lift;
+    std::vector<Period> adj_shift;
+    std::vector<Period> lift;
     static std::vector<int> stamp;
     static std::vector<int> q_node;
     static std::vector<int> q_dist;
@@ -1085,8 +1088,8 @@ void Complex::automata_contour_bfs() {
         // 1-hop Laplacian smoothing vector along incident line() edges
         Vec2 v0(0.0, 0.0);
         for (int k = a_beg; k < a_end; ++k) {
-            v0 += line_nodes[adj_nbrs[k]]->p() - p;
-            if (periodic) v0 += Vec2(adj_shift[k]);
+            Vec2 q = line_nodes[adj_nbrs[k]]->p();
+            v0 += (periodic ? adj_shift[k].apply(q) : q) - p;
         }
         v0 /= (double)deg;
 
@@ -1114,12 +1117,13 @@ void Complex::automata_contour_bfs() {
                 stamp[nb] = cur_stamp;
                 q_node.push_back(nb);
                 q_dist.push_back(d + 1);
-                mid += line_nodes[nb]->p();
+                Vec2 q = line_nodes[nb]->p();
                 if (periodic) {
                     // One representative per node, reached along its first shortest path.
                     lift[nb] = lift[cur] + adj_shift[k];
-                    mid += Vec2(lift[nb]);
+                    q = lift[nb].apply(q);
                 }
+                mid += q;
                 if ((int)q_node.size() >= max_visited) break;
             }
         }
@@ -1131,7 +1135,7 @@ void Complex::automata_contour_bfs() {
         for (size_t qi = 1; qi < q_node.size(); ++qi) {
             if (q_dist[qi] > ngh) break;
             Vec2 q = line_nodes[q_node[qi]]->p();
-            if (periodic) q += Vec2(lift[q_node[qi]]);
+            if (periodic) q = lift[q_node[qi]].apply(q);
             double pw = (q - mid).dot() / ((q - p).dot() + 1.0);
             pn += q * pw;
             pws += pw;
@@ -1139,7 +1143,7 @@ void Complex::automata_contour_bfs() {
         if (pws <= 1e-12) continue;
         pn /= pws;
 
-        Vec2 v3 = (pn - p).unit0() * (step_unit * v3_gain);
+        Vec2 v3 = (pn - p).unit0() * (step_unit * localScale(p) * v3_gain);
         Vec2 v_raw;
         if (is_tip && tip_mode == TipGrow) {
             v_raw = v3 * -1.0;
@@ -1272,7 +1276,7 @@ void Complex::automata_contour_bfs() {
                 stamp[nb] = cur_stamp;
                 q_node.push_back(nb);
                 q_dist.push_back(d + 1);
-                mid += line_nodes[nb]->p();
+                Vec2 q = line_nodes[nb]->p();
                 if ((int)q_node.size() >= max_visited) break;
             }
         }
@@ -1364,26 +1368,31 @@ void Complex::automata_contour_wall() {
 
             Vec2 p = n->p();
             Vec2 v1 = e->v();
-            Vec2 v2 = prev_e->v() * -1.0;
+            Vec2 v2 = prev_e->j->v();
             Vec2 v0 = (v1 + v2) * 0.5;
 
             Vec2 mid = p;
             double midws = 1.0;
-            Vec2 forward = p, backward = p;
+            Period forward, backward;
+            auto sample = [&](int k) {
+                auto a = cntr[i + k - 1], b = cntr[i - k];
+                forward = forward + a->shift;
+                backward = backward - b->shift;
+                return std::make_pair(forward.apply(a->nxt->n->p()), backward.apply(b->n->p()));
+            };
             for (int k = 1; k <= max_k2; ++k) {
-                forward += cntr[i + k - 1]->v();
-                backward -= cntr[i - k]->v();
-                mid += forward + backward;
+                auto pair = sample(k);
+                mid += pair.first + pair.second;
                 midws += 2.0;
             }
             mid /= midws;
 
             Vec2 pn(0.0, 0.0);
             double pws = 0.0;
-            Vec2 q1 = p, q2 = p;
+            forward = backward = Period();
             for (int k = 1; k <= max_k1; ++k) {
-                q1 += cntr[i + k - 1]->v();
-                q2 -= cntr[i - k]->v();
+                auto pair = sample(k);
+                Vec2 q1 = pair.first, q2 = pair.second;
                 double pw1 = (q1 - mid).dot() / ((q1 - p).dot() + 1.0);
                 double pw2 = (q2 - mid).dot() / ((q2 - p).dot() + 1.0);
                 pn += q1 * pw1 + q2 * pw2;
@@ -1392,7 +1401,7 @@ void Complex::automata_contour_wall() {
             if (pws <= 1e-12) continue;
             pn /= pws;
 
-            Vec2 v3 = (pn - p).unit0() * (step_unit * v3_gain);
+            Vec2 v3 = (pn - p).unit0() * (step_unit * localScale(p) * v3_gain);
             Vec2 v_raw;
             if (is_tip && tip_mode == TipGrow) {
                 v_raw = v3 * -1.0;
@@ -1441,8 +1450,7 @@ void Complex::apply_line_color_rule() {
 
     int n1 = std::max(1, line_blend_split);
     int n2 = std::max(n1, line_blend_split_2);
-    double walk = std::max(0.0, sphere_walk);
-    const double mixlen = std::max(0.1, mix_q) * ev_quant;
+    const double baseMix = std::max(0.1, mix_q) * ev_quant;
 
     // Snapshot existing nodes so newly created split vertices are not traversed mid-pass.
     static std::vector<Node*> orig_nodes;
@@ -1453,7 +1461,7 @@ void Complex::apply_line_color_rule() {
     }
 
     static std::vector<Edge*> line_edges;
-    const double mixlen_sq = mixlen * mixlen;
+
 
     // Pass 1: Bound spatial color bleed by splitting the two transverse edges incident to n
     // on each blended line half-edge e (A->B):
@@ -1462,6 +1470,7 @@ void Complex::apply_line_color_rule() {
     // Both splits keep Edge* e and Edge* sp anchored at A while preserving interpolated colors.
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
+        const double mixlen = baseMix * localScale(n->p());
 
         line_edges.clear();
         for (auto e : *n) {
@@ -1482,9 +1491,9 @@ void Complex::apply_line_color_rule() {
 
             // 1) len(e - e->prv) = |A - C|
             if (e->prv && e->prv->j) {
-                Vec2i dv1 = e->prv->delta();
+                Vec2i dv1 = e->prv->j->delta();
                 double d1_sq = (double)dv1.x * (double)dv1.x + (double)dv1.y * (double)dv1.y;
-                if (d1_sq > mixlen_sq) {
+                if (d1_sq > mixlen * mixlen) {
                     double len1 = std::sqrt(d1_sq);
                     double ratio = (len1 < 1.5 * mixlen) ? 0.5 : (1.0 - (mixlen / len1));
                     split_edge(e->prv->j, ratio, refract_split_area_min);
@@ -1496,7 +1505,7 @@ void Complex::apply_line_color_rule() {
             if (sp && sp->t && !sp->t->invalid() && sp->nxt && sp->j) {
                 Vec2i dv2 = sp->delta();
                 double d2_sq = (double)dv2.x * (double)dv2.x + (double)dv2.y * (double)dv2.y;
-                if (d2_sq > mixlen_sq) {
+                if (d2_sq > mixlen * mixlen) {
                     double len2 = std::sqrt(d2_sq);
                     double ratio = (len2 < 1.5 * mixlen) ? 0.5 : (1.0 - (mixlen / len2));
                     split_edge(sp, ratio, refract_split_area_min);
@@ -1529,10 +1538,11 @@ void Complex::apply_line_color_rule() {
         return delta_list.back();
     };
 
-    const double mixlen_guard_sq = (mixlen * 1.05) * (mixlen * 1.05);
+
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
+        const double mixlen = baseMix * localScale(n->p());
 
         line_edges.clear();
         for (auto e : *n) {
@@ -1554,10 +1564,11 @@ void Complex::apply_line_color_rule() {
         for (Edge* e : line_edges) {
             Edge* sp = e->sprv();
             if (!sp || !sp->t || sp->t->invalid()) continue;
-            Vec2i dv1 = e->prv->delta();
+            Vec2i dv1 = e->prv->j->delta();
             Vec2i dv2 = sp->delta();
             double d1_sq = (double)dv1.x * (double)dv1.x + (double)dv1.y * (double)dv1.y;
             double d2_sq = (double)dv2.x * (double)dv2.x + (double)dv2.y * (double)dv2.y;
+            const double mixlen_guard_sq = (mixlen * 1.05) * (mixlen * 1.05);
             if (d1_sq > mixlen_guard_sq || d2_sq > mixlen_guard_sq) continue;
 
             // Ensure both slots exist before taking references (push_back could reallocate delta_list)
@@ -1582,7 +1593,7 @@ void Complex::apply_line_color_rule() {
             sd.base1 + sd.c1,
             sd.base2 + sd.c2,
             e->c.a + sd.a,
-            walk
+            &sphere_walk
         );
     }
 }
@@ -1640,12 +1651,14 @@ bool Complex::automata()
     ++iteration_count;
     last_delaunay_flips = 0;
 
+    // Previous flips can leave stale contour weights. Rendering also refreshes
+    // them, but the next step must be independent of redraws between steps.
+    color_to_line();
     if (automata_mode == ChaosFlow) {
         // Chaos flow on Tri::color + process() on Edge::c (+ optional Sederberg DDT sweep)
         edger_flat();
     } else if (automata_mode == LineSmooth) {
         // Smooth kinetic rule on e->line() + symmetric 2+-line / 1-line Edge::c blend/repulsion
-        color_to_line();
         automata_line_smooth();
     } else {
         // Edge::c contour automata (C:\femton rule generalized to arbitrary planar Edge::c line() graphs)

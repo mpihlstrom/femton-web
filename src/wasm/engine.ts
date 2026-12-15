@@ -131,6 +131,7 @@ interface FemtonWasmModule {
   _femton_get_line_blend_split_2(): number;
   _femton_set_color_space(space: number): void;
   _femton_get_color_space(): number;
+  _femton_set_sphere_seed(seed: number): void;
   _femton_set_sphere_walk(v: number): void;
   _femton_get_sphere_walk(): number;
   _femton_get_contour_count(): number;
@@ -174,6 +175,10 @@ interface FemtonWasmModule {
   _femton_get_stats(outPtr: number): void;
 
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
+  _femton_new_zoom(octaves: number, side: number): number;
+  _femton_zoom_octaves(): number;
+  _femton_zoom_side(): number;
+  _femton_zoom(): number;
   _femton_periodic(): number;
   _femton_load_qua(ptr: number, len: number, sew: number): number;
   _femton_export_qua(): number;
@@ -491,6 +496,10 @@ export class FemtonEngine {
     return this.mod._femton_get_color_space() as 0 | 1;
   }
 
+  setSphereSeed(seed: number): void {
+    this.mod._femton_set_sphere_seed(seed);
+  }
+
   setSphereWalk(v: number): void {
     this.mod._femton_set_sphere_walk(v);
   }
@@ -663,6 +672,22 @@ export class FemtonEngine {
     } finally {
       this.mod._free(ptr);
     }
+  }
+
+  newZoom(octaves: number, side: number): boolean {
+    return this.mod._femton_new_zoom(octaves, side) !== 0;
+  }
+
+  zoomOctaves(): number {
+    return this.mod._femton_zoom_octaves();
+  }
+
+  zoomSide(): number {
+    return this.mod._femton_zoom_side();
+  }
+
+  isZoom(): boolean {
+    return this.mod._femton_zoom() !== 0;
   }
 
   isPeriodic(): boolean {
