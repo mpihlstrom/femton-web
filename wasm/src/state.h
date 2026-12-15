@@ -26,7 +26,7 @@ namespace File {
 
         int64_t x, y;
         int64_t px, py;
-        double z;
+        double z = 0;
         uint8_t type;
         uint32_t entry_ti; //entry trigon index
         uint8_t entry_label; //entry label
@@ -91,5 +91,7 @@ private:
     // Version 5 appends two directed translations per face. The third closes it.
     struct Periods { int64_t abx, aby, bcx, bcy; };
     std::vector<Periods> periods;
+    // Version 7 adds octave count, initial side length and one octave per node.
+    std::vector<uint8_t> zoomData;
     bool ready_to_load;
 };

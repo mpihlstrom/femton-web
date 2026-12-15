@@ -72,6 +72,12 @@ struct Complex {
     };
 
     bool periodic = false;
+    bool zoom = false;
+    int octaves = 1;
+    int zoomSide = 20;
+    bool buildZoomRing(int bands, int side);
+    Vec2i snapZoom(Vec2i p) const;
+    double localScale(Vec2 p) const { return zoom ? p.length() / _canvas.x : 1.0; }
     bool sewPeriodic();
     bool validPeriodic() const;
     void wrapNode(Node& node);
@@ -114,7 +120,7 @@ struct Complex {
     double line_blend_3;
     int line_blend_split;
     int line_blend_split_2;
-    double sphere_walk;
+    SphereWalk sphere_walk;
     AutomataMode automata_mode;
     TipMode tip_mode;
     int iteration_count;

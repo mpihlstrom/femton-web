@@ -115,7 +115,6 @@ void Brush::mix()
 {
     double s = std::max(-1.0, std::min(1.0, mix_intensity)); // 1 - q (negative extrapolates in active space)
     double c_mix = std::max(-1.0, std::min(1.0, mix_contour));
-    const double walk = 0.0; // Proportional surface clamp drift is automata-only
 
     double r_can = view->uni_can_s(radius);
     auto m_can = view->scr_can_p(cursor);
@@ -168,8 +167,7 @@ void Brush::mix()
                     st.c0 * q + m0 * s,
                     st.c1 * q + m1 * s,
                     st.c2 * q + m2 * s,
-                    st.alpha * q + ma * s,
-                    walk
+                    st.alpha * q + ma * s
                 );
             }
         }
@@ -188,7 +186,7 @@ void Brush::mix()
                     continue;
                 if (!e->nxt || e->nxt->n->type == Node::Padding)
                     continue;
-                updates.emplace_back(e, Col::lerp_space(e->c, e->nxt->c, c_mix, walk));
+                updates.emplace_back(e, Col::lerp_space(e->c, e->nxt->c, c_mix));
             }
         }
         for (auto& u : updates) {

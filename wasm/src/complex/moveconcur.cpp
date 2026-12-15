@@ -275,7 +275,7 @@ Node* Complex::remove(Cross* c)
         Core::inherit_collapse_color(e, s, n);
     }
 
-    const Vec2i shift = e->shift;
+    const Period shift = e->shift;
     if (!shift.is_zero())
         for (auto out : *s) out->setShift(out->shift + shift);
     for(auto i = jprv->j; i != enxt; i = i->snxt()) {

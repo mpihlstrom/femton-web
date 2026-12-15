@@ -71,6 +71,7 @@ static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
 static double g_sphere_walk = 1.0;
+static uint32_t g_sphere_seed = 0;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -104,7 +105,7 @@ static void apply_complex_params(Complex* c) {
     c->line_blend_3 = g_line_blend_3;
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
-    c->sphere_walk = g_sphere_walk;
+    c->sphere_walk = {g_sphere_walk, g_sphere_seed};
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->automata_mode = (Complex::AutomataMode)g_automata_mode;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
@@ -186,7 +187,7 @@ EMSCRIPTEN_KEEPALIVE
 void femton_new_canvas() {
     Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
     init_default_canvas();
-    com->move_mode = prev_mode;
+    com->move_mode = com->zoom ? Complex::Consec : prev_mode;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -219,6 +220,7 @@ void femton_get_camera(float* out6) {
 EMSCRIPTEN_KEEPALIVE
 void femton_set_move_mode(int mode) {
     if (!com) return;
+    if (com->zoom) mode = 2;
     switch (mode) {
         case 0: com->move_mode = Complex::Concur; break;
         case 2: com->move_mode = Complex::Consec; break;
@@ -258,9 +260,9 @@ void femton_verify_mesh(int* out3) {
             if (t->area() <= 0) ++bad_area;
             for (auto e : *t) {
                 if (!e->j || epadding(e) || jpadding(e)) continue;
-                if (e >= e->j) continue;
+                if (!e->firstHalf()) continue;
                 // Test InCircle using exact integer predicate
-                Vec2i a(e->t->a.n->cp), b(e->t->b.n->cp), c(e->t->c.n->cp), d(e->j->prv->n->cp);
+                Vec2i a(e->n->cp), b(e->endPoint()), c(e->thirdPoint()), d(e->oppositePoint());
                 Vec2i u = a - d, v = b - d, w = c - d;
                 // Use double-precision + exact 128-bit check via __int128
                 __int128 uu = (__int128)u.x * u.x + (__int128)u.y * u.y;
@@ -686,16 +688,23 @@ int femton_get_color_space() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_sphere_seed(uint32_t seed) {
+    if (seed == g_sphere_seed) return;
+    g_sphere_seed = seed;
+    if (com) com->sphere_walk.state = seed;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_sphere_walk(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 10.0) v = 10.0;
     g_sphere_walk = v;
-    if (com) com->sphere_walk = v;
+    if (com) com->sphere_walk.sigma = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_sphere_walk() {
-    return com ? com->sphere_walk : g_sphere_walk;
+    return com ? com->sphere_walk.sigma : g_sphere_walk;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -937,8 +946,17 @@ void femton_prepare_frame() {
         Node const& nc = t.nc();
 
         Vec2 pa = na.ppcp(curt);
-        Vec2 pb = nb.ppcp(curt) + Vec2(t.ea().shift);
-        Vec2 pc = nc.ppcp(curt) - Vec2(t.ec().shift);
+        Vec2 pb = t.ea().shift.apply(nb.ppcp(curt));
+        Vec2 pc = (t.ec().shift * -1).apply(nc.ppcp(curt));
+
+        // Lift the whole face in the chart of its first vertex, then place
+        // it in the displayed sequence of bands. Keep simulation coordinates local.
+        if (com->zoom && na.octave) {
+            double scale = std::ldexp(1.0, -na.octave);
+            pa *= scale;
+            pb *= scale;
+            pc *= scale;
+        }
 
         Col tca, tcb, tcc, nca, ncb, ncc;
         if (g_color_render_mode == 1) {
@@ -1011,7 +1029,7 @@ void femton_prepare_frame() {
             push_ev(pb, Col::Green, 1);
             push_ev(pc, Col::Blue, 2);
         };
-        if (!com->periodic) {
+        if (!com->periodic || com->zoom) {
             emit();
             continue;
         }
@@ -1074,7 +1092,33 @@ int femton_load_image(const uint8_t* rgba, int w, int h, int mode) {
     if (!new_com) return 0;
     delete com;
     com = new_com;
-    com->move_mode = prev_mode;
+    com->move_mode = com->zoom ? Complex::Consec : prev_mode;
+    apply_complex_params(com);
+    com->color_to_line();
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_zoom() { return com && com->zoom; }
+
+EMSCRIPTEN_KEEPALIVE
+int femton_zoom_octaves() { return com && com->zoom ? com->octaves : 0; }
+
+EMSCRIPTEN_KEEPALIVE
+int femton_zoom_side() { return com && com->zoom ? com->zoomSide : 0; }
+
+EMSCRIPTEN_KEEPALIVE
+int femton_new_zoom(int bands, int side) {
+    auto ring = new Complex();
+    if (!ring->buildZoomRing(bands, side)) {
+        delete ring;
+        return 0;
+    }
+    delete com;
+    com = ring;
     apply_complex_params(com);
     com->color_to_line();
     selecttool.reset();
@@ -1101,7 +1145,7 @@ int femton_load_qua(const uint8_t* data, int len, int sew) {
     if (!new_com) return 0;
     delete com;
     com = new_com;
-    com->move_mode = prev_mode;
+    com->move_mode = com->zoom ? Complex::Consec : prev_mode;
     apply_complex_params(com);
     com->color_to_line();
     selecttool.reset();

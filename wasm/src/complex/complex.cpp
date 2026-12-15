@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <map>
+#include <unordered_set>
 #include <algorithm>
 
 #include <vector>
@@ -23,6 +24,19 @@ Vec2 Complex::nearestDelta(Vec2 d) const {
 
 void Complex::wrapNode(Node& node) {
     if (!periodic || node.invalid()) return;
+    if (zoom) {
+        int level = 0;
+        auto radius = [&]() { return std::max(std::abs(node.cp.x), std::abs(node.cp.y)); };
+        if (radius() == 0) return;
+        while (radius() >= _canvas.x) { node.cp /= 2; --level; }
+        while (radius() < _canvas.x / 2) { node.cp *= 2; ++level; }
+        if (level) {
+            node.octave = ((node.octave + level) % octaves + octaves) % octaves;
+            node.pp = node.np = node.cp;
+            for (auto e : node) e->setShift(e->shift + Period({}, level));
+        }
+        return;
+    }
     Vec2i translation;
     for (auto axis : {0, 1}) {
         auto x = axis ? node.cp.y : node.cp.x;
@@ -91,28 +105,54 @@ bool Complex::sewPeriodic() {
 bool Complex::validPeriodic() const {
     if (!periodic || _canvas.x <= 0 || _canvas.y <= 0 || nodes.empty()) return false;
     size_t faces = 0, vertices = 0;
+    double winding = 0;
     int64_t total = 0;
     for (Tri* t : trigons) {
         if (t->status == Tri::Dead) continue;
         ++faces;
         if (t->invalid() || t->area() <= 0) return false;
-        total += t->area();
+        if (zoom) {
+            // The fan of a face must not enclose the singularity.
+            auto a = t->a.n->cp, b = t->a.endPoint(), c = t->a.thirdPoint();
+            if ((a^b) >= 0 && (b^c) >= 0 && (c^a) >= 0) return false;
+        } else total += t->area();
         if (!(t->a.shift + t->b.shift + t->c.shift).is_zero()) return false;
         for (Edge* e : *t) {
             if (!e->j || e->j->t->invalid() || e->n->invalid() || e->j->j != e || e->j->n != e->nxt->n ||
                 !(e->shift + e->j->shift).is_zero() ||
-                e->shift.x % (2 * _canvas.x) || e->shift.y % (2 * _canvas.y)) return false;
+                e->shift.offset.x % (2 * _canvas.x) || e->shift.offset.y % (2 * _canvas.y)) return false;
+            // In (log2 radius, angle) the area of one ring is 2π.
+            // Pair the boundary integrals of log2(r) dθ using the level
+            // of the SAME vertex in the two face charts (anchored at a).
+            if (zoom && (e->n->octave - e->nxt->n->octave - e->shift.level) % octaves != 0)
+                return false;
+            if (zoom && e->firstHalf()) {
+                auto level = [](Edge* h) {
+                    if (h == &h->t->a) return 0;
+                    return h == &h->t->b ? h->t->a.shift.level : -h->t->c.shift.level;
+                };
+                int gap = level(e) - level(e->j->nxt);
+                if (gap) {
+                    Vec2 a = e->n->p(), b = e->nxt->n->p();
+                    winding += gap * std::atan2(a ^ b, a & b);
+                }
+            }
         }
     }
+    if (zoom && std::abs(winding - octaves * 2 * M_PI) > 1e-7) return false;
     size_t visited = 0;
     for (Node* n : nodes) {
         if (n->status == Node::Dead) continue;
         ++vertices;
+        if (zoom) {
+            auto r = std::max(std::abs(n->cp.x), std::abs(n->cp.y));
+            if (r < _canvas.x / 2 || r >= _canvas.x) return false;
+        }
         if (n->type != Node::Floating || !n->entry()) return false;
         for (Edge* e : *n)
             if (e->n != n || ++visited > 3 * faces) return false;
     }
-    return faces == 2 * vertices && visited == 3 * faces && total == 8 * _canvas.x * _canvas.y;
+    return faces == 2 * vertices && visited == 3 * faces && (zoom || total == 8 * _canvas.x * _canvas.y);
 }
 
 bool Complex::clip(Vec2i& c, Vec2i& p) {
@@ -212,9 +252,10 @@ Node* Complex::split(Tri &t, Vec3 u) {
 
     auto p = Vec2(t.a.n->p()*u.x + Vec2(t.a.endPoint())*u.y + Vec2(t.a.thirdPoint())*u.z);
     Vec2i p2 = p.round();
+    if (zoom) p2 = snapZoom(p2);
 
     const Vec2i bPos = t.a.endPoint(), cPos = t.a.thirdPoint();
-    const Vec2i ab = t.a.shift, bc = t.b.shift, ca = t.c.shift;
+    const Period ab = t.a.shift, bc = t.b.shift, ca = t.c.shift;
     const int Min_ar = 0;
     int64_t ar1, ar2, ar3;
     if((ar1 = Vec2i::area(na.cp, bPos, p2)) <= Min_ar || (ar2 = Vec2i::area(bPos, cPos, p2)) <= Min_ar || (ar3 = Vec2i::area(cPos, na.cp, p2)) <= Min_ar)
@@ -236,6 +277,7 @@ Node* Complex::split(Tri &t, Vec3 u) {
     t1.b.setShift(ab * -1);
     t1.c.setShift(Vec2i());
     t2.b.setShift(ca);
+    nm.octave = na.octave;
     wrapNode(nm);
     t1.id = ++gid; //though only a transmutation of trigon t, the trigon t1 should take on a new identity.
     if(nb.entry() ==  e->nxt) nb.setentry(&t2.a); //this will ensure entry nodes on
@@ -311,11 +353,12 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
 
     Vec2 op = (e->n->p() * f + Vec2(e->endPoint()) * (1-f)).round();
     Vec2i opi = op;
+    if (zoom) opi = snapZoom(opi);
 
     Node *p = e->n, *q = j->prv->n, *r = j->n, *s = e->prv->n;
 
     const Vec2i R = e->endPoint(), S = e->thirdPoint(), Q = e->oppositePoint();
-    const Vec2i pr = e->shift, rs = e->nxt->shift, qr = j->prv->shift;
+    const Period pr = e->shift, rs = e->nxt->shift, qr = j->prv->shift;
     //Pre-calculate areas (successful split).
     int64_t ar1, ar2, ar3, ar4;
     if((ar1 = Vec2i::area(p->p_(), opi, S)) <= ma || (ar2 = Vec2i::area(opi, R, S)) <= ma || (ar3 = Vec2i::area(p->p_(), Q, opi)) <= ma || (ar4 = Vec2i::area(opi, Q, R)) <= ma)
@@ -358,6 +401,7 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     t4->b.setShift(qr);
     e->nxt->setShift(pr + rs);
     t4->a.setShift(pr - qr);
+    o->octave = p->octave;
     wrapNode(*o);
     // Assign exact interpolated half-edge colors on both sides of the split edge
     e->c = c_p1;
@@ -441,3 +485,67 @@ Complex::~Complex() {
     for(Trigons::iterator i = trigons.begin(); i != trigons.end(); ++i) delete (*i);
 }
 
+
+// Reserve one low bit for lifting a neighbor from the next smaller ring.
+Vec2i Complex::snapZoom(Vec2i p) const {
+    int step = std::max(std::abs(p.x), std::abs(p.y)) >= _canvas.x ? 4 : 2;
+    return Vec2i((Vec2(p) / step).round()) * step;
+}
+
+bool Complex::buildZoomRing(int bands, int side) {
+    if (bands < 1 || bands > 8 || side < 4 || side > 64) return false;
+    octaves = bands;
+    zoomSide = side;
+    periodic = zoom = true;
+    move_mode = Consec;
+    const int count = 4 * side;
+    const int layers = std::max(3, (side * 3 + 5) / 10);
+    const int rows = layers * octaves;
+    std::vector<std::vector<Node*>> grid(rows, std::vector<Node*>(count));
+    std::unordered_set<uint32_t> colors;
+    SphereWalk palette{1.0, 20};
+    for (int r = 0; r < rows; ++r) {
+        double radius = _canvas.x * std::exp2(double(r % layers) / layers - 1);
+        for (int i = 0; i < count; ++i) {
+            Vec2 p(radius, radius * (2.0 * (i % side) / side - 1));
+            for (int j = 0; j < i / side; ++j) p = Vec2(-p.y, p.x);
+            auto n = new Node(snapZoom(p.round()), Node::Floating, Col::White);
+            // Rows grow outward. All bands use the same local integer grid.
+            n->octave = octaves - 1 - r / layers;
+            grid[r][i] = n;
+            nodes.push_back(n);
+        }
+    }
+
+    std::map<std::pair<Node*, Node*>, Edge*> pending;
+    auto face = [&](Node* a, Node* b, Node* c, int ab, int bc) {
+        auto t = new Tri(a, b, c, Tri::Regular, Col());
+        trigons.push_back(t);
+        t->a.shift.level = ab;
+        t->b.shift.level = bc;
+        t->c.shift.level = -ab - bc;
+        for (auto e : *t) {
+            do {
+                e->c = Col{palette.uniform(), palette.uniform(), palette.uniform()};
+            } while (!colors.insert(e->c.to32()).second);
+            e->n->setentry(e);
+            auto other = pending.find({e->nxt->n, e->n});
+            if (other == pending.end()) pending.emplace(std::make_pair(e->n, e->nxt->n), e);
+            else {
+                e->link(other->second);
+                pending.erase(other);
+            }
+        }
+        t->sync_color();
+    };
+    for (int r = 0; r < rows; ++r) {
+        int next = (r + 1) % rows;
+        int level = next % layers == 0 ? 1 : 0;
+        for (int i = 0; i < count; ++i) {
+            int j = (i + 1) % count;
+            face(grid[r][i], grid[next][i], grid[next][j], level, 0);
+            face(grid[r][i], grid[next][j], grid[r][j], level, -level);
+        }
+    }
+    return pending.empty() && validPeriodic();
+}

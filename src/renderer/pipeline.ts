@@ -39,6 +39,7 @@ export interface RenderSettings {
   contrastScale: number;
   drawCursor: boolean;
   tilePreview?: boolean;
+  zoomPhase?: number;
 }
 
 interface PassFbo {
@@ -371,6 +372,16 @@ export class FemtonRenderer {
     const proj = createOrthoMatrix(-halfWidth, halfWidth, -halfHeight, halfHeight, -cam.canvasX * 10, cam.canvasX * 10);
     const mv = createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
 
+    // The first instance covers the viewport even when triangles cross the
+    // outer boundary. Repeat the entire sequence down to subpixel size.
+    const octaves = engine.zoomOctaves() || 1;
+    let instances = 1;
+    if (settings.zoomPhase !== undefined) {
+      const scale = 4 * Math.max(aspect, 1 / aspect) * 2 ** (settings.zoomPhase % octaves);
+      mv[0] *= scale;
+      mv[5] *= scale;
+      instances = Math.ceil((Math.log2(scale * Math.max(this.width, this.height)) + 2) / octaves);
+    }
     gl.viewport(0, 0, this.width, this.height);
 
     // 1. Surface pass
@@ -390,10 +401,11 @@ export class FemtonRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(this.surfaceProg);
+      gl.uniform1f(gl.getUniformLocation(this.surfaceProg, 'octave_count'), octaves);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.surfaceProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.surfaceProg, 'projection'), false, proj);
       gl.bindVertexArray(this.surfaceVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.surfaceVertexCount);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.surfaceVertexCount, instances);
     }
 
     // 2. Edges pass (contour lines)
@@ -406,6 +418,7 @@ export class FemtonRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(this.edgesProg);
+      gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'octave_count'), octaves);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'projection'), false, proj);
       gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'W'), this.width);
@@ -415,7 +428,7 @@ export class FemtonRenderer {
       gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'zoom'), cam.zoom);
       gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'line_width'), settings.lineWidth);
       gl.bindVertexArray(this.edgesVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.edgesVertexCount, instances);
     }
 
     // 3. Control net pass (wireframe mesh)
@@ -427,6 +440,7 @@ export class FemtonRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(this.controlNetProg);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'octave_count'), octaves);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.controlNetProg, 'projection'), false, proj);
       gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'W'), this.width);
@@ -436,7 +450,7 @@ export class FemtonRenderer {
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), cam.zoom);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'line_width'), settings.lineWidth);
       gl.bindVertexArray(this.controlNetVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.edgesVertexCount, instances);
     }
 
     // 4. Nodes pass
@@ -449,11 +463,12 @@ export class FemtonRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(this.nodesProg);
+      gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'octave_count'), octaves);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'projection'), false, proj);
       gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'point_size'), Math.max(4.0, settings.lineWidth * settings.pointSize * 5.0));
       gl.bindVertexArray(this.nodesVao);
-      gl.drawArrays(gl.POINTS, 0, this.surfaceVertexCount);
+      gl.drawArraysInstanced(gl.POINTS, 0, this.surfaceVertexCount, instances);
     }
 
     gl.disable(gl.DEPTH_TEST);
@@ -516,7 +531,7 @@ export class FemtonRenderer {
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), settings.painting ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), settings.gaussian ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'tile_preview'), includeCursor && settings.tilePreview ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.zoomPhase === undefined && settings.drawCursor ? 1 : 0);
 
     gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'cursor'), curX, curY);
     gl.uniform3f(gl.getUniformLocation(this.compositionProg, 'bg_color'), 0.08, 0.08, 0.09);

@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <list>
 #include "common/vector.h"
 #include "common/color.h"
@@ -8,6 +9,24 @@ struct Tri;
 struct Node;
 struct Contour;
 
+// A mesh uses either translations or powers of two about the origin.
+// In either group composition is addition and reversing an edge negates it.
+struct Period {
+    Vec2i offset;
+    int level;
+    Period(Vec2i offset = {}, int level = 0) : offset(offset), level(level) {}
+    Period operator+(Period b) const { return {offset + b.offset, level + b.level}; }
+    Period operator-(Period b) const { return {offset - b.offset, level - b.level}; }
+    Period operator*(int k) const { return {offset * k, level * k}; }
+    bool is_zero() const { return !level && offset.is_zero(); }
+    Vec2 apply(Vec2 p) const {
+        return level ? p * std::ldexp(1.0, level) : p + Vec2(offset);
+    }
+    Vec2i apply(Vec2i p) const {
+        return level ? Vec2i(apply(Vec2(p)).round()) : p + offset;
+    }
+};
+
 struct Edge {
 	Edge();
 	Edge(Edge const& e);
@@ -15,13 +34,13 @@ struct Edge {
 
 	Edge* snxt() const { return prv->j; }
     Edge* sprv() const { return j->nxt; }
-    // Translation to the destination copy, in canvas units (whole periods).
-    Vec2i shift;
+    Period shift;
+    bool firstHalf() const;
     Vec2i endPoint() const;
     Vec2i thirdPoint() const;
     Vec2i oppositePoint() const;
     Vec2i delta() const;
-    void setShift(Vec2i translation);
+    void setShift(Period translation);
     Vec2 v() const;
     inline bool line() const { return w > 0.0; }                             // Directed half-edge line: w > 0
     inline bool half_line() const { bool a = w > 0.0, b = j && j->w > 0.0; return a != b; }

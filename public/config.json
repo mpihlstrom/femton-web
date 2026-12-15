@@ -31,6 +31,7 @@
     "tip_mode": "free",
     "color_space": "oklab_sphere",
     "sphere_walk": 1,
+    "sphere_seed": 0,
     "line_blend_split": 2,
     "line_blend_split_2": 3,
     "line_blend_1": 0,

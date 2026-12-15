@@ -57,3 +57,61 @@ Use this branch to reopen them. Planar saves still use version 4.
 
 Run `npm run build:wasm` and then `node scripts/test-torus.mjs` to check the
 topology, automata modes, brush operations and save/load round trips.
+
+## Repeating an automata run
+
+Set **Automata → Walk seed** (0–4294967295, default 0), then use **R**
+to reload the source mesh. Compare runs at the same iteration with the
+same settings and build. **Q** pauses and resumes the sequence, and
+**Shift+Q** advances it one step. Changing the seed restarts the drift
+sequence on the current mesh. The seed affects Oklab Sphere clamp drift
+only when Sphere walk is positive and the color leaves the unit sphere.
+
+The config stores `triangulation.sphere_seed`. A .qua file stores the mesh
+without the random generator state. Loading a saved mesh starts a fresh
+sequence from the configured seed.
+
+After building WASM, run `node scripts/test-determinism.mjs` to compare
+exported meshes step by step with and without intervening redraws and
+random brush color changes.
+
+## Experimental zoom torus
+
+Select **Triangulation → Zoom** to load three connected square rings with
+1,440 nodes and 2,880 triangles. Each ring covers one octave (a doubling)
+and has its own half-edge colors. The mesh repeats after all the octaves.
+Nodes crossing a seam change octave while keeping local coordinates in the
+same range. The renderer repeats the full mesh down to subpixel size.
+
+- Set **Octaves** (1–8) and **Cells per side** (4–64), then click
+  **Rebuild zoom mesh**. This replaces the current mesh. Save edits first.
+  One octave and 20 cells per side restore the original layout. Config
+  fields are `triangulation.zoom_octaves` and `triangulation.zoom_side`.
+- Drag **Zoom** or use the scroll wheel. With three octaves the image
+  repeats at 8×. With four it repeats at 16×.
+- **Preview zoom** plays at 24 frames per second. **Frames per octave**
+  defaults to 120, so three octaves give 360 frames and 15 seconds per
+  cycle. The config field is `triangulation.zoom_frames`.
+- **Sync zoom with Run (Q)** is enabled by default. **Q** starts and pauses
+  both from the current phase. **Shift+Q** advances both one step. The first
+  PNG uses the starting phase and each subsequent step advances one frame.
+  Disable sync to hold the zoom fixed during Run. Preview stops when Run or
+  Step starts. Save the preference with `triangulation.zoom_sync`.
+  Turn off **save png** for a dry run.
+- **Export cycle** pauses the automaton and writes exactly one cycle of the
+  current mesh at the selected PNG resolution. The final duplicate frame
+  is omitted. Output goes into a new subdirectory of the selected folder
+  or `data/frames` on Vite. Cancelling leaves completed files in place.
+- **R** restores the starting mesh. Multi-octave meshes and custom
+  resolutions use .qua version 7. The original single-ring layout still
+  reads and writes version 6.
+  Choose `"load": "zoom"` in the config to start with the generated ring.
+
+Zoom uses Consec. Brush and pincers editing are unavailable in this mode.
+To protect the missing center, the solver skips individual displacements
+longer than 45% of the node's distance to the origin. Integer coordinates
+are snapped to a fine grid so they can be halved across the seam.
+
+After building WASM, run `node scripts/test-zoom.mjs` to exercise all four
+rules and .qua round trips. The geometry checks include edge pairing,
+positive face orientation and coverage of one full scale period.

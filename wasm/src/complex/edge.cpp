@@ -1,5 +1,6 @@
 #include "edge.h"
 #include "node.h"
+#include "trigon.h"
 
 Edge::Edge() : n(nullptr), j(nullptr), nxt(nullptr), prv(nullptr), t(nullptr), w(0) {}
 Edge::Edge(Edge const& e) : n(e.n), j(e.j), nxt(e.nxt), prv(e.prv), t(nullptr), w(0), shift(e.shift) {}
@@ -15,11 +16,15 @@ void Edge::link(Edge*e) {
 	if(j) j->j = this;
 }
 
-Vec2i Edge::endPoint() const { return nxt->n->cp + shift; }
-Vec2i Edge::thirdPoint() const { return prv->n->cp - prv->shift; }
-Vec2i Edge::oppositePoint() const { return j->prv->n->cp + j->nxt->shift; }
+// Choose a side by creation order. Heap addresses vary after reloading a mesh
+// and would change which flips run first in an in-place Lawson pass.
+bool Edge::firstHalf() const { return j && t->id < j->t->id; }
+
+Vec2i Edge::endPoint() const { return shift.apply(nxt->n->cp); }
+Vec2i Edge::thirdPoint() const { return (prv->shift * -1).apply(prv->n->cp); }
+Vec2i Edge::oppositePoint() const { return j->nxt->shift.apply(j->prv->n->cp); }
 Vec2i Edge::delta() const { return endPoint() - n->cp; }
-void Edge::setShift(Vec2i translation) {
+void Edge::setShift(Period translation) {
     shift = translation;
     if (j) j->shift = translation * -1;
 }

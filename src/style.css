@@ -436,6 +436,25 @@ button.active {
   color-scheme: dark;
 }
 
+#zoom-controls:not([hidden]) {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+#zoom-progress {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+}
+#zoom-progress::backdrop { background: #0008; }
+#zoom-progress progress { accent-color: var(--accent); margin-right: 1em; }
+
+#input-sphere-seed { width: 110px; }
+
 .number-input::-webkit-inner-spin-button,
 .number-input::-webkit-outer-spin-button {
   opacity: 1;

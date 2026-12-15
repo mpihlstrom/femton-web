@@ -141,6 +141,7 @@ async function boot() {
   const pngSize = document.getElementById('png-size') as HTMLInputElement;
   type MeshSource =
     | { kind: 'blank' }
+    | { kind: 'zoom' }
     | { kind: 'qua'; bytes: Uint8Array; preset: string }
     | { kind: 'image'; image: HTMLImageElement; sample: string };
   let meshSource: MeshSource = { kind: 'blank' };
@@ -190,11 +191,13 @@ async function boot() {
       ? (cbSaveFrames.checked ? `Stop (Q) · ${savedFramesInRun}` : 'Stop (Q)')
       : 'Run (Q)';
     btnRunAutomata.classList.toggle('active', autoIterate);
+    zoomPlay.disabled = autoIterate;
   };
 
   const toggleAutoIterate = () => {
     autoIterate = !autoIterate;
     if (autoIterate) {
+      if (zoomPlaying) playZoom(false);
       currentRunId = makeRunId();
       savedFramesInRun = 0;
       if (cbSaveFrames.checked) {
@@ -245,7 +248,8 @@ async function boot() {
     const iter = engine.getIterationCount();
     statusStats.textContent = `Iter: ${iter} · Nodes: ${stats.nodes} · Trigons: ${stats.trigons}`;
     statusFlips.textContent = `Flips: ${flips.totalDelaunay} Del · ${flips.totalCollinear} Col`;
-    statusZoom.textContent = `Zoom: ${cam.zoom.toFixed(2)}×`;
+    const zoom = settings.zoomPhase === undefined ? cam.zoom : 2 ** settings.zoomPhase;
+    statusZoom.textContent = `Zoom: ${zoom.toFixed(2)}×`;
   };
 
   const markDirty = (meshChanged = true) => {
@@ -361,11 +365,99 @@ async function boot() {
     markDirty(false);
   });
 
+  const zoomButton = document.getElementById('topology-zoom') as HTMLButtonElement;
+  const zoomSlider = document.getElementById('zoom-phase') as HTMLInputElement;
+  const octaveInput = document.getElementById('zoom-octaves') as HTMLInputElement;
+  const sideInput = document.getElementById('zoom-side') as HTMLInputElement;
+  const zoomFrames = document.getElementById('zoom-frames') as HTMLInputElement;
+  const zoomSync = document.getElementById('zoom-sync') as HTMLInputElement;
+  const zoomPlay = document.getElementById('zoom-play') as HTMLButtonElement;
+  const zoomDialog = document.getElementById('zoom-progress') as HTMLDialogElement;
+  let zoomPlaying = false;
+  let zoomTime = 0;
+  let previousMode = engine.getMoveMode();
+  // Count whole steps from the last manual phase. Rendering, PNG writes
+  // and pausing Run never advance this counter.
+  let octaves = 1;
+  let zoomOrigin = 0;
+  let zoomFrame = 0;
+  const setZoom = (phase: number, fromStep = false) => {
+    if (!fromStep) {
+      zoomOrigin = phase % octaves;
+      zoomFrame = 0;
+    }
+    settings.zoomPhase = phase;
+    zoomSlider.value = String(phase);
+    document.getElementById('zoom-factor')!.textContent = (2 ** phase).toFixed(3) + '×';
+    markDirty(false);
+  };
+  const playZoom = (on: boolean) => {
+    zoomPlaying = on;
+    zoomTime = performance.now();
+    zoomPlay.classList.toggle('active', on);
+    zoomPlay.setAttribute('aria-pressed', String(on));
+    zoomPlay.textContent = on ? 'Pause preview' : 'Preview zoom';
+  };
+  const framesPerOctave = () => zoomFrames.validity.valid ? zoomFrames.valueAsNumber : 120;
+  const cycleLength = () => framesPerOctave() * octaves;
+  const updateCycleInfo = () => {
+    const count = cycleLength();
+    document.getElementById('zoom-summary')!.textContent =
+      `${2 ** octaves}× cycle · ${count} frames · ${+(count / 24).toFixed(2)} s at 24 fps`;
+  };
+  zoomSync.addEventListener('change', () => {
+    playZoom(false);
+    zoomSync.blur();
+  });
+  zoomPlay.addEventListener('click', () => playZoom(!zoomPlaying));
+  zoomSlider.addEventListener('input', () => {
+    playZoom(false);
+    setZoom(zoomSlider.valueAsNumber);
+  });
+  zoomSlider.addEventListener('change', () => zoomSlider.blur());
+  zoomFrames.addEventListener('change', () => {
+    zoomFrames.value = String(framesPerOctave());
+    updateCycleInfo();
+    if (settings.zoomPhase !== undefined) setZoom(settings.zoomPhase);
+    zoomFrames.blur();
+  });
+  const step = () => {
+    engine.automata();
+    if (zoomPlaying) playZoom(false);
+    if (settings.zoomPhase !== undefined && zoomSync.checked) {
+      const length = cycleLength();
+      zoomFrame = (zoomFrame + 1) % length;
+      setZoom((zoomOrigin + zoomFrame / framesPerOctave()) % octaves, true);
+    }
+    markDirty(true);
+  };
+
   const finishMeshLoad = () => {
-    const periodic = engine.isPeriodic();
-    planeButton.classList.toggle('active', !periodic);
+    const zoom = engine.isZoom();
+    const periodic = engine.isPeriodic() && !zoom;
+    playZoom(false);
+    if (zoom) {
+      octaves = engine.zoomOctaves();
+      octaveInput.value = String(octaves);
+      sideInput.value = String(engine.zoomSide());
+      zoomSlider.max = String(octaves);
+      updateCycleInfo();
+      setZoom(0);
+    } else {
+      if (settings.zoomPhase !== undefined) {
+        engine.setMoveMode(previousMode);
+        statusHint.textContent = defaultStatusHint;
+      }
+      settings.zoomPhase = undefined;
+    }
+    syncModeUI();
+    (document.getElementById('mode-concur') as HTMLButtonElement).disabled = zoom;
+    document.getElementById('zoom-controls')!.hidden = !zoom;
+    zoomButton.classList.toggle('active', zoom);
+    zoomButton.setAttribute('aria-pressed', String(zoom));
+    planeButton.classList.toggle('active', !periodic && !zoom);
     torusButton.classList.toggle('active', periodic);
-    planeButton.setAttribute('aria-pressed', String(!periodic));
+    planeButton.setAttribute('aria-pressed', String(!periodic && !zoom));
     torusButton.setAttribute('aria-pressed', String(periodic));
     document.getElementById('preview-label')!.hidden = !periodic;
     settings.tilePreview = periodic && previewTiles.checked;
@@ -408,6 +500,7 @@ async function boot() {
   };
 
   const applyQua = (bytes: Uint8Array, preset = '') => {
+    if (!engine.isZoom()) previousMode = engine.getMoveMode();
     if (!engine.loadQua(bytes, preset === torusPreset)) return false;
     meshSource = { kind: 'qua', bytes, preset };
     selectPreset.value = preset;
@@ -436,13 +529,30 @@ async function boot() {
   };
 
   const switchTopology = async (periodic: boolean) => {
-    if (engine.isPeriodic() === periodic) return;
+    if (!engine.isZoom() && engine.isPeriodic() === periodic) return;
     if (!await loadPresetUrl(periodic ? torusPreset : planePreset)) {
       statusHint.textContent = 'Could not load rand20.qua';
     }
   };
   planeButton.addEventListener('click', () => switchTopology(false));
   torusButton.addEventListener('click', () => switchTopology(true));
+
+  const newZoom = (bands = octaveInput.valueAsNumber, side = sideInput.valueAsNumber) => {
+    ++loadRequest;
+    if (!engine.isZoom()) previousMode = engine.getMoveMode();
+    if (!engine.newZoom(bands, side)) {
+      statusHint.textContent = 'Could not build the zoom ring';
+      return false;
+    }
+    meshSource = { kind: 'zoom' };
+    selectPreset.value = 'zoom';
+    finishMeshLoad();
+    return true;
+  };
+  document.getElementById('zoom-rebuild')!.addEventListener('click', () => {
+    if (octaveInput.reportValidity() && sideInput.reportValidity()) newZoom();
+  });
+  zoomButton.addEventListener('click', () => { if (!engine.isZoom()) newZoom(); });
 
   const newCanvas = () => {
     engine.newCanvas();
@@ -455,6 +565,7 @@ async function boot() {
   const reloadMesh = () => {
     ++loadRequest;
     if (meshSource.kind === 'image') applyLoadedImage(meshSource.image, meshSource.sample);
+    else if (meshSource.kind === 'zoom') newZoom(octaves, engine.zoomSide());
     else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
     else newCanvas();
   };
@@ -466,6 +577,7 @@ async function boot() {
     pendingSaveFrame = false;
     syncRunUI();
 
+    if (trimmed === 'zoom') return newZoom();
     if (trimmed.toLowerCase() === 'new') {
       newCanvas();
       return true;
@@ -529,6 +641,10 @@ async function boot() {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.button !== 2) return;
+    if (engine.isZoom() && engine.getTool() !== ToolId.Colorpicker) {
+      statusHint.textContent = 'Zoom uses the scroll wheel. Mesh editing is unavailable in this mode.';
+      return;
+    }
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = getCanvasCoords(e);
     lastPointerX = x;
@@ -593,6 +709,7 @@ async function boot() {
 
   const handlePointerUp = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 2) return;
+    if (engine.isZoom() && !canvas.hasPointerCapture(e.pointerId)) return;
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
@@ -609,6 +726,11 @@ async function boot() {
     (e) => {
       e.preventDefault();
       // Browser deltaY < 0 means scroll up; Qt angleDelta.y > 0 means scroll up
+      if (settings.zoomPhase !== undefined) {
+        playZoom(false);
+        setZoom(((settings.zoomPhase - e.deltaY / 1000) % octaves + octaves) % octaves);
+        return;
+      }
       engine.wheel(-e.deltaY * 1.2);
       sliderRadius.value = String(Math.round(engine.getCursorRadius() * 1000));
       markDirty(false);
@@ -743,8 +865,7 @@ async function boot() {
   });
 
   document.getElementById('btn-automata')?.addEventListener('click', () => {
-    engine.automata();
-    markDirty(true);
+    step();
   });
   btnRunAutomata.addEventListener('click', toggleAutoIterate);
   syncRunUI();
@@ -785,6 +906,17 @@ async function boot() {
   };
   selectColorSpace.addEventListener('change', () => syncColorSpace(true));
   syncColorSpace(false);
+
+  const inputSphereSeed = document.getElementById('input-sphere-seed') as HTMLInputElement;
+  const setSphereSeed = (value: number) => {
+    const seed = Number.isFinite(value) ? Math.min(0xffffffff, Math.max(0, Math.round(value))) : 0;
+    inputSphereSeed.value = String(seed);
+    engine.setSphereSeed(seed);
+  };
+  inputSphereSeed.addEventListener('change', () => setSphereSeed(inputSphereSeed.valueAsNumber));
+  inputSphereSeed.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') inputSphereSeed.blur();
+  });
 
   const syncSphereWalk = () => {
     const v = Number(sliderSphereWalk.value) / 1000.0;
@@ -1044,7 +1176,7 @@ async function boot() {
     syncStatsUI();
   };
 
-  const canvasToPngBlob = async (): Promise<Blob | null> => {
+  const canvasToPngBlob = async (reuseMesh = false): Promise<Blob | null> => {
     try {
       if (!pngSize.checkValidity()) throw new Error(pngSize.validationMessage);
       const size = pngSize.valueAsNumber;
@@ -1055,7 +1187,7 @@ async function boot() {
       pngRenderer ??= new FemtonRenderer(pngCanvas);
       pngRenderer.resize(size, size);
       if (meshNeedsUpload) updateDisplayMesh();
-      uploadPreparedMesh(pngRenderer);
+      if (!reuseMesh) uploadPreparedMesh(pngRenderer);
       pngRenderer.render(engine, settings, false);
       const blob = await new Promise<Blob | null>(resolve => pngCanvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG encoding failed');
@@ -1069,10 +1201,13 @@ async function boot() {
     }
   };
 
-  const saveCurrentCanvasFrame = async (iter: number): Promise<void> => {
-    const runId = currentRunId || makeRunId();
-    const blob = await canvasToPngBlob();
-    if (!blob) return;
+  const saveCurrentCanvasFrame = async (iter: number, cycleId?: string): Promise<void> => {
+    const runId = cycleId || currentRunId || makeRunId();
+    const blob = await canvasToPngBlob(!!cycleId && iter > 0);
+    if (!blob) {
+      if (cycleId) throw new Error(statusHint.textContent || 'PNG encoding failed');
+      return;
+    }
     const name = `frame_${String(iter).padStart(4, '0')}.png`;
 
     try {
@@ -1082,7 +1217,7 @@ async function boot() {
         const writable = await fileHandle.createWritable();
         await writable.write(blob);
         await writable.close();
-        savedFramesInRun++;
+        if (!cycleId) savedFramesInRun++;
         if (statusHint) statusHint.textContent = `Saved ${customFrameDirHandle.name}/${runId}/${name} (${savedFramesInRun} png)`;
         syncRunUI();
         return;
@@ -1095,15 +1230,17 @@ async function boot() {
       });
       if (res.ok) {
         const data = await res.json();
-        savedFramesInRun++;
+        if (!cycleId) savedFramesInRun++;
         if (statusHint) statusHint.textContent = `Saved ${data.path} (${savedFramesInRun} png)`;
         syncRunUI();
         return;
       }
     } catch (err) {
+      if (cycleId) throw err;
       console.warn('Direct frame save failed, falling back to download:', err);
     }
 
+    if (cycleId) throw new Error('Choose an output directory or use the Vite server.');
     // Fallback (e.g. static build without dev server or custom directory)
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1115,6 +1252,38 @@ async function boot() {
     if (statusHint) statusHint.textContent = `Downloaded ${runId}_${name} (${savedFramesInRun} png)`;
     syncRunUI();
   };
+
+  zoomDialog.querySelector('button')!.onclick = () => zoomDialog.close();
+  document.getElementById('zoom-export')!.addEventListener('click', async () => {
+    if (savingFrame) {
+      statusHint.textContent = 'Wait for the current PNG to finish saving, then export the cycle.';
+      return;
+    }
+    if (!zoomFrames.reportValidity() || !pngSize.reportValidity()) return;
+    if (autoIterate) toggleAutoIterate();
+    playZoom(false);
+    const start = settings.zoomPhase ?? 0;
+    const count = cycleLength();
+    const id = makeRunId() + '-zoom-' + (Date.now() % 1000);
+    const progress = zoomDialog.querySelector('progress')!;
+    progress.max = count;
+    progress.value = 0;
+    zoomDialog.showModal();
+    try {
+      // Sample [0,1) without duplicating the first frame at the end.
+      for (let i = 0; i < count && zoomDialog.open; ++i) {
+        settings.zoomPhase = (start + i / framesPerOctave()) % octaves;
+        await saveCurrentCanvasFrame(i, id);
+        progress.value = i + 1;
+      }
+      statusHint.textContent = id + ' · ' + progress.value + ' PNGs saved';
+    } catch (error) {
+      statusHint.textContent = 'Cycle export stopped: ' + error;
+    } finally {
+      zoomDialog.close();
+      setZoom(start, true);
+    }
+  });
 
   const exportPng = async () => {
     const blob = await canvasToPngBlob();
@@ -1253,6 +1422,11 @@ async function boot() {
         tip_mode: tipModeToString(engine.getTipMode()),
         color_space: colorSpaceToString(engine.getColorSpace()),
         sphere_walk: roundNum(engine.getSphereWalk(), 4),
+        sphere_seed: inputSphereSeed.valueAsNumber,
+        zoom_octaves: octaveInput.validity.valid ? octaveInput.valueAsNumber : 3,
+        zoom_side: sideInput.validity.valid ? sideInput.valueAsNumber : 20,
+        zoom_frames: framesPerOctave(),
+        zoom_sync: zoomSync.checked,
         line_blend_split: engine.getLineBlendSplit(),
         line_blend_split_2: engine.getLineBlendSplit2(),
         line_blend_1: roundNum(engine.getLineBlend1(), 4),
@@ -1425,6 +1599,18 @@ async function boot() {
         engine.setColorSpace(cs);
         meshChanged = true;
       }
+      if (typeof t.zoom_octaves === 'number' && Number.isFinite(t.zoom_octaves))
+        octaveInput.value = String(Math.max(1, Math.min(8, Math.round(t.zoom_octaves))));
+      if (typeof t.zoom_side === 'number' && Number.isFinite(t.zoom_side))
+        sideInput.value = String(Math.max(4, Math.min(64, Math.round(t.zoom_side))));
+      if (typeof t.zoom_sync === 'boolean') zoomSync.checked = t.zoom_sync;
+      if (typeof t.zoom_frames === 'number' && Number.isFinite(t.zoom_frames)) {
+        const length = Math.max(2, Math.min(3600, Math.round(t.zoom_frames)));
+        if (length !== framesPerOctave() && settings.zoomPhase !== undefined) setZoom(settings.zoomPhase);
+        zoomFrames.value = String(length);
+        updateCycleInfo();
+      }
+      if (typeof t.sphere_seed === 'number') setSphereSeed(t.sphere_seed);
       if (typeof t.sphere_walk === 'number' && Number.isFinite(t.sphere_walk)) {
         const v = Math.max(0, Math.min(10, t.sphere_walk));
         sliderSphereWalk.value = String(Math.min(4000, Math.round(v * 1000)));
@@ -1763,6 +1949,7 @@ async function boot() {
 
   // Keyboard shortcuts (matching C:\femton\src\input.cpp & window.cpp)
   window.addEventListener('keydown', (e) => {
+    if (zoomDialog.open) return;
     if (e.key === 'Escape' && !configModal.hidden) {
       closeConfigModal();
       return;
@@ -1836,8 +2023,7 @@ async function boot() {
       case 'Q':
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.shiftKey) {
-          engine.automata();
-          markDirty(true);
+          step();
         } else if (!e.repeat) {
           toggleAutoIterate();
         }
@@ -1881,6 +2067,10 @@ async function boot() {
   let lastTimerMs = 0;
   let lastAutoMs = 0;
   const tick = (now: number) => {
+    if (zoomPlaying && !autoIterate && !savingFrame && now > zoomTime) {
+      setZoom(((settings.zoomPhase ?? 0) + (now - zoomTime) * 0.024 / framesPerOctave()) % octaves);
+    }
+    zoomTime = now;
     const btns = engine.getMouseButtons();
     if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
       lastTimerMs = now;
@@ -1910,8 +2100,7 @@ async function boot() {
       }
     } else if (autoIterate && !savingFrame && !pendingSaveFrame && !btns.left && !btns.right && now - lastAutoMs >= 16) {
       lastAutoMs = now;
-      engine.automata();
-      markDirty(true);
+      step();
       if (cbSaveFrames.checked) {
         pendingSaveFrame = true;
       }

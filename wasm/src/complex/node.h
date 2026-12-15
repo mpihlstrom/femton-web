@@ -91,6 +91,8 @@ public:
     Vec2 g_;
     double contrast;
     int purge_lock_stamp = 0;
+    // Display radius is the local radius times 2^(-octave).
+    int octave = 0;
     mutable int scratch_stamp = 0;
     mutable int scratch_idx = -1;
 };
