@@ -133,6 +133,8 @@ interface FemtonWasmModule {
   _femton_get_color_space(): number;
   _femton_set_sphere_walk(v: number): void;
   _femton_get_sphere_walk(): number;
+  _femton_set_sphere_seed(seed: number): void;
+  _femton_get_sphere_seed(): number;
   _femton_get_contour_count(): number;
   _femton_set_tip_mode(mode: number): void;
   _femton_get_tip_mode(): number;
@@ -163,6 +165,16 @@ interface FemtonWasmModule {
   _femton_get_automata_v0_scale(): number;
   _femton_set_automata_damp(v: number): void;
   _femton_get_automata_damp(): number;
+  _femton_set_automata_radial_push(v: number): void;
+  _femton_get_automata_radial_push(): number;
+  _femton_set_automata_radial_mode(mode: number): void;
+  _femton_get_automata_radial_mode(): number;
+  _femton_set_automata_radial_falloff(v: number): void;
+  _femton_get_automata_radial_falloff(): number;
+  _femton_set_automata_drift_x(v: number): void;
+  _femton_get_automata_drift_x(): number;
+  _femton_set_automata_drift_y(v: number): void;
+  _femton_get_automata_drift_y(): number;
   _femton_set_color_render_mode(mode: number): void;
   _femton_get_color_render_mode(): number;
 
@@ -177,6 +189,9 @@ interface FemtonWasmModule {
   _femton_load_qua(ptr: number, len: number): number;
   _femton_export_qua(): number;
   _femton_get_export_ptr(): number;
+  _femton_is_torus(): number;
+  _femton_stitch_to_torus(): number;
+  _femton_new_octave_torus(octaves: number, cols: number): number;
 }
 
 export const SURFACE_VERTEX_STRIDE = 72;
@@ -498,6 +513,14 @@ export class FemtonEngine {
     return this.mod._femton_get_sphere_walk();
   }
 
+  setSphereSeed(seed: number): void {
+    this.mod._femton_set_sphere_seed((seed >>> 0));
+  }
+
+  getSphereSeed(): number {
+    return this.mod._femton_get_sphere_seed() >>> 0;
+  }
+
   getContourCount(): number {
     return this.mod._femton_get_contour_count();
   }
@@ -618,6 +641,46 @@ export class FemtonEngine {
     return this.mod._femton_get_automata_damp();
   }
 
+  setAutomataRadialPush(v: number): void {
+    this.mod._femton_set_automata_radial_push(v);
+  }
+
+  getAutomataRadialPush(): number {
+    return this.mod._femton_get_automata_radial_push();
+  }
+
+  setAutomataRadialMode(mode: 0 | 1): void {
+    this.mod._femton_set_automata_radial_mode(mode);
+  }
+
+  getAutomataRadialMode(): 0 | 1 {
+    return this.mod._femton_get_automata_radial_mode() as 0 | 1;
+  }
+
+  setAutomataRadialFalloff(v: number): void {
+    this.mod._femton_set_automata_radial_falloff(v);
+  }
+
+  getAutomataRadialFalloff(): number {
+    return this.mod._femton_get_automata_radial_falloff();
+  }
+
+  setAutomataDriftX(v: number): void {
+    this.mod._femton_set_automata_drift_x(v);
+  }
+
+  getAutomataDriftX(): number {
+    return this.mod._femton_get_automata_drift_x();
+  }
+
+  setAutomataDriftY(v: number): void {
+    this.mod._femton_set_automata_drift_y(v);
+  }
+
+  getAutomataDriftY(): number {
+    return this.mod._femton_get_automata_drift_y();
+  }
+
   setColorRenderMode(mode: 0 | 1 | 2): void {
     this.mod._femton_set_color_render_mode(mode);
   }
@@ -680,5 +743,17 @@ export class FemtonEngine {
     const ptr = this.mod._femton_get_export_ptr();
     if (!ptr) return null;
     return new Uint8Array(this.mod.HEAPU8.subarray(ptr, ptr + len));
+  }
+
+  isTorus(): boolean {
+    return this.mod._femton_is_torus() !== 0;
+  }
+
+  stitchToTorus(): boolean {
+    return this.mod._femton_stitch_to_torus() !== 0;
+  }
+
+  newOctaveTorus(octaves: number, cols: number): boolean {
+    return this.mod._femton_new_octave_torus(octaves, cols) !== 0;
   }
 }

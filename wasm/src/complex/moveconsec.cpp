@@ -32,7 +32,9 @@ Core::Result Complex::move_consec(Node& n, Vec2i p) {
         p = n.cp + Vec2i((b*b.dot(Vec2(p - n.cp))/b.dot(b)));
     }
 
-    clip(_canvas, p);
+    if (!torus_mode) {
+        clip(_canvas, p);
+    }
 
     n.pp = n.cp;
     n.cp = p;
@@ -41,6 +43,9 @@ Core::Result Complex::move_consec(Node& n, Vec2i p) {
 
     auto ret = core.rectify(n);
     n.pp = n.cp;
+    if (torus_mode && !n.invalid()) {
+        wrap_node(n);
+    }
     return ret;
 }
 
@@ -127,8 +132,23 @@ void Core::remove(Edge* e) {
     Node* n = e->n;
     Node* s = e->nxt->n;
     Edge* j = e->j;
+    int8_t esx = e->sx, esy = e->sy;
 
     inherit_collapse_color(e, n, s);
+
+    // Update torus shifts on s's entire star (except retired j: s->n) before reassigning s -> n
+    if (esx != 0 || esy != 0) {
+        for (Node::iterator i = s->begin(); i != s->begin(); ++i) {
+            Edge* se = *i;
+            if (se == j) continue;
+            se->sx = (int8_t)(se->sx + esx);
+            se->sy = (int8_t)(se->sy + esy);
+            if (se->j) {
+                se->j->sx = (int8_t)(se->j->sx - esx);
+                se->j->sy = (int8_t)(se->j->sy - esy);
+            }
+        }
+    }
 
     //N.B. we iterate through the entire star.
     for(Node::iterator i = s->begin(); i != s->begin(); ++i) {
@@ -149,7 +169,7 @@ void Core::remove(Edge* e) {
 
     e->t->retire();
     j->t->retire();
-    n->type = s->type;
+    if (!com || !com->torus_mode) n->type = s->type;
     n->color = s->color;
     s->status = Node::Dead;
 
@@ -159,7 +179,8 @@ void Core::remove(Edge* e) {
 //Checks for node overlapping and amends if such is the case.
 inline bool Core::eqpos_prv(Edge** pe) {
     Edge* e = *pe;
-    if(e->n->cp != e->prv->n->cp) return false;
+    Vec2i prv_p = com ? com->lifted_prv_cp(e) : e->prv->n->cp;
+    if(e->n->cp != prv_p) return false;
     *pe = e->snxt()->snxt();
     remove(e->snxt());
     ri = EqPos;
@@ -169,18 +190,23 @@ inline bool Core::eqpos_prv(Edge** pe) {
 //Checks for node overlapping and amends if such is the case.
 inline bool Core::eqpos_nxt(Edge** pe) {
     Edge* e = *pe;
-    if(e->n->cp != e->nxt->n->cp) return false;
+    Vec2i nxt_p = com ? com->lifted_nxt_cp(e) : e->nxt->n->cp;
+    if(e->n->cp != nxt_p) return false;
     *pe = e->snxt();
     remove(e);
     ri = EqPos;
     return true;
 }
 
-double Core::crossing_lambda(Node const* D, Node const* E, Node const* C, double tau) {
+double Core::crossing_lambda(Edge const* e_DE, Node const* C, int8_t c_sx, int8_t c_sy, double tau) {
+    Node const* D = e_DE->n;
+    Node const* E = e_DE->nxt->n;
+    Vec2 shE(com ? (double)e_DE->sx * com->period_x : 0.0, com ? (double)e_DE->sy * com->period_y : 0.0);
+    Vec2 shC(com ? (double)c_sx * com->period_x : 0.0,     com ? (double)c_sy * com->period_y : 0.0);
     if (tau < 0.0) {
         Vec2 d0 = D->pp, d1 = D->cp;
-        Vec2 e0 = E->pp, e1 = E->cp;
-        Vec2 c0 = C->pp, c1 = C->cp;
+        Vec2 e0 = Vec2(E->pp) + shE, e1 = Vec2(E->cp) + shE;
+        Vec2 c0 = Vec2(C->pp) + shC, c1 = Vec2(C->cp) + shC;
         double a0 = (e0 - d0) ^ (c0 - d0);
         double a1 = (e1 - d1) ^ (c1 - d1);
         double denom = a0 - a1;
@@ -193,8 +219,8 @@ double Core::crossing_lambda(Node const* D, Node const* E, Node const* C, double
         }
     }
     Vec2 ptD = D->ppcp(tau);
-    Vec2 ptE = E->ppcp(tau);
-    Vec2 ptC = C->ppcp(tau);
+    Vec2 ptE = E->ppcp(tau) + shE;
+    Vec2 ptC = C->ppcp(tau) + shC;
     Vec2 de = ptE - ptD;
     double len2 = de & de;
     if (len2 < 1e-12) return 0.5;
@@ -223,15 +249,17 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     Edge *e = i->snxt(), *j = e->j;
 
     double acw = e->w, caw = e->j->w, daw = e->prv->w, bcw = j->prv->w;
+    int8_t s_ef_x = e->nxt->sx, s_ef_y = e->nxt->sy;
+    int8_t s_fd_x = e->prv->sx, s_fd_y = e->prv->sy;
+    int8_t s_dc_x = j->nxt->sx, s_dc_y = j->nxt->sy;
+    int8_t s_ce_x = j->prv->sx, s_ce_y = j->prv->sy;
 
     // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle e->t
-    Node const* nodeD = e->n;
-    Node const* nodeE = e->nxt->n;
     Node const* nodeC = j->prv->n;
     Col col_D = e->c;
     Col col_E = e->nxt->c;
     Col col_F = e->prv->c;
-    double lam = crossing_lambda(nodeD, nodeE, nodeC, -1.0);
+    double lam = crossing_lambda(e, nodeC, s_dc_x, s_dc_y, -1.0);
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->j->t->type = e->t->type;
@@ -244,6 +272,16 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     e->link(j->prv->j);
     j->link(e->prv->j);
     e->prv->link(j->prv);
+
+    // Update exact torus shifts: e->t = (C, E, F), j->t = (F, D, C)
+    int8_t s_cf_x = (int8_t)(s_ce_x + s_ef_x);
+    int8_t s_cf_y = (int8_t)(s_ce_y + s_ef_y);
+    e->sx = s_ce_x;                  e->sy = s_ce_y;
+    e->nxt->sx = s_ef_x;             e->nxt->sy = s_ef_y;
+    e->prv->sx = (int8_t)(-s_cf_x);  e->prv->sy = (int8_t)(-s_cf_y);
+    j->sx = s_fd_x;                  j->sy = s_fd_y;
+    j->nxt->sx = s_dc_x;             j->nxt->sy = s_dc_y;
+    j->prv->sx = s_cf_x;             j->prv->sy = s_cf_y;
 
     // Assign half-edge colors: e->t = (C, E, F), j->t = (F, D, C)
     e->c = col_C;
@@ -284,15 +322,17 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     Edge* j = e->j;
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
+    int8_t s_bc_x = e->nxt->sx, s_bc_y = e->nxt->sy;
+    int8_t s_ca_x = e->prv->sx, s_ca_y = e->prv->sy;
+    int8_t s_af_x = j->nxt->sx, s_af_y = j->nxt->sy;
+    int8_t s_fb_x = j->prv->sx, s_fb_y = j->prv->sy;
 
     // Principle of Visual Retention: sample Color_C on edge DE of preserved triangle j->t
-    Node const* nodeD = j->n;
-    Node const* nodeE = j->nxt->n;
     Node const* nodeC = e->prv->n;
     Col col_D = j->c;
     Col col_E = j->nxt->c;
     Col col_F = j->prv->c;
-    double lam = crossing_lambda(nodeD, nodeE, nodeC, tau);
+    double lam = crossing_lambda(j, nodeC, s_bc_x, s_bc_y, tau);
     Col col_C = Col::lerp(col_D, col_E, lam);
 
     e->t->type = j->t->type;
@@ -305,6 +345,16 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
+
+    // Update exact torus shifts: e->t = (A, F, C), j->t = (B, C, F)
+    int8_t s_cf_x = (int8_t)(s_ca_x + s_af_x);
+    int8_t s_cf_y = (int8_t)(s_ca_y + s_af_y);
+    e->sx = s_af_x;                  e->sy = s_af_y;
+    e->nxt->sx = (int8_t)(-s_cf_x);  e->nxt->sy = (int8_t)(-s_cf_y);
+    e->prv->sx = s_ca_x;             e->prv->sy = s_ca_y;
+    j->sx = s_bc_x;                  j->sy = s_bc_y;
+    j->nxt->sx = s_cf_x;             j->nxt->sy = s_cf_y;
+    j->prv->sx = s_fb_x;             j->prv->sy = s_fb_y;
 
     // Assign half-edge colors: e->t = (E, F, C), j->t = (D, C, F)
     e->c = col_E;
@@ -330,16 +380,23 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     Edge* j = e->j;
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
+    int8_t s_ab_x = e->sx,      s_ab_y = e->sy;
+    int8_t s_bc_x = e->nxt->sx, s_bc_y = e->nxt->sy;
+    int8_t s_ca_x = e->prv->sx, s_ca_y = e->prv->sy;
+    int8_t s_af_x = j->nxt->sx, s_af_y = j->nxt->sy;
+    int8_t s_fb_x = j->prv->sx, s_fb_y = j->prv->sy;
 
     Col col_A1 = e->c,      col_B1 = e->nxt->c, col_C = e->prv->c;
     Col col_B2 = j->c,      col_A2 = j->nxt->c, col_F = j->prv->c;
 
     Col col_A, col_B;
     if (keep_larger) {
+        double px = com ? (double)com->period_x : 0.0;
+        double py = com ? (double)com->period_y : 0.0;
         Vec2 pA = e->n->ppcp(tau);
-        Vec2 pB = e->nxt->n->ppcp(tau);
-        Vec2 pC = e->prv->n->ppcp(tau);
-        Vec2 pF = j->prv->n->ppcp(tau);
+        Vec2 pB = e->nxt->n->ppcp(tau) + Vec2(s_ab_x * px, s_ab_y * py);
+        Vec2 pC = e->prv->n->ppcp(tau) - Vec2(s_ca_x * px, s_ca_y * py);
+        Vec2 pF = j->prv->n->ppcp(tau) + Vec2(s_af_x * px, s_af_y * py);
         double a1 = std::fabs((pB - pA) ^ (pC - pA));
         double a2 = std::fabs((pA - pB) ^ (pF - pB));
         col_A = (a1 >= a2) ? col_A1 : col_A2;
@@ -359,6 +416,16 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     e->link(j->nxt->j);
     j->link(e->nxt->j);
     e->nxt->link(j->nxt);
+
+    // Update exact torus shifts: e->t = (A, F, C), j->t = (B, C, F)
+    int8_t s_cf_x = (int8_t)(s_ca_x + s_af_x);
+    int8_t s_cf_y = (int8_t)(s_ca_y + s_af_y);
+    e->sx = s_af_x;                  e->sy = s_af_y;
+    e->nxt->sx = (int8_t)(-s_cf_x);  e->nxt->sy = (int8_t)(-s_cf_y);
+    e->prv->sx = s_ca_x;             e->prv->sy = s_ca_y;
+    j->sx = s_bc_x;                  j->sy = s_bc_y;
+    j->nxt->sx = s_cf_x;             j->nxt->sy = s_cf_y;
+    j->prv->sx = s_fb_x;             j->prv->sy = s_fb_y;
 
     // After swap: e->t = (A, F, C), j->t = (B, C, F)
     e->c = col_A;
@@ -494,7 +561,7 @@ void Core::rectify_primed() {
 
         case Flip::Mid:
             {
-                if(jpadding(f->e->nxt)) f->e->n->type = Node::Border;
+                if((!com || !com->torus_mode) && jpadding(f->e->nxt)) f->e->n->type = Node::Border;
 
                 oflip(f->e->nxt);
                 //A Mid-flip results in an addition to the star that we need to
@@ -551,10 +618,12 @@ we end up with a scenario where A < B < C < A.
 */
 
 Flip::Cross Flip::cross(Edge* e) {
-    Vec2i h1p0(e->n->pp - e->nxt->n->cp);
-    Vec2i h1p1(e->n->cp - e->nxt->n->cp);
-    Vec2i h2p0(e->n->pp - e->prv->n->cp);
-    Vec2i h2p1(e->n->cp - e->prv->n->cp);
+    Vec2i h1 = com ? com->lifted_nxt_cp(e) : e->nxt->n->cp;
+    Vec2i h2 = com ? com->lifted_prv_cp(e) : e->prv->n->cp;
+    Vec2i h1p0(e->n->pp - h1);
+    Vec2i h1p1(e->n->cp - h1);
+    Vec2i h2p0(e->n->pp - h2);
+    Vec2i h2p1(e->n->cp - h2);
 
     //return (Cross)(((h1p1^h1p0) >= 0) || ((h2p0^h2p1) >  0) << 1);
     if((h1p1^h1p0) >= 0) return ((h2p0^h2p1) > 0)? Mid : Right;
@@ -562,8 +631,10 @@ Flip::Cross Flip::cross(Edge* e) {
 }
 
 bool Flip::ndc() {
-    Vec2i h1h2(e->prv->n->cp - e->nxt->n->cp);
-    Vec2i h1p1(e->n->cp - e->nxt->n->cp);
+    Vec2i h1 = com ? com->lifted_nxt_cp(e) : e->nxt->n->cp;
+    Vec2i h2 = com ? com->lifted_prv_cp(e) : e->prv->n->cp;
+    Vec2i h1h2(h2 - h1);
+    Vec2i h1p1(e->n->cp - h1);
     n = h1h2^h1p1;
 
     if(n > 0) { //Positive area, we are done.
@@ -580,10 +651,10 @@ bool Flip::ndc() {
         c = (h1p1.dot() < h1h2.dot())? Mid : Right;
     } else {
         //Standard case. We could use cross() but we will shortcut a determinant calculation here (AntiMid can never occur).
-        Vec2i h1p0(e->n->pp - e->nxt->n->cp);
+        Vec2i h1p0(e->n->pp - h1);
         if((h1p1^h1p0) >= 0) {
-            Vec2i h2p1(e->n->cp - e->prv->n->cp);
-            Vec2i h2p0(e->n->pp - e->prv->n->cp); //<-- is this correct, "e->prv->n->cp"? i don't want to change this, seems to work.
+            Vec2i h2p1(e->n->cp - h2);
+            Vec2i h2p0(e->n->pp - h2);
             c = ((h2p0^h2p1) > 0)? Mid : Right;
         }
         else c = Left;

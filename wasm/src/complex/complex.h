@@ -96,6 +96,11 @@ struct Complex {
     double automata_v3_scale;
     double automata_v0_scale;
     double automata_damp;
+    double automata_radial_push;
+    int automata_radial_mode;     // 0 = exponential (e^-kr), 1 = gravity (1/(1+(kr)^2))
+    double automata_radial_falloff; // k >= 0 (0 = pure cosine dome; r0 = 1/k in gravity mode)
+    double automata_drift_x;      // constant horizontal torus drift per step in ev_quant units q
+    double automata_drift_y;      // constant vertical torus drift per step in ev_quant units q
     bool do_refracture;
     bool do_decimate;
     bool do_delaunay;
@@ -109,7 +114,7 @@ struct Complex {
     double line_blend_3;
     int line_blend_split;
     int line_blend_split_2;
-    double sphere_walk;
+    SphereWalk sphere_walk;
     AutomataMode automata_mode;
     TipMode tip_mode;
     int iteration_count;
@@ -186,6 +191,8 @@ struct Complex {
     void automata_contour_wall();
     void apply_line_color_rule();
     void automata_line_smooth();
+    void apply_radial_push();
+    void apply_torus_drift();
 
     void waste();
     Tri* inside(Vec2i const& p) const;
@@ -226,7 +233,7 @@ struct Complex {
     Col cola, colb, colc;
 
 private:
-	static bool jt_inside_circumcircle(Edge* e);
+	bool jt_inside_circumcircle(Edge* e);
 public:
     Core core;
 
@@ -234,6 +241,39 @@ public:
     int cross_counter;
     double curt;
     Vec2i _canvas;
+    bool torus_mode;
+    int64_t period_x;
+    int64_t period_y;
+
+    inline Vec2i edge_vec_i(Edge const* e) const {
+        Vec2i d = e->nxt->n->cp - e->n->cp;
+        if (e->sx) d.x += (int64_t)e->sx * period_x;
+        if (e->sy) d.y += (int64_t)e->sy * period_y;
+        return d;
+    }
+    inline Vec2i edge_vec_pp_i(Edge const* e) const {
+        Vec2i d = e->nxt->n->pp - e->n->pp;
+        if (e->sx) d.x += (int64_t)e->sx * period_x;
+        if (e->sy) d.y += (int64_t)e->sy * period_y;
+        return d;
+    }
+    inline Vec2i lifted_nxt_cp(Edge const* e) const {
+        Vec2i p = e->nxt->n->cp;
+        if (e->sx) p.x += (int64_t)e->sx * period_x;
+        if (e->sy) p.y += (int64_t)e->sy * period_y;
+        return p;
+    }
+    inline Vec2i lifted_prv_cp(Edge const* e) const {
+        Vec2i p = e->prv->n->cp;
+        if (e->prv->sx) p.x -= (int64_t)e->prv->sx * period_x;
+        if (e->prv->sy) p.y -= (int64_t)e->prv->sy * period_y;
+        return p;
+    }
+    void wrap_node(Node& n);
+    bool can_collapse_torus(Edge const* e) const;
+    bool can_flip_torus(Edge const* e) const;
+    bool stitch_to_torus();
+    static Complex* create_octave_torus(double octaves, int cols, uint32_t seed = 0);
 
     std::vector<Concomp*> ccs;
     std::vector<Contour*> cntrs;

@@ -302,7 +302,15 @@ void Col::to_oklab_sphere(double& x, double& y, double& z) const {
     z = dz * u_len;
 }
 
-Col Col::from_oklab_sphere(double x, double y, double z, double alpha, double walk_sigma) {
+// Mulberry32 gives a reproducible [0, 1) sample for every uint32 seed, including zero.
+double SphereWalk::uniform() {
+    uint32_t z = (state += 0x6d2b79f5u);
+    z = (z ^ (z >> 15)) * (z | 1u);
+    z ^= z + ((z ^ (z >> 7)) * (z | 61u));
+    return (z ^ (z >> 14)) * 0x1p-32;
+}
+
+Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk) {
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
     double r = std::sqrt(x * x + y * y + z * z);
     if (r < 1e-12) {
@@ -321,8 +329,8 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, double wa
     }
 
     // Proportional tangent random drift along the sphere surface when clamped (r > 1.0):
-    // angular drift scales with overshoot = (r - 1.0) * walk_sigma.
-    if (walk_sigma > 0.0 && overshoot > 0.0) {
+    // angular drift scales with overshoot = (r - 1.0) * walk->sigma.
+    if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
         // Build orthonormal tangent basis (e1, e2) perpendicular to d = (dx, dy, dz)
         double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
         double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
@@ -339,14 +347,14 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, double wa
             double e2y = dz * e1x - dx * e1z;
             double e2z = dx * e1y - dy * e1x;
 
-            double theta = rand_uni() * (2.0 * M_PI);
+            double theta = walk->uniform() * (2.0 * M_PI);
             double ct = std::cos(theta);
             double st = std::sin(theta);
             double tx = e1x * ct + e2x * st;
             double ty = e1y * ct + e2y * st;
             double tz = e1z * ct + e2z * st;
 
-            double ang = overshoot * walk_sigma * (0.5 + rand_uni());
+            double ang = overshoot * walk->sigma * (0.5 + walk->uniform());
             if (ang > M_PI) ang = M_PI;
             double ca_ang = std::cos(ang);
             double sa_ang = std::sin(ang);
@@ -381,14 +389,14 @@ void Col::to_space(double& c0, double& c1, double& c2) const {
     }
 }
 
-Col Col::from_space(double c0, double c1, double c2, double alpha, double walk_sigma) {
+Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk) {
     if (active_space == OklabSphere) {
-        return from_oklab_sphere(c0, c1, c2, alpha, walk_sigma);
+        return from_oklab_sphere(c0, c1, c2, alpha, walk);
     }
     return from_lab(c0, c1, c2, alpha);
 }
 
-Col Col::lerp_space(Col const& c0, Col const& c1, double t, double walk_sigma) {
+Col Col::lerp_space(Col const& c0, Col const& c1, double t, SphereWalk* walk) {
     double a0, a1, a2, b0, b1, b2;
     c0.to_space(a0, a1, a2);
     c1.to_space(b0, b1, b2);
@@ -398,7 +406,7 @@ Col Col::lerp_space(Col const& c0, Col const& c1, double t, double walk_sigma) {
         a1 * s + b1 * t,
         a2 * s + b2 * t,
         c0.a * s + c1.a * t,
-        walk_sigma
+        walk
     );
 }
 

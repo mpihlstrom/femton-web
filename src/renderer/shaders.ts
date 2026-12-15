@@ -575,10 +575,19 @@ uniform int mousetool;
 uniform int mouse_left;
 uniform int mouse_right;
 
+uniform int projection_mode;
+uniform int log_polar_sectors;
+uniform float log_polar_rings;
+uniform int log_polar_twist;
+uniform float log_polar_zoom;
+uniform float log_polar_rot;
+uniform float torus_aspect;
+
 in vec2 v_position;
 
 const float PHI = 1.61803398874989484820459 * 0.1;
 const float PI  = 3.14159265358979323846264 * 0.1;
+const float TWO_PI = 6.28318530717958647692;
 const float SQ2 = 1.41421356237309504880169 * 10000.0;
 
 float gold_noise(in vec2 coordinate, in float seed) {
@@ -593,33 +602,74 @@ void main() {
     vec2 viewport_coord = (v_position + vec2(1.0, 1.0)) * 0.5;
     f_color = vec4(bg_color, 1.0);
 
+    vec2 sample_uv = viewport_coord;
+    vec2 dUVdx = vec2(0.0);
+    vec2 dUVdy = vec2(0.0);
+    bool use_grad = false;
+
+    if (projection_mode == 1) {
+        float min_dim = float(min(W, H));
+        vec2 aspect_p = v_position * vec2(float(W) / min_dim, float(H) / min_dim);
+        float r2 = max(dot(aspect_p, aspect_p), 1e-12);
+        float log_r = 0.5 * log(r2);
+        float theta = atan(aspect_p.y, aspect_p.x);
+
+        float m = float(max(1, log_polar_sectors));
+        float f = max(0.1, log_polar_rings);
+        float tw = float(log_polar_twist);
+        float aspect = max(0.01, torus_aspect);
+        float k_theta = m / TWO_PI;
+        float k_logr  = (m * f) / (TWO_PI * aspect);
+
+        sample_uv = vec2(
+            k_theta * theta + tw * k_logr * log_r + log_polar_rot,
+            k_logr * log_r + log_polar_zoom
+        );
+
+        vec2 dpdx = dFdx(aspect_p);
+        vec2 dpdy = dFdy(aspect_p);
+        vec2 g_theta = vec2(-aspect_p.y, aspect_p.x) / r2;
+        vec2 g_logr  = aspect_p / r2;
+        vec2 gU = k_theta * g_theta + (tw * k_logr) * g_logr;
+        vec2 gV = k_logr * g_logr;
+        dUVdx = vec2(dot(gU, dpdx), dot(gV, dpdx));
+        dUVdy = vec2(dot(gU, dpdy), dot(gV, dpdy));
+        use_grad = true;
+    }
+
     if (draw_surface == 1) {
-        uint sid = texture(surface_id_buffer, viewport_coord).r;
-        if (sid != 0u) {
+        bool has_surface = true;
+        if (!use_grad) {
+            uint sid = texture(surface_id_buffer, viewport_coord).r;
+            has_surface = (sid != 0u);
+        }
+        if (has_surface) {
             vec4 col;
-            if (draw_gaussian_v == 0) col = texture(surface_buffer, viewport_coord);
-            else if (draw_painting == 1) col = texture(painting_buffer, viewport_coord);
-            else col = texture(gaussian_v_buffer, viewport_coord);
+            if (draw_gaussian_v == 0) col = use_grad ? textureGrad(surface_buffer, sample_uv, dUVdx, dUVdy) : texture(surface_buffer, sample_uv);
+            else if (draw_painting == 1) col = use_grad ? textureGrad(painting_buffer, sample_uv, dUVdx, dUVdy) : texture(painting_buffer, sample_uv);
+            else col = use_grad ? textureGrad(gaussian_v_buffer, sample_uv, dUVdx, dUVdy) : texture(gaussian_v_buffer, sample_uv);
             f_color = col * col.a + f_color * (1.0 - col.a);
         }
     }
 
     if (draw_control_net == 1) {
-        vec4 c0 = texture(control_net_buffer, viewport_coord);
+        vec4 c0 = use_grad ? textureGrad(control_net_buffer, sample_uv, dUVdx, dUVdy) : texture(control_net_buffer, sample_uv);
         vec4 c = vec4(vec3(0.3), 1.0);
         float al = c0.a;
         f_color = c * al + f_color * (1.0 - al);
     }
 
     if (draw_edges == 1) {
-        vec4 c = texture(edges_buffer, viewport_coord);
-        vec3 base_rgb = (draw_surface == 1) ? texture(surface_buffer, viewport_coord).rgb : f_color.rgb;
+        vec4 c = use_grad ? textureGrad(edges_buffer, sample_uv, dUVdx, dUVdy) : texture(edges_buffer, sample_uv);
+        vec3 base_rgb = (draw_surface == 1)
+            ? (use_grad ? textureGrad(surface_buffer, sample_uv, dUVdx, dUVdy).rgb : texture(surface_buffer, sample_uv).rgb)
+            : f_color.rgb;
         vec3 edge_col = base_rgb.brg; // Col::h120(): (r, g, b) -> (b, r, g)
         f_color = vec4(edge_col, 1.0) * c.a + f_color * (1.0 - c.a);
     }
 
     if (draw_nodes == 1) {
-        vec4 c0 = texture(nodes_buffer, viewport_coord);
+        vec4 c0 = use_grad ? textureGrad(nodes_buffer, sample_uv, dUVdx, dUVdy) : texture(nodes_buffer, sample_uv);
         vec4 col = vec4(1.0, 1.0, 1.0, c0.a);
         float al = col.a;
         f_color = col * al + f_color * (1.0 - al);

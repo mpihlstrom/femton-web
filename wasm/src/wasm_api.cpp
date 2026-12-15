@@ -52,6 +52,11 @@ static int g_automata_ngh2 = 40;
 static double g_automata_v3_scale = 2.2;
 static double g_automata_v0_scale = 1.0;
 static double g_automata_damp = 0.6;
+static double g_automata_radial_push = 0.0;
+static int g_automata_radial_mode = 0;
+static double g_automata_radial_falloff = 0.0;
+static double g_automata_drift_x = 0.0;
+static double g_automata_drift_y = 0.0;
 static double g_rule_scale = 0.90;
 static double g_diffuse_rate = 0.35;
 static bool g_norm_smooth = false;
@@ -71,6 +76,7 @@ static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
 static double g_sphere_walk = 1.0;
+static uint32_t g_sphere_seed = 0;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -86,6 +92,11 @@ static void apply_complex_params(Complex* c) {
     c->automata_v3_scale = g_automata_v3_scale;
     c->automata_v0_scale = g_automata_v0_scale;
     c->automata_damp = g_automata_damp;
+    c->automata_radial_push = g_automata_radial_push;
+    c->automata_radial_mode = g_automata_radial_mode;
+    c->automata_radial_falloff = g_automata_radial_falloff;
+    c->automata_drift_x = g_automata_drift_x;
+    c->automata_drift_y = g_automata_drift_y;
     c->recompute_resolution();
     c->automata_scale = g_rule_scale;
     c->diffuse_rate = g_diffuse_rate;
@@ -104,7 +115,7 @@ static void apply_complex_params(Complex* c) {
     c->line_blend_3 = g_line_blend_3;
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
-    c->sphere_walk = g_sphere_walk;
+    c->sphere_walk = {g_sphere_walk, g_sphere_seed};
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->automata_mode = (Complex::AutomataMode)g_automata_mode;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
@@ -256,13 +267,23 @@ void femton_verify_mesh(int* out3) {
         com->color_to_line();
         for (auto t : com->ts) {
             if (t->area() <= 0) ++bad_area;
+            if (com->torus_mode) {
+                if ((int)t->a.sx + (int)t->b.sx + (int)t->c.sx != 0 ||
+                    (int)t->a.sy + (int)t->b.sy + (int)t->c.sy != 0) {
+                    ++bad_area;
+                }
+            }
             for (auto e : *t) {
                 if (!e->j || epadding(e) || jpadding(e)) continue;
-                if (e >= e->j) continue;
-                // Test InCircle using exact integer predicate
-                Vec2i a(e->t->a.n->cp), b(e->t->b.n->cp), c(e->t->c.n->cp), d(e->j->prv->n->cp);
+                if (com->torus_mode) {
+                    if (e->j->sx != -e->sx || e->j->sy != -e->sy || e->n == e->nxt->n) {
+                        ++bad_area;
+                    }
+                }
+                if (!e->first_half()) continue;
+                // Test InCircle using exact integer predicate in lifted local sheet
+                Vec2i a(e->n->cp), b(com->lifted_nxt_cp(e)), c(com->lifted_prv_cp(e)), d(com->lifted_nxt_cp(e->j->nxt));
                 Vec2i u = a - d, v = b - d, w = c - d;
-                // Use double-precision + exact 128-bit check via __int128
                 __int128 uu = (__int128)u.x * u.x + (__int128)u.y * u.y;
                 __int128 vv = (__int128)v.x * v.x + (__int128)v.y * v.y;
                 __int128 ww = (__int128)w.x * w.x + (__int128)w.y * w.y;
@@ -273,6 +294,14 @@ void femton_verify_mesh(int* out3) {
                 if (det > 0) {
                     ++all_del_viol;
                     if (!e->quasi_line()) ++noncontour_del_viol;
+                }
+            }
+        }
+        if (com->torus_mode) {
+            for (auto n : com->ns) {
+                if (n->cp.x < -com->canvas().x || n->cp.x >= com->canvas().x ||
+                    n->cp.y < -com->canvas().y || n->cp.y >= com->canvas().y) {
+                    ++bad_area;
                 }
             }
         }
@@ -686,16 +715,28 @@ int femton_get_color_space() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_sphere_seed(uint32_t seed) {
+    if (seed == g_sphere_seed) return;
+    g_sphere_seed = seed;
+    if (com) com->sphere_walk.state = seed;
+}
+
+EMSCRIPTEN_KEEPALIVE
+uint32_t femton_get_sphere_seed() {
+    return g_sphere_seed;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_sphere_walk(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 10.0) v = 10.0;
     g_sphere_walk = v;
-    if (com) com->sphere_walk = v;
+    if (com) com->sphere_walk.sigma = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
 double femton_get_sphere_walk() {
-    return com ? com->sphere_walk : g_sphere_walk;
+    return com ? com->sphere_walk.sigma : g_sphere_walk;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -907,6 +948,70 @@ double femton_get_automata_damp() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_radial_push(double v) {
+    if (v < -10.0) v = -10.0;
+    if (v > 10.0) v = 10.0;
+    g_automata_radial_push = v;
+    if (com) com->automata_radial_push = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_radial_push() {
+    return com ? com->automata_radial_push : g_automata_radial_push;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_radial_mode(int mode) {
+    if (mode < 0 || mode > 1) mode = 0;
+    g_automata_radial_mode = mode;
+    if (com) com->automata_radial_mode = mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_radial_mode() {
+    return com ? com->automata_radial_mode : g_automata_radial_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_radial_falloff(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 40.0) v = 40.0;
+    g_automata_radial_falloff = v;
+    if (com) com->automata_radial_falloff = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_radial_falloff() {
+    return com ? com->automata_radial_falloff : g_automata_radial_falloff;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_drift_x(double v) {
+    if (v < -10.0) v = -10.0;
+    if (v > 10.0) v = 10.0;
+    g_automata_drift_x = v;
+    if (com) com->automata_drift_x = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_drift_x() {
+    return com ? com->automata_drift_x : g_automata_drift_x;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_drift_y(double v) {
+    if (v < -10.0) v = -10.0;
+    if (v > 10.0) v = 10.0;
+    g_automata_drift_y = v;
+    if (com) com->automata_drift_y = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_drift_y() {
+    return com ? com->automata_drift_y : g_automata_drift_y;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_color_render_mode(int mode) {
     if (mode < 0 || mode > 2) mode = 0;
     g_color_render_mode = mode;
@@ -936,9 +1041,15 @@ void femton_prepare_frame() {
         Node const& nb = t.nb();
         Node const& nc = t.nc();
 
-        Vec2 pa = na.ppcp(curt);
-        Vec2 pb = nb.ppcp(curt);
-        Vec2 pc = nc.ppcp(curt);
+        Vec2 pa0 = na.ppcp(curt);
+        Vec2 pb0 = nb.ppcp(curt);
+        Vec2 pc0 = nc.ppcp(curt);
+        if (com->torus_mode) {
+            pb0.x += (double)t.a.sx * (double)com->period_x;
+            pb0.y += (double)t.a.sy * (double)com->period_y;
+            pc0.x -= (double)t.c.sx * (double)com->period_x;
+            pc0.y -= (double)t.c.sy * (double)com->period_y;
+        }
 
         Col tca, tcb, tcc, nca, ncb, ncc;
         if (g_color_render_mode == 1) {
@@ -967,24 +1078,6 @@ void femton_prepare_frame() {
         Vec2 gb = nb.g();
         Vec2 gc = nc.g();
 
-        auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, Col const& edgecol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
-            SurfaceVertex sv;
-            sv.tri_id = t.id;
-            sv.node_id = nid;
-            sv.pos[0] = (float)p.x; sv.pos[1] = (float)p.y; sv.pos[2] = 0.0f;
-            sv.nc[0] = (float)nccol.r; sv.nc[1] = (float)nccol.g; sv.nc[2] = (float)nccol.b; sv.nc[3] = (float)nccol.a;
-            sv.weight = (float)w;
-            sv.contrast = (float)ctrst;
-            sv.label = lbl;
-            sv.tc[0] = (float)edgecol.r; sv.tc[1] = (float)edgecol.g; sv.tc[2] = (float)edgecol.b; sv.tc[3] = (float)edgecol.a;
-            sv.g[0] = (float)g.x; sv.g[1] = (float)g.y;
-            g_surface_buf.push_back(sv);
-        };
-
-        push_sv(na.id, pa, nca, tca, na.w(), na.c(), 0, ga);
-        push_sv(nb.id, pb, ncb, tcb, nb.w(), nb.c(), 1, gb);
-        push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
-
         float ew[3] = { (float)t.ea().w, (float)t.eb().w, (float)t.ec().w };
         float jw[3] = {
             t.ea().j ? (float)t.ea().j->w : 0.0f,
@@ -992,23 +1085,68 @@ void femton_prepare_frame() {
             t.ec().j ? (float)t.ec().j->w : 0.0f
         };
 
-        auto push_ev = [&](Vec2 const& p, Col const& col, uint32_t lbl) {
-            EdgeVertex ev;
-            ev.tri_id = t.id;
-            ev.pos[0] = (float)p.x; ev.pos[1] = (float)p.y; ev.pos[2] = 0.0f;
-            ev.color[0] = (float)col.r; ev.color[1] = (float)col.g; ev.color[2] = (float)col.b; ev.color[3] = (float)col.a;
-            ev.label = lbl;
-            ev.v0[0] = (float)pa.x; ev.v0[1] = (float)pa.y; ev.v0[2] = 0.0f;
-            ev.v1[0] = (float)pb.x; ev.v1[1] = (float)pb.y; ev.v1[2] = 0.0f;
-            ev.v2[0] = (float)pc.x; ev.v2[1] = (float)pc.y; ev.v2[2] = 0.0f;
-            ev.ew[0] = ew[0]; ev.ew[1] = ew[1]; ev.ew[2] = ew[2];
-            ev.nw[0] = jw[0]; ev.nw[1] = jw[1]; ev.nw[2] = jw[2];
-            g_edges_buf.push_back(ev);
+        auto emit_tri = [&](Vec2 const& pa, Vec2 const& pb, Vec2 const& pc) {
+            auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, Col const& edgecol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
+                SurfaceVertex sv;
+                sv.tri_id = t.id;
+                sv.node_id = nid;
+                sv.pos[0] = (float)p.x; sv.pos[1] = (float)p.y; sv.pos[2] = 0.0f;
+                sv.nc[0] = (float)nccol.r; sv.nc[1] = (float)nccol.g; sv.nc[2] = (float)nccol.b; sv.nc[3] = (float)nccol.a;
+                sv.weight = (float)w;
+                sv.contrast = (float)ctrst;
+                sv.label = lbl;
+                sv.tc[0] = (float)edgecol.r; sv.tc[1] = (float)edgecol.g; sv.tc[2] = (float)edgecol.b; sv.tc[3] = (float)edgecol.a;
+                sv.g[0] = (float)g.x; sv.g[1] = (float)g.y;
+                g_surface_buf.push_back(sv);
+            };
+
+            push_sv(na.id, pa, nca, tca, na.w(), na.c(), 0, ga);
+            push_sv(nb.id, pb, ncb, tcb, nb.w(), nb.c(), 1, gb);
+            push_sv(nc.id, pc, ncc, tcc, nc.w(), nc.c(), 2, gc);
+
+            auto push_ev = [&](Vec2 const& p, Col const& col, uint32_t lbl) {
+                EdgeVertex ev;
+                ev.tri_id = t.id;
+                ev.pos[0] = (float)p.x; ev.pos[1] = (float)p.y; ev.pos[2] = 0.0f;
+                ev.color[0] = (float)col.r; ev.color[1] = (float)col.g; ev.color[2] = (float)col.b; ev.color[3] = (float)col.a;
+                ev.label = lbl;
+                ev.v0[0] = (float)pa.x; ev.v0[1] = (float)pa.y; ev.v0[2] = 0.0f;
+                ev.v1[0] = (float)pb.x; ev.v1[1] = (float)pb.y; ev.v1[2] = 0.0f;
+                ev.v2[0] = (float)pc.x; ev.v2[1] = (float)pc.y; ev.v2[2] = 0.0f;
+                ev.ew[0] = ew[0]; ev.ew[1] = ew[1]; ev.ew[2] = ew[2];
+                ev.nw[0] = jw[0]; ev.nw[1] = jw[1]; ev.nw[2] = jw[2];
+                g_edges_buf.push_back(ev);
+            };
+
+            push_ev(pa, Col::Red, 0);
+            push_ev(pb, Col::Green, 1);
+            push_ev(pc, Col::Blue, 2);
         };
 
-        push_ev(pa, Col::Red, 0);
-        push_ev(pb, Col::Green, 1);
-        push_ev(pc, Col::Blue, 2);
+        if (!com->torus_mode ||
+            (t.a.sx == 0 && t.a.sy == 0 && t.b.sx == 0 && t.b.sy == 0 && t.c.sx == 0 && t.c.sy == 0)) {
+            emit_tri(pa0, pb0, pc0);
+        } else {
+            // Wrapping torus triangle: emit one shifted copy for every periodic tile overlapping [-cx, +cx] x [-cy, +cy]
+            double cx = (double)com->canvas().x;
+            double cy = (double)com->canvas().y;
+            double W = (double)com->period_x;
+            double H = (double)com->period_y;
+            double minX = std::min(pa0.x, std::min(pb0.x, pc0.x));
+            double maxX = std::max(pa0.x, std::max(pb0.x, pc0.x));
+            double minY = std::min(pa0.y, std::min(pb0.y, pc0.y));
+            double maxY = std::max(pa0.y, std::max(pb0.y, pc0.y));
+            for (int ox = -1; ox <= 1; ++ox) {
+                double sx = ox * W;
+                if (maxX + sx < -cx || minX + sx > cx) continue;
+                for (int oy = -1; oy <= 1; ++oy) {
+                    double sy = oy * H;
+                    if (maxY + sy < -cy || minY + sy > cy) continue;
+                    Vec2 off(sx, sy);
+                    emit_tri(pa0 + off, pb0 + off, pc0 + off);
+                }
+            }
+        }
     }
     mesh_dirty = false;
 }
@@ -1042,6 +1180,38 @@ void femton_get_stats(int* out2) {
     }
     out2[0] = n_cnt;
     out2[1] = t_cnt;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_is_torus() {
+    return (com && com->torus_mode) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_stitch_to_torus() {
+    if (!com) return 0;
+    bool ok = com->stitch_to_torus();
+    if (ok) {
+        selecttool.reset();
+        request_redraw();
+    }
+    return ok ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_new_octave_torus(double octaves, int cols) {
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
+    Complex* new_com = Complex::create_octave_torus(octaves, cols, g_sphere_seed);
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    apply_complex_params(com);
+    com->color_to_line();
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE

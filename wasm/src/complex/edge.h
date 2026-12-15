@@ -15,6 +15,7 @@ struct Edge {
 
 	Edge* snxt() const { return prv->j; }
     Edge* sprv() const { return j->nxt; }
+    bool first_half() const;
     Vec2 v() const;
     inline bool line() const { return w > 0.0; }                             // Directed half-edge line: w > 0
     inline bool half_line() const { bool a = w > 0.0, b = j && j->w > 0.0; return a != b; }
@@ -47,6 +48,8 @@ struct Edge {
 
     Contour *cntr;
     int cntr_index;
+    int8_t sx = 0; // Torus lattice shift from e->n to e->nxt->n in X (-1, 0, +1)
+    int8_t sy = 0; // Torus lattice shift from e->n to e->nxt->n in Y (-1, 0, +1)
     mutable int scratch_stamp = 0;
     mutable int scratch_idx = -1;
 };
