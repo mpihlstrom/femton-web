@@ -652,7 +652,7 @@ export class FemtonRenderer {
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), !isLogPolar && settings.gaussian ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor && !isLogPolar ? 1 : 0);
 
-    const sectors = Math.max(1, Math.min(8, Math.round(settings.logPolarSectors || 1)));
+    const sectors = Math.max(1, Math.min(16, Math.round(settings.logPolarSectors || 1)));
     const rings = Math.max(0.25, Math.min(8.0, settings.logPolarRings || 1.0));
     const twist = Math.max(-4, Math.min(4, Math.round(settings.logPolarTwist || 0)));
     const twoPi = 2 * Math.PI;

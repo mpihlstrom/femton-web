@@ -68,6 +68,7 @@ export interface FemtonConfig {
     automata_v0_scale?: number;
     automata_damp?: number;
     automata_radial_push?: number;
+    automata_radial_field?: 'point_2d' | 'wave_y' | 'ring_sin';
     automata_radial_mode?: 'exponential' | 'gravity';
     automata_radial_falloff?: number;
     automata_drift_x?: number;
@@ -272,6 +273,29 @@ export function colorSpaceToString(space: 0 | 1): 'cielab' | 'oklab_sphere' {
 
 export function radialModeToString(mode: 0 | 1): 'exponential' | 'gravity' {
   return mode === 1 ? 'gravity' : 'exponential';
+}
+
+export function radialFieldToString(field: 0 | 1 | 2): 'point_2d' | 'wave_y' | 'ring_sin' {
+  if (field === 1) return 'wave_y';
+  if (field === 2) return 'ring_sin';
+  return 'point_2d';
+}
+
+export function parseRadialField(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'point_2d':
+    case 'point':
+    case '2d': return 0;
+    case 'wave_y':
+    case 'wave':
+    case '1d_wave': return 1;
+    case 'ring_sin':
+    case 'ring':
+    case 'sin':
+    case '1d_ring': return 2;
+    default: return undefined;
+  }
 }
 
 export function parseRadialMode(s: unknown): 0 | 1 | undefined {

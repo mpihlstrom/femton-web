@@ -1652,6 +1652,16 @@ void Complex::apply_radial_push() {
 
     const double max_step = automata_radial_push * ev_quant;
     const double half_pi = 1.57079632679489661923;
+    const double pi = 3.14159265358979323846;
+
+    auto apply_falloff = [&](double r_norm) -> double {
+        if (automata_radial_falloff <= 0.0) return 1.0;
+        double kr = automata_radial_falloff * r_norm;
+        if (automata_radial_mode == 1) {
+            return 1.0 / (1.0 + kr * kr);
+        }
+        return std::exp(-kr);
+    };
 
     std::vector<std::pair<Node*, Vec2i>> moves;
     moves.reserve(nodes.size());
@@ -1660,28 +1670,38 @@ void Complex::apply_radial_push() {
         if (n->invalid() || n->type != Node::Floating) continue;
         double x = (double)n->cp.x;
         double y = (double)n->cp.y;
-        double r = std::hypot(x, y);
-        if (r < 1e-6) continue;
-
-        double u = std::max(-1.0, std::min(1.0, x / cx));
         double v = std::max(-1.0, std::min(1.0, y / cy));
-        double w = std::cos(half_pi * u) * std::cos(half_pi * v);
-        if (w <= 0.0) continue;
 
-        if (automata_radial_falloff > 0.0) {
-            double kr = automata_radial_falloff * std::hypot(u, v);
-            if (automata_radial_mode == 1) {
-                w /= (1.0 + kr * kr);
-            } else {
-                w *= std::exp(-kr);
+        Vec2 dv(0.0, 0.0);
+        if (automata_radial_field == 1) {
+            // 1D unidirectional radial wave along Y (circularly centered in Log-polar):
+            // max at y=0, smoothly 0 at periodic seam y=+-cy.
+            double w = std::cos(half_pi * v) * apply_falloff(std::fabs(v));
+            if (w <= 0.0) continue;
+            dv.y = max_step * w;
+        } else if (automata_radial_field == 2) {
+            // 1D bipolar concentric ring source/sink along Y (circularly centered in Log-polar):
+            // sin(pi*v) is 0 at y=0 and y=+-cy; speed>0 pushes away from y=0, speed<0 pulls into y=0.
+            double w = std::sin(pi * v) * apply_falloff(std::fabs(v));
+            double step_y = max_step * w;
+            if (y * step_y < 0.0 && std::fabs(step_y) > 0.9 * std::fabs(y)) {
+                step_y = -0.9 * y;
             }
+            if (step_y == 0.0) continue;
+            dv.y = step_y;
+        } else {
+            // 2D point radial push from (0, 0) toward all 4 borders.
+            double r = std::hypot(x, y);
+            if (r < 1e-6) continue;
+            double u = std::max(-1.0, std::min(1.0, x / cx));
+            double w = std::cos(half_pi * u) * std::cos(half_pi * v);
+            if (w <= 0.0) continue;
+            w *= apply_falloff(std::hypot(u, v));
+            double step = max_step * w;
+            if (step < -0.9 * r) step = -0.9 * r;
+            dv = Vec2((x / r) * step, (y / r) * step);
         }
 
-        double step = max_step * w;
-        // For negative (inward) push, prevent overshooting past the origin.
-        if (step < -0.9 * r) step = -0.9 * r;
-
-        Vec2 dv((x / r) * step, (y / r) * step);
         Vec2i target = (Vec2(n->cp) + dv).round();
         if (target != n->cp) {
             moves.emplace_back(n, target);

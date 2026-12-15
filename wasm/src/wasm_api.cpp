@@ -53,6 +53,7 @@ static double g_automata_v3_scale = 2.2;
 static double g_automata_v0_scale = 1.0;
 static double g_automata_damp = 0.6;
 static double g_automata_radial_push = 0.0;
+static int g_automata_radial_field = 0;
 static int g_automata_radial_mode = 0;
 static double g_automata_radial_falloff = 0.0;
 static double g_automata_drift_x = 0.0;
@@ -93,6 +94,7 @@ static void apply_complex_params(Complex* c) {
     c->automata_v0_scale = g_automata_v0_scale;
     c->automata_damp = g_automata_damp;
     c->automata_radial_push = g_automata_radial_push;
+    c->automata_radial_field = g_automata_radial_field;
     c->automata_radial_mode = g_automata_radial_mode;
     c->automata_radial_falloff = g_automata_radial_falloff;
     c->automata_drift_x = g_automata_drift_x;
@@ -958,6 +960,18 @@ void femton_set_automata_radial_push(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_automata_radial_push() {
     return com ? com->automata_radial_push : g_automata_radial_push;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_radial_field(int field) {
+    if (field < 0 || field > 2) field = 0;
+    g_automata_radial_field = field;
+    if (com) com->automata_radial_field = field;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_radial_field() {
+    return com ? com->automata_radial_field : g_automata_radial_field;
 }
 
 EMSCRIPTEN_KEEPALIVE

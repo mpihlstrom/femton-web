@@ -97,6 +97,7 @@ struct Complex {
     double automata_v0_scale;
     double automata_damp;
     double automata_radial_push;
+    int automata_radial_field;    // 0 = 2D point (center), 1 = 1D wave (Y, cos), 2 = 1D ring (Y, sin)
     int automata_radial_mode;     // 0 = exponential (e^-kr), 1 = gravity (1/(1+(kr)^2))
     double automata_radial_falloff; // k >= 0 (0 = pure cosine dome; r0 = 1/k in gravity mode)
     double automata_drift_x;      // constant horizontal torus drift per step in ev_quant units q

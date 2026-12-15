@@ -60,6 +60,7 @@
     "automata_v0_scale": 1,
     "automata_damp": 0.6,
     "automata_radial_push": 0,
+    "automata_radial_field": "wave_y",
     "automata_radial_mode": "exponential",
     "automata_radial_falloff": 0,
     "automata_drift_x": 0,
