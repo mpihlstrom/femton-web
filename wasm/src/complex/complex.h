@@ -57,13 +57,6 @@ struct Complex {
         Consec = 2
     };
 
-    enum AutomataMode {
-        ContourBFS = 0,
-        ContourWall = 1,
-        ChaosFlow = 2,
-        LineSmooth = 3
-    };
-
     enum TipMode {
         TipFree = 0,
         TipPin = 1,
@@ -93,7 +86,9 @@ struct Complex {
     int64_t refract_split_area_min;
     int automata_ngh;
     int automata_ngh2;
-    double automata_v3_scale;
+    double automata_v3_1;
+    double automata_v3_2;
+    double automata_v3_3;
     double automata_v0_scale;
     double automata_damp;
     double automata_radial_push;
@@ -116,8 +111,8 @@ struct Complex {
     int line_blend_split;
     int line_blend_split_2;
     SphereWalk sphere_walk;
-    AutomataMode automata_mode;
     TipMode tip_mode;
+    int automata_line_pred; // 0 = directed line(), 1 = quasi_line, 2 = full_line
     int iteration_count;
 
     friend struct State;
@@ -160,6 +155,7 @@ struct Complex {
     void move_nodes_consec();
 
     void refract(int iter = 1);
+    void refract_to_saturation();
     bool automata();
 
     // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
@@ -170,7 +166,6 @@ struct Complex {
     bool contour_edge(Edge const* e) const;   // alias for quasi_line(e)
     bool quad_is_planar(Edge const* e) const;
     bool merge_edge(Edge* e);
-    void edger_flat();
     void process();
     void process(Node& n);
     void blend_flat(Node& n, double blend_q);
@@ -187,11 +182,15 @@ struct Complex {
 
     void create_contours();
     void create_edge_contours();
+    inline bool is_contour_edge(Edge const* e, bool require_symmetric = false) const {
+        if (!e || !e->j || !e->t || !e->j->t || e->t->type == Tri::Padding || e->j->t->type == Tri::Padding) return false;
+        if (automata_line_pred == 2) return e->full_line();
+        if (automata_line_pred == 1 || require_symmetric) return e->quasi_line();
+        return e->line();
+    }
     void recompute_resolution();
     void automata_contour_bfs();
-    void automata_contour_wall();
     void apply_line_color_rule();
-    void automata_line_smooth();
     void apply_radial_push();
     void apply_torus_drift();
 
@@ -275,6 +274,8 @@ public:
     bool can_flip_torus(Edge const* e) const;
     bool stitch_to_torus();
     static Complex* create_octave_torus(double octaves, int cols, uint32_t seed = 0);
+    static Complex* create_bw_quad_torus();
+    static Complex* create_bw_hourglass_torus();
 
     std::vector<Concomp*> ccs;
     std::vector<Contour*> cntrs;

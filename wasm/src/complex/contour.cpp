@@ -145,22 +145,18 @@ void Complex::create_contours() {
 
 Tri* Contour::t() { return cntr[0]->t; }
 
-static inline bool is_interior_line_edge(Edge const* e) {
-    return e && e->j && !epadding(e) && !jpadding(e) && e->quasi_line();
-}
-
 // Planar half-edge "face-wall" successor around B = cur->nxt->n:
 // Starting from cur->j (B -> A), sweep CCW (snxt()) through the left face until hitting
-// the first outgoing interior line() edge. On degree-1 tips this cleanly U-turns along cur->j;
+// the first outgoing interior contour edge. On degree-1 tips this cleanly U-turns along cur->j;
 // on Y/T-junctions it deterministically hugs the left wall. This is a bijection on directed
-// interior line() half-edges, decomposing any planar line() graph (including trees and open
+// interior contour half-edges, decomposing any planar contour graph (including trees and open
 // curves) canonically into closed oriented Contour walks in O(|E_line|) with zero Concomps.
-static Edge* next_wall_line_edge(Edge* cur) {
+static Edge* next_wall_line_edge(Complex const* com, Edge* cur) {
     Edge* back = cur->j;
     Edge* scan = back->snxt();
     int guard = 0;
     while (scan != back && guard++ < 4096) {
-        if (is_interior_line_edge(scan)) return scan;
+        if (com->is_contour_edge(scan, true)) return scan;
         scan = scan->snxt();
     }
     return back;
@@ -179,14 +175,14 @@ void Complex::create_edge_contours() {
     int max_steps = (int)trigons.size() * 3 + 16;
     for (auto t : ts) {
         for (auto e : *t) {
-            if (e->cntr != nullptr || !is_interior_line_edge(e)) continue;
+            if (e->cntr != nullptr || !is_contour_edge(e, true)) continue;
             auto cntr = new Contour;
             cntrs.push_back(cntr);
             Edge* cur = e;
             int steps = 0;
             do {
                 cntr->add(cur);
-                cur = next_wall_line_edge(cur);
+                cur = next_wall_line_edge(this, cur);
             } while (cur != e && cur->cntr == nullptr && ++steps < max_steps);
 
             double sur = 0.0;
