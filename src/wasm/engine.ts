@@ -117,8 +117,6 @@ interface FemtonWasmModule {
   _femton_process(): void;
   _femton_set_process_flags(refracture: number, decimate: number, delaunay: number, sederberg: number, mix: number): void;
   _femton_get_iteration_count(): number;
-  _femton_set_automata_mode(mode: number): void;
-  _femton_get_automata_mode(): number;
   _femton_set_line_blend_2(v: number): void;
   _femton_get_line_blend_2(): number;
   _femton_set_line_blend_1(v: number): void;
@@ -138,6 +136,8 @@ interface FemtonWasmModule {
   _femton_get_contour_count(): number;
   _femton_set_tip_mode(mode: number): void;
   _femton_get_tip_mode(): number;
+  _femton_set_automata_line_pred(pred: number): void;
+  _femton_get_automata_line_pred(): number;
   _femton_purge(): void;
   _femton_set_merge_cos_thresh(v: number): void;
   _femton_get_merge_cos_thresh(): number;
@@ -159,8 +159,12 @@ interface FemtonWasmModule {
   _femton_get_automata_ngh(): number;
   _femton_set_automata_ngh2(v: number): void;
   _femton_get_automata_ngh2(): number;
-  _femton_set_automata_v3_scale(v: number): void;
-  _femton_get_automata_v3_scale(): number;
+  _femton_set_automata_v3_1(v: number): void;
+  _femton_get_automata_v3_1(): number;
+  _femton_set_automata_v3_2(v: number): void;
+  _femton_get_automata_v3_2(): number;
+  _femton_set_automata_v3_3(v: number): void;
+  _femton_get_automata_v3_3(): number;
   _femton_set_automata_v0_scale(v: number): void;
   _femton_get_automata_v0_scale(): number;
   _femton_set_automata_damp(v: number): void;
@@ -194,6 +198,7 @@ interface FemtonWasmModule {
   _femton_is_torus(): number;
   _femton_stitch_to_torus(): number;
   _femton_new_octave_torus(octaves: number, cols: number): number;
+  _femton_new_bw_torus(subdivide: number): number;
 }
 
 export const SURFACE_VERTEX_STRIDE = 72;
@@ -451,14 +456,6 @@ export class FemtonEngine {
     return this.mod._femton_get_iteration_count();
   }
 
-  setAutomataMode(mode: 0 | 1 | 2 | 3): void {
-    this.mod._femton_set_automata_mode(mode);
-  }
-
-  getAutomataMode(): 0 | 1 | 2 | 3 {
-    return this.mod._femton_get_automata_mode() as 0 | 1 | 2 | 3;
-  }
-
   setLineBlend2(v: number): void {
     this.mod._femton_set_line_blend_2(v);
   }
@@ -533,6 +530,14 @@ export class FemtonEngine {
 
   getTipMode(): 0 | 1 | 2 | 3 {
     return this.mod._femton_get_tip_mode() as 0 | 1 | 2 | 3;
+  }
+
+  setAutomataLinePred(pred: 0 | 1 | 2): void {
+    this.mod._femton_set_automata_line_pred(pred);
+  }
+
+  getAutomataLinePred(): 0 | 1 | 2 {
+    return this.mod._femton_get_automata_line_pred() as 0 | 1 | 2;
   }
 
   purge(): void {
@@ -619,12 +624,28 @@ export class FemtonEngine {
     return this.mod._femton_get_automata_ngh2();
   }
 
-  setAutomataV3Scale(v: number): void {
-    this.mod._femton_set_automata_v3_scale(v);
+  setAutomataV3_1(v: number): void {
+    this.mod._femton_set_automata_v3_1(v);
   }
 
-  getAutomataV3Scale(): number {
-    return this.mod._femton_get_automata_v3_scale();
+  getAutomataV3_1(): number {
+    return this.mod._femton_get_automata_v3_1();
+  }
+
+  setAutomataV3_2(v: number): void {
+    this.mod._femton_set_automata_v3_2(v);
+  }
+
+  getAutomataV3_2(): number {
+    return this.mod._femton_get_automata_v3_2();
+  }
+
+  setAutomataV3_3(v: number): void {
+    this.mod._femton_set_automata_v3_3(v);
+  }
+
+  getAutomataV3_3(): number {
+    return this.mod._femton_get_automata_v3_3();
   }
 
   setAutomataV0Scale(v: number): void {
@@ -765,5 +786,9 @@ export class FemtonEngine {
 
   newOctaveTorus(octaves: number, cols: number): boolean {
     return this.mod._femton_new_octave_torus(octaves, cols) !== 0;
+  }
+
+  newBwTorus(subdivide: boolean): boolean {
+    return this.mod._femton_new_bw_torus(subdivide ? 1 : 0) !== 0;
   }
 }

@@ -146,19 +146,21 @@
               <button id="btn-run-automata" aria-keyshortcuts="Q" title="Start or stop the automata (Q)">Run (Q)</button>
               <button id="btn-automata" aria-keyshortcuts="Shift+Q" title="Single automata iteration (Shift+Q)">Step (Shift+Q)</button>
             </div>
-            <div class="segmented segmented-2x2" role="group" aria-label="Automata rule mode">
-              <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour automata via bounded Graph-BFS (handles loops, trees, open tips)">BFS</button>
-              <button id="auto-mode-wall" class="seg-btn" title="Edge::c contour automata via planar half-edge face-wall walks (closed Contour loops without Concomps)">Wall</button>
-              <button id="auto-mode-chaos" class="seg-btn" title="Chaos flow rule (edger_flat on Tri::color)">Chaos</button>
-              <button id="auto-mode-line" class="seg-btn" title="Line smooth kinetic rule on e->line() + symmetric 2-line / 1-line Edge::c blend/repulsion">Line</button>
-            </div>
-            <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS and Wall automata">
+            <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS automata">
               <span>Tips</span>
               <select id="select-tip-mode">
                 <option value="0" selected>Free (v0 − v3)</option>
                 <option value="1">Pin (anchored)</option>
                 <option value="2">Grow (−v3 only)</option>
                 <option value="3">Retract (v0 only)</option>
+              </select>
+            </label>
+            <label class="select-row" title="Edge contour predicate for BFS automata: Directed uses e->line(); Quasi uses line() OR j->line(); Full uses line() AND j->line()">
+              <span>Line pred</span>
+              <select id="select-auto-line-pred">
+                <option value="0" selected>Directed (line)</option>
+                <option value="1">Quasi (either)</option>
+                <option value="2">Full (both)</option>
               </select>
             </label>
             <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
@@ -176,24 +178,36 @@
               <span>Walk seed</span>
               <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
             </label>
-            <div class="select-row" title="Breakpoints N1 &amp; N2 for the three line-color blend sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
+            <div class="select-row" title="Breakpoints N1 &amp; N2 for the three color blend sliders and three Repulse v3 sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
               <span>Line splits</span>
               <div class="split-pair">
                 <input id="input-line-split" class="number-input" type="number" min="1" max="16" step="1" value="2" aria-label="First line split N1" />
                 <input id="input-line-split2" class="number-input" type="number" min="1" max="16" step="1" value="3" aria-label="Second line split N2" />
               </div>
             </div>
-            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
+            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
               <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
               <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="5" value="-100" />
             </label>
-            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
+            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
               <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
               <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="5" value="100" />
             </label>
-            <label class="slider-row" title="BFS / Wall / Line: symmetric CIELAB e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
+            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
               <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
               <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="5" value="100" />
+            </label>
+            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with <N1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+              <span><em id="lbl-auto-v3-1">Repulse &lt;2</em> <strong id="val-auto-v3-1">2.20 q</strong></span>
+              <input id="slider-auto-v3-1" type="range" min="-8000" max="8000" step="20" value="2200" />
+            </label>
+            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with N1..N2-1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+              <span><em id="lbl-auto-v3-2">Repulse 2</em> <strong id="val-auto-v3-2">2.20 q</strong></span>
+              <input id="slider-auto-v3-2" type="range" min="-8000" max="8000" step="20" value="2200" />
+            </label>
+            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with >=N2 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+              <span><em id="lbl-auto-v3-3">Repulse &ge;3</em> <strong id="val-auto-v3-3">2.20 q</strong></span>
+              <input id="slider-auto-v3-3" type="range" min="-8000" max="8000" step="20" value="2200" />
             </label>
             <div class="check-grid">
               <label title="Global Edge::c mix (same as Brush mix, controlled by Mix &amp; Mix cntr sliders)"><input id="cb-proc-mix" type="checkbox" /> mix</label>
@@ -210,10 +224,6 @@
             <label class="slider-row" title="Automata far-neighborhood depth ngh2 (2–120, default 40) for centroid mid (BFS budget = 2·ngh2+1)">
               <span>Far ngh2 <strong id="val-auto-ngh2">40</strong></span>
               <input id="slider-auto-ngh2" type="range" min="2" max="120" step="1" value="40" />
-            </label>
-            <label class="slider-row" title="Automata repulsion length in ev_quant units q: v3 = unit(pn − p) · (v3_q · ev_quant) (0.00–8.00 q, default 2.20 q)">
-              <span>Repulse v3 <strong id="val-auto-v3">2.20 q</strong></span>
-              <input id="slider-auto-v3" type="range" min="0" max="8000" step="20" value="2200" />
             </label>
             <label class="slider-row" title="Automata 1-hop smoothing weight on v0 in v_raw = v0_scale·v0 − v3 (0.00–3.00, default 1.00)">
               <span>Smooth v0 <strong id="val-auto-v0">1.00</strong></span>
@@ -279,9 +289,9 @@
                 <span>Octaves <strong id="val-lp-octaves">2.0 (4.0×)</strong></span>
                 <input id="slider-lp-octaves" type="range" min="1" max="12" step="0.5" value="2" />
               </label>
-              <label class="slider-row" title="Initial columns around the 360° circumference when building an Octave torus (16–128)">
+              <label class="slider-row" title="Initial columns around the 360° circumference when building an Octave torus (4–128, even for seamless Khalimsky topology)">
                 <span>Cols <strong id="val-lp-cols">80</strong></span>
-                <input id="slider-lp-cols" type="range" min="16" max="128" step="4" value="80" />
+                <input id="slider-lp-cols" type="range" min="4" max="128" step="2" value="80" />
               </label>
               <button id="btn-build-octave-torus" title="Build a fresh conformal K-octave rectangular torus mesh">Build octave torus</button>
               <label class="slider-row" title="Rotational tile repetitions around the circle (1–16; 1 = unique 360° image, 4 = 4-fold corner tiles, higher = more rotational symmetry)">
@@ -339,6 +349,8 @@
                 <option value="presets/rand20.qua">rand20.qua (20 px)</option>
                 <option value="presets/rand.qua">rand.qua (48 px)</option>
                 <option value="new">Blank B/W split</option>
+                <option value="new_torus">Blank B/W split (Torus)</option>
+                <option value="quad_torus">Quad B/W (Torus)</option>
                 <option value="images/cameraman.bmp">cameraman.bmp</option>
                 <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
                 <option value="images/eclipse.jpg">eclipse.jpg</option>

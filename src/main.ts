@@ -8,7 +8,6 @@ import {
 } from './wasm/engine';
 import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
-  automataModeToString,
   colorModeToString,
   colorSpaceToString,
   expBlendLen,
@@ -26,12 +25,13 @@ import {
   invMergeCos,
   invMinEdge,
   invRefractLen,
+  linePredToString,
   meshModeToString,
   moveModeToString,
   normalizeConfig,
-  parseAutomataMode,
   parseColorMode,
   parseColorSpace,
+  parseLinePred,
   parseMeshMode,
   parseMoveMode,
   parseProjection,
@@ -112,8 +112,6 @@ async function boot() {
   const valAutoNgh = document.getElementById('val-auto-ngh') as HTMLElement;
   const sliderAutoNgh2 = document.getElementById('slider-auto-ngh2') as HTMLInputElement;
   const valAutoNgh2 = document.getElementById('val-auto-ngh2') as HTMLElement;
-  const sliderAutoV3 = document.getElementById('slider-auto-v3') as HTMLInputElement;
-  const valAutoV3 = document.getElementById('val-auto-v3') as HTMLElement;
   const sliderAutoV0 = document.getElementById('slider-auto-v0') as HTMLInputElement;
   const valAutoV0 = document.getElementById('val-auto-v0') as HTMLElement;
   const sliderAutoDamp = document.getElementById('slider-auto-damp') as HTMLInputElement;
@@ -143,6 +141,15 @@ async function boot() {
   const valLineBlend1 = document.getElementById('val-line-blend1') as HTMLElement;
   const sliderLineBlend3 = document.getElementById('slider-line-blend3') as HTMLInputElement;
   const valLineBlend3 = document.getElementById('val-line-blend3') as HTMLElement;
+  const lblAutoV3_1 = document.getElementById('lbl-auto-v3-1') as HTMLElement;
+  const lblAutoV3_2 = document.getElementById('lbl-auto-v3-2') as HTMLElement;
+  const lblAutoV3_3 = document.getElementById('lbl-auto-v3-3') as HTMLElement;
+  const sliderAutoV3_1 = document.getElementById('slider-auto-v3-1') as HTMLInputElement;
+  const valAutoV3_1 = document.getElementById('val-auto-v3-1') as HTMLElement;
+  const sliderAutoV3_2 = document.getElementById('slider-auto-v3-2') as HTMLInputElement;
+  const valAutoV3_2 = document.getElementById('val-auto-v3-2') as HTMLElement;
+  const sliderAutoV3_3 = document.getElementById('slider-auto-v3-3') as HTMLInputElement;
+  const valAutoV3_3 = document.getElementById('val-auto-v3-3') as HTMLElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const inputFileQua = document.getElementById('input-file-qua') as HTMLInputElement;
   const selectMaxDim = document.getElementById('select-max-dim') as HTMLSelectElement;
@@ -157,6 +164,7 @@ async function boot() {
   const pngSize = document.getElementById('png-size') as HTMLInputElement;
   type MeshSource =
     | { kind: 'blank' }
+    | { kind: 'bw_torus'; subdivide: boolean }
     | { kind: 'octave'; octaves: number; cols: number }
     | { kind: 'qua'; bytes: Uint8Array; preset: string }
     | { kind: 'image'; image: HTMLImageElement; sample: string };
@@ -208,11 +216,42 @@ async function boot() {
     return `run-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   };
 
+  // Silent AudioContext keepalive active ONLY while Run (Q) is running.
+  // Prevents Chrome on Windows from putting an occluded/background tab into
+  // Efficiency Mode (EcoQoS) or throttling its renderer & WebGL queue.
+  let keepAliveCtx: AudioContext | null = null;
+  const syncBgKeepAlive = () => {
+    try {
+      if (autoIterate) {
+        if (!keepAliveCtx) {
+          const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (!AC) return;
+          keepAliveCtx = new AC();
+          const osc = keepAliveCtx.createOscillator();
+          const gain = keepAliveCtx.createGain();
+          osc.frequency.value = 1; // 1 Hz sub-audible
+          gain.gain.value = 1e-5;  // -100 dB (inaudible, non-zero so Chrome keeps audio active)
+          osc.connect(gain);
+          gain.connect(keepAliveCtx.destination);
+          osc.start();
+        }
+        if (keepAliveCtx.state === 'suspended') {
+          void keepAliveCtx.resume();
+        }
+      } else if (keepAliveCtx && keepAliveCtx.state === 'running') {
+        void keepAliveCtx.suspend();
+      }
+    } catch {
+      // Ignore autoplay/audio errors
+    }
+  };
+
   const syncRunUI = () => {
     btnRunAutomata.textContent = autoIterate
       ? (cbSaveFrames.checked ? `Stop (Q) · ${savedFramesInRun}` : 'Stop (Q)')
       : 'Run (Q)';
     btnRunAutomata.classList.toggle('active', autoIterate);
+    syncBgKeepAlive();
   };
 
   const toggleAutoIterate = () => {
@@ -450,9 +489,18 @@ async function boot() {
     finishMeshLoad();
   };
 
+  const newBwTorus = (subdivide: boolean) => {
+    if (!engine.newBwTorus(subdivide)) return false;
+    ++loadRequest;
+    meshSource = { kind: 'bw_torus', subdivide };
+    selectPreset.value = subdivide ? 'new_torus' : 'quad_torus';
+    finishMeshLoad();
+    return true;
+  };
+
   const buildOctaveTorus = (octaves = octaveTorusOctaves, cols = octaveTorusCols) => {
     const k = Math.max(1.0, Math.min(12.0, Math.round(octaves * 2) / 2));
-    const c = Math.max(6, Math.min(128, Math.round(cols)));
+    const c = Math.max(4, Math.min(128, Math.round(cols / 2) * 2));
     octaveTorusOctaves = k;
     octaveTorusCols = c;
     if (!engine.newOctaveTorus(k, c)) return false;
@@ -468,6 +516,7 @@ async function boot() {
     if (meshSource.kind === 'image') applyLoadedImage(meshSource.image, meshSource.sample);
     else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
     else if (meshSource.kind === 'octave') buildOctaveTorus(meshSource.octaves, meshSource.cols);
+    else if (meshSource.kind === 'bw_torus') newBwTorus(meshSource.subdivide);
     else newCanvas();
   };
 
@@ -478,12 +527,21 @@ async function boot() {
     pendingSaveFrame = false;
     syncRunUI();
 
-    if (trimmed.toLowerCase() === 'new') {
+    const lower = trimmed.toLowerCase();
+    if (lower === 'new') {
       newCanvas();
       return true;
     }
 
-    if (trimmed.toLowerCase() === 'octave_torus') {
+    if (lower === 'new_torus') {
+      return newBwTorus(true);
+    }
+
+    if (lower === 'quad_torus') {
+      return newBwTorus(false);
+    }
+
+    if (lower === 'octave_torus') {
       return buildOctaveTorus(octaveTorusOctaves, octaveTorusCols);
     }
 
@@ -758,35 +816,6 @@ async function boot() {
   btnRunAutomata.addEventListener('click', toggleAutoIterate);
   syncRunUI();
 
-  const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
-  const btnAutoWall = document.getElementById('auto-mode-wall') as HTMLButtonElement;
-  const btnAutoChaos = document.getElementById('auto-mode-chaos') as HTMLButtonElement;
-  const btnAutoLine = document.getElementById('auto-mode-line') as HTMLButtonElement;
-  const syncAutomataModeUI = () => {
-    const m = engine.getAutomataMode();
-    btnAutoBfs?.classList.toggle('active', m === 0);
-    btnAutoWall?.classList.toggle('active', m === 1);
-    btnAutoChaos?.classList.toggle('active', m === 2);
-    btnAutoLine?.classList.toggle('active', m === 3);
-  };
-  btnAutoBfs?.addEventListener('click', () => {
-    engine.setAutomataMode(0);
-    syncAutomataModeUI();
-  });
-  btnAutoWall?.addEventListener('click', () => {
-    engine.setAutomataMode(1);
-    syncAutomataModeUI();
-  });
-  btnAutoChaos?.addEventListener('click', () => {
-    engine.setAutomataMode(2);
-    syncAutomataModeUI();
-  });
-  btnAutoLine?.addEventListener('click', () => {
-    engine.setAutomataMode(3);
-    syncAutomataModeUI();
-  });
-  syncAutomataModeUI();
-
   const syncColorSpace = (redraw: boolean) => {
     const sp = (Number(selectColorSpace.value) === 1 ? 1 : 0) as 0 | 1;
     engine.setColorSpace(sp);
@@ -814,14 +843,19 @@ async function boot() {
 
   const updateLineSplitLabels = (n1: number, n2: number) => {
     lblLineBlend1.textContent = `<${n1} lines`;
+    lblAutoV3_1.textContent = `Repulse <${n1}`;
     if (n2 <= n1) {
       lblLineBlend2.textContent = `${n1}..<${n2} (empty)`;
+      lblAutoV3_2.textContent = `Repulse ${n1}..<${n2}`;
     } else if (n2 === n1 + 1) {
       lblLineBlend2.textContent = `${n1} lines`;
+      lblAutoV3_2.textContent = `Repulse ${n1}`;
     } else {
       lblLineBlend2.textContent = `${n1}–${n2 - 1} lines`;
+      lblAutoV3_2.textContent = `Repulse ${n1}–${n2 - 1}`;
     }
     lblLineBlend3.textContent = `≥${n2} lines`;
+    lblAutoV3_3.textContent = `Repulse ≥${n2}`;
   };
 
   const syncLineBlendSplits = (changed: 'n1' | 'n2' | 'both' = 'both') => {
@@ -869,6 +903,30 @@ async function boot() {
   sliderLineBlend3.addEventListener('input', syncLineBlend3);
   syncLineBlend3();
 
+  const syncAutoV3_1 = () => {
+    const v = Number(sliderAutoV3_1.value) / 1000.0;
+    valAutoV3_1.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataV3_1(v);
+  };
+  sliderAutoV3_1.addEventListener('input', syncAutoV3_1);
+  syncAutoV3_1();
+
+  const syncAutoV3_2 = () => {
+    const v = Number(sliderAutoV3_2.value) / 1000.0;
+    valAutoV3_2.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataV3_2(v);
+  };
+  sliderAutoV3_2.addEventListener('input', syncAutoV3_2);
+  syncAutoV3_2();
+
+  const syncAutoV3_3 = () => {
+    const v = Number(sliderAutoV3_3.value) / 1000.0;
+    valAutoV3_3.textContent = `${v.toFixed(2)} q`;
+    engine.setAutomataV3_3(v);
+  };
+  sliderAutoV3_3.addEventListener('input', syncAutoV3_3);
+  syncAutoV3_3();
+
   const selectTipMode = document.getElementById('select-tip-mode') as HTMLSelectElement;
   const syncTipMode = () => {
     const mode = Math.max(0, Math.min(3, Number(selectTipMode.value) || 0)) as 0 | 1 | 2 | 3;
@@ -876,6 +934,14 @@ async function boot() {
   };
   selectTipMode?.addEventListener('change', syncTipMode);
   if (selectTipMode) syncTipMode();
+
+  const selectAutoLinePred = document.getElementById('select-auto-line-pred') as HTMLSelectElement;
+  const syncAutoLinePred = () => {
+    const pred = Math.max(0, Math.min(2, Number(selectAutoLinePred.value) || 0)) as 0 | 1 | 2;
+    engine.setAutomataLinePred(pred);
+  };
+  selectAutoLinePred?.addEventListener('change', syncAutoLinePred);
+  if (selectAutoLinePred) syncAutoLinePred();
 
   const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
@@ -977,14 +1043,6 @@ async function boot() {
   };
   sliderAutoNgh2.addEventListener('input', syncAutoNgh2);
   syncAutoNgh2();
-
-  const syncAutoV3 = () => {
-    const v = Number(sliderAutoV3.value) / 1000.0;
-    valAutoV3.textContent = `${v.toFixed(2)} q`;
-    engine.setAutomataV3Scale(v);
-  };
-  sliderAutoV3.addEventListener('input', syncAutoV3);
-  syncAutoV3();
 
   const syncAutoV0 = () => {
     const v = Number(sliderAutoV0.value) / 1000.0;
@@ -1139,7 +1197,7 @@ async function boot() {
     valLpOctaves.textContent = fmtOctaves(octaveTorusOctaves);
   });
   sliderLpCols.addEventListener('input', () => {
-    octaveTorusCols = Math.max(16, Math.min(128, Math.round(Number(sliderLpCols.value)) || 80));
+    octaveTorusCols = Math.max(4, Math.min(128, Math.round((Number(sliderLpCols.value) || 40) / 2) * 2));
     valLpCols.textContent = String(octaveTorusCols);
   });
   btnBuildOctaveTorus.addEventListener('click', () => {
@@ -1386,9 +1444,9 @@ async function boot() {
       },
       triangulation: {
         move_mode: moveModeToString(engine.getMoveMode()),
-        automata_mode: automataModeToString(engine.getAutomataMode()),
         reverse_flow: engine.getReverseFlow(),
         tip_mode: tipModeToString(engine.getTipMode()),
+        automata_line_pred: linePredToString(engine.getAutomataLinePred()),
         color_space: colorSpaceToString(engine.getColorSpace()),
         sphere_walk: roundNum(engine.getSphereWalk(), 4),
         sphere_seed: engine.getSphereSeed(),
@@ -1415,7 +1473,9 @@ async function boot() {
         mix_q: roundNum(engine.getMixLen(), 4),
         automata_ngh: engine.getAutomataNgh(),
         automata_ngh2: engine.getAutomataNgh2(),
-        automata_v3_scale: roundNum(engine.getAutomataV3Scale(), 4),
+        automata_v3_1: roundNum(engine.getAutomataV3_1(), 4),
+        automata_v3_2: roundNum(engine.getAutomataV3_2(), 4),
+        automata_v3_3: roundNum(engine.getAutomataV3_3(), 4),
         automata_v0_scale: roundNum(engine.getAutomataV0Scale(), 4),
         automata_damp: roundNum(engine.getAutomataDamp(), 4),
         automata_radial_push: roundNum(engine.getAutomataRadialPush(), 4),
@@ -1557,11 +1617,6 @@ async function boot() {
         engine.setMoveMode(mv);
         syncModeUI();
       }
-      const am = parseAutomataMode(t.automata_mode);
-      if (am !== undefined) {
-        engine.setAutomataMode(am);
-        syncAutomataModeUI();
-      }
       if (typeof t.reverse_flow === 'boolean') {
         engine.setReverseFlow(t.reverse_flow);
       }
@@ -1569,6 +1624,11 @@ async function boot() {
       if (tm !== undefined) {
         selectTipMode.value = String(tm);
         engine.setTipMode(tm);
+      }
+      const lp = parseLinePred(t.automata_line_pred);
+      if (lp !== undefined) {
+        selectAutoLinePred.value = String(lp);
+        engine.setAutomataLinePred(lp);
       }
       const cs = parseColorSpace(t.color_space);
       if (cs !== undefined) {
@@ -1698,11 +1758,39 @@ async function boot() {
         valAutoNgh2.textContent = String(v);
         engine.setAutomataNgh2(v);
       }
-      if (typeof t.automata_v3_scale === 'number' && Number.isFinite(t.automata_v3_scale)) {
-        const v = Math.max(0, Math.min(20, t.automata_v3_scale));
-        sliderAutoV3.value = String(Math.min(8000, Math.round(v * 1000)));
-        valAutoV3.textContent = `${v.toFixed(2)} q`;
-        engine.setAutomataV3Scale(v);
+      const legacyV3 =
+        typeof t.automata_v3_scale === 'number' && Number.isFinite(t.automata_v3_scale)
+          ? t.automata_v3_scale
+          : undefined;
+      const v3_1 =
+        typeof t.automata_v3_1 === 'number' && Number.isFinite(t.automata_v3_1)
+          ? t.automata_v3_1
+          : legacyV3;
+      const v3_2 =
+        typeof t.automata_v3_2 === 'number' && Number.isFinite(t.automata_v3_2)
+          ? t.automata_v3_2
+          : legacyV3;
+      const v3_3 =
+        typeof t.automata_v3_3 === 'number' && Number.isFinite(t.automata_v3_3)
+          ? t.automata_v3_3
+          : legacyV3;
+      if (v3_1 !== undefined) {
+        const v = Math.max(-20, Math.min(20, v3_1));
+        sliderAutoV3_1.value = String(Math.max(-8000, Math.min(8000, Math.round(v * 1000))));
+        valAutoV3_1.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataV3_1(v);
+      }
+      if (v3_2 !== undefined) {
+        const v = Math.max(-20, Math.min(20, v3_2));
+        sliderAutoV3_2.value = String(Math.max(-8000, Math.min(8000, Math.round(v * 1000))));
+        valAutoV3_2.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataV3_2(v);
+      }
+      if (v3_3 !== undefined) {
+        const v = Math.max(-20, Math.min(20, v3_3));
+        sliderAutoV3_3.value = String(Math.max(-8000, Math.min(8000, Math.round(v * 1000))));
+        valAutoV3_3.textContent = `${v.toFixed(2)} q`;
+        engine.setAutomataV3_3(v);
       }
       if (typeof t.automata_v0_scale === 'number' && Number.isFinite(t.automata_v0_scale)) {
         const v = Math.max(0, Math.min(10, t.automata_v0_scale));
@@ -1778,7 +1866,7 @@ async function boot() {
         octaveTorusOctaves = Math.max(1.0, Math.min(12.0, Math.round(l.log_polar_octaves * 2) / 2));
       }
       if (typeof l.log_polar_cols === 'number' && Number.isFinite(l.log_polar_cols)) {
-        octaveTorusCols = Math.max(16, Math.min(128, Math.round(l.log_polar_cols)));
+        octaveTorusCols = Math.max(4, Math.min(128, Math.round(l.log_polar_cols / 2) * 2));
       }
       syncProjectionUI();
       resizeCanvas();
@@ -2091,43 +2179,128 @@ async function boot() {
   // Main render, brush timer, and continuous automata loop
   let lastTimerMs = 0;
   let lastAutoMs = 0;
-  const tick = (now: number) => {
-    const btns = engine.getMouseButtons();
-    if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
-      lastTimerMs = now;
-      if (engine.getTool() === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
-        prepareBlendBufferIfNeeded();
-        engine.timerTick();
+  let lastRafMs = performance.now();
+  let stepping = false;
+
+  // Timer-free MessageChannel pump for occluded/background tabs (immune to Chrome timer throttling).
+  const pumpChannel = new MessageChannel();
+  let pumpQueued = false;
+  const isBgStalled = (now: number) => document.hidden || now - lastRafMs > 60;
+  const scheduleBgPump = () => {
+    if (pumpQueued) return;
+    if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
+    pumpQueued = true;
+    pumpChannel.port2.postMessage(null);
+  };
+
+  const stepFrame = (now: number, fromBg = false) => {
+    if (stepping) return;
+    stepping = true;
+    try {
+      const btns = engine.getMouseButtons();
+      if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
+        lastTimerMs = now;
+        if (engine.getTool() === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
+          prepareBlendBufferIfNeeded();
+          engine.timerTick();
+          markDirty(true);
+        }
+      }
+
+      if (meshNeedsUpload) {
+        updateDisplayMesh();
+      }
+
+      // A restarted Run may still be waiting for the previous PNG write.
+      if (frameNeedsRender || (pendingSaveFrame && !savingFrame)) {
+        renderer.render(engine, settings, true);
+        frameNeedsRender = false;
+        syncStatsUI();
+        if (pendingSaveFrame && !savingFrame) {
+          pendingSaveFrame = false;
+          savingFrame = true;
+          const iter = engine.getIterationCount();
+          saveCurrentCanvasFrame(iter).finally(() => {
+            savingFrame = false;
+            if ((autoIterate || pendingSaveFrame || frameNeedsRender) && isBgStalled(performance.now())) {
+              scheduleBgPump();
+            }
+          });
+        }
+      } else if (
+        autoIterate &&
+        !savingFrame &&
+        !pendingSaveFrame &&
+        !btns.left &&
+        !btns.right &&
+        (fromBg || now - lastAutoMs >= 16)
+      ) {
+        lastAutoMs = now;
+        engine.automata();
         markDirty(true);
+        if (cbSaveFrames.checked) {
+          pendingSaveFrame = true;
+        }
+      }
+    } finally {
+      stepping = false;
+    }
+  };
+
+  pumpChannel.port1.onmessage = () => {
+    pumpQueued = false;
+    if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
+    const now = performance.now();
+    if (isBgStalled(now)) {
+      stepFrame(now, true);
+      if ((autoIterate || pendingSaveFrame || frameNeedsRender) && !savingFrame && isBgStalled(performance.now())) {
+        scheduleBgPump();
       }
     }
+  };
 
-    if (meshNeedsUpload) {
-      updateDisplayMesh();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (autoIterate || pendingSaveFrame || frameNeedsRender)) {
+      scheduleBgPump();
     }
+  });
 
-    // A restarted Run may still be waiting for the previous PNG write.
-    if (frameNeedsRender || (pendingSaveFrame && !savingFrame)) {
-      renderer.render(engine, settings, true);
-      frameNeedsRender = false;
-      syncStatsUI();
-      if (pendingSaveFrame && !savingFrame) {
-        pendingSaveFrame = false;
-        savingFrame = true;
-        const iter = engine.getIterationCount();
-        saveCurrentCanvasFrame(iter).finally(() => {
-          savingFrame = false;
-        });
+  // Web Worker watchdog wakes the MessageChannel pump when Chrome pauses rAF due to
+  // Windows window occlusion (even if visibilitychange does not fire).
+  let bgWorker: Worker | null = null;
+  try {
+    const workerSrc = `
+      let timer = null;
+      self.onmessage = (e) => {
+        if (e.data === 'start' && !timer) {
+          timer = setInterval(() => self.postMessage(0), 50);
+        } else if (e.data === 'stop' && timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      };
+    `;
+    const blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+    bgWorker = new Worker(blobUrl);
+    URL.revokeObjectURL(blobUrl);
+    bgWorker.onmessage = () => {
+      if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
+      if (isBgStalled(performance.now())) {
+        scheduleBgPump();
       }
-    } else if (autoIterate && !savingFrame && !pendingSaveFrame && !btns.left && !btns.right && now - lastAutoMs >= 16) {
-      lastAutoMs = now;
-      engine.automata();
-      markDirty(true);
-      if (cbSaveFrames.checked) {
-        pendingSaveFrame = true;
-      }
-    }
+    };
+    bgWorker.postMessage('start');
+    window.addEventListener('beforeunload', () => {
+      bgWorker?.terminate();
+      void keepAliveCtx?.close();
+    });
+  } catch {
+    bgWorker = null;
+  }
 
+  const tick = (now: number) => {
+    lastRafMs = now;
+    stepFrame(now, false);
     requestAnimationFrame(tick);
   };
 

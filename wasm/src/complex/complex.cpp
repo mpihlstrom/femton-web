@@ -621,7 +621,7 @@ Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
 
     // Enforce even grid dimensions so the alternating Khalimsky checkerboard diagonals
     // wrap seamlessly across both periodic seams (every node has degree 4 or 8).
-    int nx = std::max(6, std::min(128, cols));
+    int nx = std::max(4, std::min(128, cols));
     if (nx & 1) ++nx;
     int ny = (int)std::llround((double)nx * aspect * 0.5) * 2;
     ny = std::max(4, std::min(128, ny));
@@ -735,6 +735,138 @@ Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
 
     c->recompute_resolution();
     c->color_to_line();
+    return c;
+}
+
+Complex* Complex::create_bw_quad_torus() {
+    Complex* c = new Complex(false);
+    const int64_t cx = c->Units;
+    const int64_t cy = c->Units;
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+    c->_canvas = Vec2i(cx, cy);
+    c->torus_mode = true;
+    c->period_x = W;
+    c->period_y = H;
+
+    const Col black(0.01, 0.01, 0.01, 1.0);
+    const Col white(0.99, 0.99, 0.99, 1.0);
+
+    // Minimal 1-quad, 2-triangle torus: single canonical vertex at (-cx, -cy).
+    //   t_black (bottom-right): (-cx,-cy) -> (+cx,-cy) -> (+cx,+cy)
+    //   t_white (top-left):     (-cx,-cy) -> (+cx,+cy) -> (-cx,+cy)
+    Node* v0 = new Node(Vec2i(-cx, -cy), Node::Floating, Col(0.5, 0.5, 0.5, 1.0));
+    v0->w_ = 0;
+    v0->contrast = 1;
+    c->nodes.push_back(v0);
+
+    Tri* t_black = new Tri(v0, v0, v0, Tri::Regular, black);
+    t_black->a.sx = 1;  t_black->a.sy = 0;  // bottom: (-cx,-cy) -> (+cx,-cy)
+    t_black->b.sx = 0;  t_black->b.sy = 1;  // right:  (+cx,-cy) -> (+cx,+cy)
+    t_black->c.sx = -1; t_black->c.sy = -1; // diag:   (+cx,+cy) -> (-cx,-cy)
+    t_black->set_color(black);
+    t_black->_area = W * H;
+
+    Tri* t_white = new Tri(v0, v0, v0, Tri::Regular, white);
+    t_white->a.sx = 1;  t_white->a.sy = 1;  // diag:   (-cx,-cy) -> (+cx,+cy)
+    t_white->b.sx = -1; t_white->b.sy = 0;  // top:    (+cx,+cy) -> (-cx,+cy)
+    t_white->c.sx = 0;  t_white->c.sy = -1; // left:   (-cx,+cy) -> (-cx,-cy)
+    t_white->set_color(white);
+    t_white->_area = W * H;
+
+    t_black->c.link(&t_white->a); // diagonal
+    t_black->a.link(&t_white->b); // bottom <-> top seam
+    t_black->b.link(&t_white->c); // right  <-> left seam
+
+    v0->setentry(&t_black->a);
+
+    c->trigons.push_back(t_black);
+    c->trigons.push_back(t_white);
+    c->cola = black;
+    c->colb = white;
+    c->recompute_resolution();
+    return c;
+}
+
+Complex* Complex::create_bw_hourglass_torus() {
+    Complex* c = new Complex(false);
+    const int64_t cx = c->Units;
+    const int64_t cy = c->Units;
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+    c->_canvas = Vec2i(cx, cy);
+    c->torus_mode = true;
+    c->period_x = W;
+    c->period_y = H;
+
+    const Col black(0.01, 0.01, 0.01, 1.0);
+    const Col white(0.99, 0.99, 0.99, 1.0);
+
+    // 4-triangle hourglass torus matching planar Blank B/W split:
+    //   - Top and bottom triangles are black (black hourglass wrapping vertically across the torus seam)
+    //   - Left and right triangles are white (white background wrapping horizontally across the torus seam)
+    //   - Only the two diagonals (X through (0,0) and (-cx,-cy)) are B/W contours.
+    Node* v0 = new Node(Vec2i(-cx, -cy), Node::Floating, Col(0.5, 0.5, 0.5, 1.0));
+    Node* vc = new Node(Vec2i(0, 0),     Node::Floating, Col(0.5, 0.5, 0.5, 1.0));
+    v0->w_ = vc->w_ = 0;
+    v0->contrast = vc->contrast = 1;
+    c->nodes.push_back(v0);
+    c->nodes.push_back(vc);
+
+    const int64_t tri_area = (W * H) / 2;
+
+    // 1. Bottom (black): vc(0,0) -> BL(-cx,-cy) -> BR(+cx,-cy)
+    Tri* t_bot = new Tri(vc, v0, v0, Tri::Regular, black);
+    t_bot->a.sx = 0;  t_bot->a.sy = 0;
+    t_bot->b.sx = 1;  t_bot->b.sy = 0;
+    t_bot->c.sx = -1; t_bot->c.sy = 0;
+    t_bot->set_color(black);
+    t_bot->_area = tri_area;
+
+    // 2. Right (white): vc(0,0) -> BR(+cx,-cy) -> TR(+cx,+cy)
+    Tri* t_right = new Tri(vc, v0, v0, Tri::Regular, white);
+    t_right->a.sx = 1;  t_right->a.sy = 0;
+    t_right->b.sx = 0;  t_right->b.sy = 1;
+    t_right->c.sx = -1; t_right->c.sy = -1;
+    t_right->set_color(white);
+    t_right->_area = tri_area;
+
+    // 3. Top (black): vc(0,0) -> TR(+cx,+cy) -> TL(-cx,+cy)
+    Tri* t_top = new Tri(vc, v0, v0, Tri::Regular, black);
+    t_top->a.sx = 1;  t_top->a.sy = 1;
+    t_top->b.sx = -1; t_top->b.sy = 0;
+    t_top->c.sx = 0;  t_top->c.sy = -1;
+    t_top->set_color(black);
+    t_top->_area = tri_area;
+
+    // 4. Left (white): vc(0,0) -> TL(-cx,+cy) -> BL(-cx,-cy)
+    Tri* t_left = new Tri(vc, v0, v0, Tri::Regular, white);
+    t_left->a.sx = 0; t_left->a.sy = 1;
+    t_left->b.sx = 0; t_left->b.sy = -1;
+    t_left->c.sx = 0; t_left->c.sy = 0;
+    t_left->set_color(white);
+    t_left->_area = tri_area;
+
+    // Diagonals meeting at vc and v0
+    t_bot->c.link(&t_right->a);
+    t_right->c.link(&t_top->a);
+    t_top->c.link(&t_left->a);
+    t_left->c.link(&t_bot->a);
+
+    // Periodic seams (black <-> black vertically, white <-> white horizontally)
+    t_bot->b.link(&t_top->b);
+    t_right->b.link(&t_left->b);
+
+    vc->setentry(&t_bot->a);
+    v0->setentry(&t_bot->b);
+
+    c->trigons.push_back(t_bot);
+    c->trigons.push_back(t_right);
+    c->trigons.push_back(t_top);
+    c->trigons.push_back(t_left);
+    c->cola = black;
+    c->colb = white;
+    c->recompute_resolution();
     return c;
 }
 

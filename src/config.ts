@@ -30,9 +30,9 @@ export interface FemtonConfig {
   };
   triangulation?: {
     move_mode?: 'concur' | 'consec';
-    automata_mode?: 'bfs' | 'wall' | 'chaos' | 'line';
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
+    automata_line_pred?: 'default' | 'quasi' | 'full';
     color_space?: 'cielab' | 'oklab_sphere';
     sphere_walk?: number;
     sphere_seed?: number;
@@ -64,6 +64,10 @@ export interface FemtonConfig {
     blend_len_px?: number;
     automata_ngh?: number;
     automata_ngh2?: number;
+    automata_v3_1?: number;
+    automata_v3_2?: number;
+    automata_v3_3?: number;
+    // Legacy single-tier alias (broadcast to automata_v3_1/2/3 when loading older config.json files)
     automata_v3_scale?: number;
     automata_v0_scale?: number;
     automata_damp?: number;
@@ -229,26 +233,6 @@ export function parseMoveMode(s: unknown): MoveModeValue | undefined {
   }
 }
 
-export function automataModeToString(mode: 0 | 1 | 2 | 3): 'bfs' | 'wall' | 'chaos' | 'line' {
-  if (mode === 1) return 'wall';
-  if (mode === 2) return 'chaos';
-  if (mode === 3) return 'line';
-  return 'bfs';
-}
-
-export function parseAutomataMode(s: unknown): 0 | 1 | 2 | 3 | undefined {
-  if (typeof s !== 'string') return undefined;
-  switch (s.trim().toLowerCase()) {
-    case 'bfs': return 0;
-    case 'wall': return 1;
-    case 'chaos': return 2;
-    case 'line':
-    case 'smooth':
-    case 'line_smooth': return 3;
-    default: return undefined;
-  }
-}
-
 export function tipModeToString(mode: 0 | 1 | 2 | 3): 'free' | 'pin' | 'grow' | 'retract' {
   if (mode === 1) return 'pin';
   if (mode === 2) return 'grow';
@@ -263,6 +247,26 @@ export function parseTipMode(s: unknown): 0 | 1 | 2 | 3 | undefined {
     case 'pin': return 1;
     case 'grow': return 2;
     case 'retract': return 3;
+    default: return undefined;
+  }
+}
+
+export function linePredToString(pred: 0 | 1 | 2): 'default' | 'quasi' | 'full' {
+  if (pred === 1) return 'quasi';
+  if (pred === 2) return 'full';
+  return 'default';
+}
+
+export function parseLinePred(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'default':
+    case 'directed':
+    case 'line': return 0;
+    case 'quasi':
+    case 'quasi_line': return 1;
+    case 'full':
+    case 'full_line': return 2;
     default: return undefined;
   }
 }

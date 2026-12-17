@@ -49,7 +49,9 @@ static double g_min_edge_q = 0.5; // multiples of ev_quant
 static double g_mix_q = 30.0;     // multiples of ev_quant for automata color-rule bleed bound
 static int g_automata_ngh = 4;
 static int g_automata_ngh2 = 40;
-static double g_automata_v3_scale = 2.2;
+static double g_automata_v3_1 = 2.2;
+static double g_automata_v3_2 = 2.2;
+static double g_automata_v3_3 = 2.2;
 static double g_automata_v0_scale = 1.0;
 static double g_automata_damp = 0.6;
 static double g_automata_radial_push = 0.0;
@@ -68,8 +70,8 @@ static bool g_do_decimate = true;
 static bool g_do_delaunay = true;
 static bool g_do_sederberg = false;
 static bool g_do_mix = false;
-static int g_automata_mode = 0; // 0=ContourBFS, 1=ContourWall, 2=ChaosFlow, 3=LineSmooth
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
+static int g_automata_line_pred = 0; // 0=Directed(line), 1=Quasi, 2=Full
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
 static double g_line_blend_3 = 0.10;
@@ -90,7 +92,9 @@ static void apply_complex_params(Complex* c) {
     c->mix_q = g_mix_q;
     c->automata_ngh = g_automata_ngh;
     c->automata_ngh2 = g_automata_ngh2;
-    c->automata_v3_scale = g_automata_v3_scale;
+    c->automata_v3_1 = g_automata_v3_1;
+    c->automata_v3_2 = g_automata_v3_2;
+    c->automata_v3_3 = g_automata_v3_3;
     c->automata_v0_scale = g_automata_v0_scale;
     c->automata_damp = g_automata_damp;
     c->automata_radial_push = g_automata_radial_push;
@@ -119,8 +123,8 @@ static void apply_complex_params(Complex* c) {
     c->line_blend_split_2 = g_line_blend_split_2;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
-    c->automata_mode = (Complex::AutomataMode)g_automata_mode;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
+    c->automata_line_pred = g_automata_line_pred;
 }
 
 static void init_minimal_canvas() {
@@ -154,7 +158,7 @@ static void init_default_canvas() {
             com->colb = ts[1]->color;
         }
         com->color_to_line();
-        com->refract(5);
+        com->refract_to_saturation();
         com->delaunify();
         com->color_to_line();
     }
@@ -625,18 +629,6 @@ int femton_get_iteration_count() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_automata_mode(int mode) {
-    if (mode < 0 || mode > 3) mode = 0;
-    g_automata_mode = mode;
-    if (com) com->automata_mode = (Complex::AutomataMode)mode;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_automata_mode() {
-    return com ? (int)com->automata_mode : g_automata_mode;
-}
-
-EMSCRIPTEN_KEEPALIVE
 void femton_set_line_blend_2(double v) {
     if (v < -1.0) v = -1.0;
     if (v > 1.0) v = 1.0;
@@ -756,6 +748,18 @@ void femton_set_tip_mode(int mode) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_tip_mode() {
     return com ? (int)com->tip_mode : g_tip_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_line_pred(int pred) {
+    if (pred < 0 || pred > 2) pred = 0;
+    g_automata_line_pred = pred;
+    if (com) com->automata_line_pred = pred;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_line_pred() {
+    return com ? com->automata_line_pred : g_automata_line_pred;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -911,16 +915,42 @@ int femton_get_automata_ngh2() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_automata_v3_scale(double v) {
-    if (v < 0.0) v = 0.0;
+void femton_set_automata_v3_1(double v) {
+    if (v < -20.0) v = -20.0;
     if (v > 20.0) v = 20.0;
-    g_automata_v3_scale = v;
-    if (com) com->automata_v3_scale = v;
+    g_automata_v3_1 = v;
+    if (com) com->automata_v3_1 = v;
 }
 
 EMSCRIPTEN_KEEPALIVE
-double femton_get_automata_v3_scale() {
-    return com ? com->automata_v3_scale : g_automata_v3_scale;
+double femton_get_automata_v3_1() {
+    return com ? com->automata_v3_1 : g_automata_v3_1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_v3_2(double v) {
+    if (v < -20.0) v = -20.0;
+    if (v > 20.0) v = 20.0;
+    g_automata_v3_2 = v;
+    if (com) com->automata_v3_2 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_v3_2() {
+    return com ? com->automata_v3_2 : g_automata_v3_2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_v3_3(double v) {
+    if (v < -20.0) v = -20.0;
+    if (v > 20.0) v = 20.0;
+    g_automata_v3_3 = v;
+    if (com) com->automata_v3_3 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_automata_v3_3() {
+    return com ? com->automata_v3_3 : g_automata_v3_3;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1221,6 +1251,29 @@ int femton_new_octave_torus(double octaves, int cols) {
     com = new_com;
     com->move_mode = prev_mode;
     apply_complex_params(com);
+    com->color_to_line();
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_new_bw_torus(int hourglass) {
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
+    Complex* new_com = (hourglass != 0)
+        ? Complex::create_bw_hourglass_torus()
+        : Complex::create_bw_quad_torus();
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    apply_complex_params(com);
+    com->color_to_line();
+    com->refract_to_saturation();
+    com->delaunify();
+    com->color_to_line();
+    com->purge();
     com->color_to_line();
     selecttool.reset();
     femton_reset_view();

@@ -213,6 +213,8 @@ public:
     iterator entry;
 
     Concomp* cc;
+    int scratch_stamp = 0;
+    int scratch_idx = 0;
 };
 
 typedef Tri::Cross Cross;
