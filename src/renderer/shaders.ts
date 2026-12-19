@@ -126,41 +126,52 @@ precision highp int;
 
 uniform mat4 modelview;
 uniform mat4 projection;
+uniform int W;
+uniform int H;
+uniform float line_width;
 
-layout(location = 0) in uint id;
-layout(location = 1) in vec3 position;
-layout(location = 2) in vec4 color;
-layout(location = 3) in uint l;
-layout(location = 4) in vec3 v0;
-layout(location = 5) in vec3 v1;
-layout(location = 6) in vec3 v2;
-layout(location = 7) in vec3 ew;
-layout(location = 8) in vec3 nw;
+// Per-vertex quad corner: x = side_u (0 or 1), y = ext_u (-1 or +1), z = side_v (-1 or +1)
+layout(location = 0) in vec3 quad_corner;
+// Per-instance ContourSegment (stride 36 bytes)
+layout(location = 1) in vec2 p0;
+layout(location = 2) in vec2 p1;
+layout(location = 3) in vec2 alphas;
+layout(location = 4) in uvec2 colors;
+layout(location = 5) in uint id;
 
+out vec2 v_sp;
+flat out vec2 v_s0;
+flat out vec2 v_s1;
+flat out vec2 v_alphas;
+flat out uvec2 v_colors;
 flat out uint v_id;
-out vec4 v_c;
-out vec3 v_v;
-flat out vec3 v_v0;
-flat out vec3 v_v1;
-flat out vec3 v_v2;
-out vec3 v_pos;
-flat out vec3 v_ew;
-flat out vec3 v_nw;
 
 void main() {
+    vec4 clip0 = projection * modelview * vec4(p0, 0.0, 1.0);
+    vec4 clip1 = projection * modelview * vec4(p1, 0.0, 1.0);
+
+    vec2 halfRes = vec2(float(W), float(H)) * 0.5;
+    vec2 s0 = clip0.xy * halfRes;
+    vec2 s1 = clip1.xy * halfRes;
+
+    vec2 dir = s1 - s0;
+    float len = length(dir);
+    vec2 t = (len > 1e-5) ? (dir / len) : vec2(1.0, 0.0);
+    vec2 n = vec2(-t.y, t.x);
+
+    // Pad slightly beyond line_width + AA fringe so the rounded capsule is never clipped
+    float pad = line_width + 1.5;
+    vec2 sp = mix(s0, s1, quad_corner.x)
+            + t * (quad_corner.y * pad)
+            + n * (quad_corner.z * pad);
+
+    gl_Position = vec4(sp / halfRes, 0.0, 1.0);
+    v_sp = sp;
+    v_s0 = s0;
+    v_s1 = s1;
+    v_alphas = alphas;
+    v_colors = colors;
     v_id = id;
-    vec4 clip = projection * modelview * vec4(position, 1.0);
-    gl_Position = clip;
-    v_c = color;
-    v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
-
-    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
-    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
-    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
-    v_pos = clip.xyz;
-
-    v_ew = ew;
-    v_nw = nw;
 }
 `;
 
@@ -172,65 +183,50 @@ layout(location = 0) out vec4 f_color;
 layout(location = 1) out uint f_id;
 
 uniform float line_width;
-uniform int W;
-uniform int H;
-uniform float screen_scale_x;
-uniform float screen_scale_y;
-uniform float zoom;
 
-in vec4 v_c;
-in vec3 v_v;
-flat in vec3 v_v0;
-flat in vec3 v_v1;
-flat in vec3 v_v2;
-in vec3 v_pos;
-flat in vec3 v_ew;
-flat in vec3 v_nw;
+in vec2 v_sp;
+flat in vec2 v_s0;
+flat in vec2 v_s1;
+flat in vec2 v_alphas;
+flat in uvec2 v_colors;
 flat in uint v_id;
 
-float psin(vec2 p, vec2 a, vec2 b) {
-    vec2 ab = b - a;
-    float len = length(ab);
-    if (len < 1e-6) return 1e6;
-    vec2 ap = p - a;
-    return (ab.x * ap.y - ab.y * ap.x) / len;
-}
-
-float evalEdgeAlpha(vec2 p, vec2 a, vec2 b, float w0, float w1, float halfLw) {
-    if (w0 <= 0.0 && w1 <= 0.0) return 0.0;
-    float d = psin(p, a, b);
-    if (d < -1e-4 || d > halfLw) return 0.0;
-    vec2 ab = b - a;
-    float ab2 = dot(ab, ab);
-    if (ab2 < 1e-12) return 0.0;
-    float u = dot(p - a, ab) / ab2;
-    if (u < 0.0 || u > 1.0) return 0.0;
-    float a0 = (w0 > 0.0) ? 1.0 : 0.0;
-    float a1 = (w1 > 0.0) ? 1.0 : 0.0;
-    return mix(a0, a1, u);
+vec3 unpackRgb(uint packed) {
+    return vec3(
+        float(packed & 255u),
+        float((packed >> 8u) & 255u),
+        float((packed >> 16u) & 255u)
+    ) / 255.0;
 }
 
 void main() {
+    // Exact analytical capsule SDF (Minkowski sum of segment [v_s0, v_s1] with disk of radius line_width):
+    // produces seamless round joins and round caps at every vertex regardless of mesh triangulation.
+    vec2 ab = v_s1 - v_s0;
+    float ab2 = dot(ab, ab);
+    float u = (ab2 > 1e-8) ? clamp(dot(v_sp - v_s0, ab) / ab2, 0.0, 1.0) : 0.0;
+    float d = length(v_sp - (v_s0 + ab * u));
+
+    float aa = 0.5;
+    float cov = 1.0 - smoothstep(line_width - aa, line_width + aa, d);
+    if (cov <= 0.001) discard;
+
+    // Preserve individual half-edge alpha fade: full-line = 1.0 everywhere, half-line fades 1 -> 0 along edge
+    float edgeAlpha = mix(v_alphas.x, v_alphas.y, u);
+    float alpha = edgeAlpha * cov;
+    if (alpha <= 0.001) discard;
+
+    vec3 baseCol = mix(unpackRgb(v_colors.x), unpackRgb(v_colors.y), u);
+    vec3 edgeCol = baseCol.brg; // Col::h120(): (r, g, b) -> (b, r, g)
+
+    f_color = vec4(edgeCol * alpha, alpha);
     f_id = v_id;
 
-    // Screen-pixel coordinates so line_width = 1.0 renders an exact 1px line across both sides (0.5px per side)
-    vec2 halfRes = vec2(float(W), float(H)) * 0.5;
-    vec2 p  = v_pos.xy * halfRes;
-    vec2 p0 = v_v0.xy  * halfRes;
-    vec2 p1 = v_v1.xy  * halfRes;
-    vec2 p2 = v_v2.xy  * halfRes;
-
-    float halfLw = 0.5 * line_width + 0.01;
-
-    // v_ew holds directed half-edge weights (w at start node of each edge).
-    // v_nw holds twin half-edge weights (w at end node of each edge).
-    // Full-line: alpha = 1.0 across the edge; half-line: alpha fades linearly from 1.0 at the active node to 0.0 at the other.
-    float alpha = 0.0;
-    alpha = max(alpha, evalEdgeAlpha(p, p0, p1, v_ew.x, v_nw.x, halfLw));
-    alpha = max(alpha, evalEdgeAlpha(p, p1, p2, v_ew.y, v_nw.y, halfLw));
-    alpha = max(alpha, evalEdgeAlpha(p, p2, p0, v_ew.z, v_nw.z, halfLw));
-
-    f_color = (alpha > 0.0) ? vec4(1.0, 1.0, 1.0, alpha) : vec4(0.0);
+    // Lexicographic depth ordering for overlapping capsules at vertices:
+    // higher alpha always wins (core beats AA fringe and fading tails);
+    // for equal alpha, the closest segment (smallest d) wins -> exact Voronoi bisector join.
+    float dNorm = clamp(d / max(line_width + aa, 1e-4), 0.0, 1.0);
+    gl_FragDepth = 0.99 * (1.0 - alpha) + 0.01 * dNorm;
 }
 `;
 
@@ -287,25 +283,31 @@ flat in vec3 v_v1;
 flat in vec3 v_v2;
 in vec3 v_pos;
 
-float psin(vec2 v1, vec2 v2) {
+float psin(vec2 p, vec2 v1, vec2 v2) {
     vec2 v1v2 = v2 - v1;
     float len = length(v1v2);
     if (len < 1e-6) return 1e6;
-    vec2 v1p = v_pos.xy - v1;
+    vec2 v1p = p - v1;
     return (v1v2.x * v1p.y - v1v2.y * v1p.x) / len;
 }
 
 void main() {
     f_color = vec4(v_c.rgb, 1.0);
 
-    float sinab = psin(v_v0.xy, v_v1.xy);
-    float sinbc = psin(v_v1.xy, v_v2.xy);
-    float sinca = psin(v_v2.xy, v_v0.xy);
+    // Screen-pixel coordinates so line_width = 1.0 renders an exact 2px line across both sides (1.0px per side)
+    vec2 halfRes = vec2(float(W), float(H)) * 0.5;
+    vec2 p  = v_pos.xy * halfRes;
+    vec2 p0 = v_v0.xy  * halfRes;
+    vec2 p1 = v_v1.xy  * halfRes;
+    vec2 p2 = v_v2.xy  * halfRes;
 
-    float WH = float(W + H) * 0.5;
-    float lw = line_width / zoom * (1.0 / ((screen_scale_x + screen_scale_y) * 0.5)) / WH;
+    float sinab = psin(p, p0, p1);
+    float sinbc = psin(p, p1, p2);
+    float sinca = psin(p, p2, p0);
 
-    if (!((sinab < lw) || (sinbc < lw) || (sinca < lw)))
+    float halfLw = line_width + 0.01;
+
+    if (!((sinab < halfLw) || (sinbc < halfLw) || (sinca < halfLw)))
         discard;
 }
 `;
@@ -661,11 +663,7 @@ void main() {
 
     if (draw_edges == 1) {
         vec4 c = use_grad ? textureGrad(edges_buffer, sample_uv, dUVdx, dUVdy) : texture(edges_buffer, sample_uv);
-        vec3 base_rgb = (draw_surface == 1)
-            ? (use_grad ? textureGrad(surface_buffer, sample_uv, dUVdx, dUVdy).rgb : texture(surface_buffer, sample_uv).rgb)
-            : f_color.rgb;
-        vec3 edge_col = base_rgb.brg; // Col::h120(): (r, g, b) -> (b, r, g)
-        f_color = vec4(edge_col, 1.0) * c.a + f_color * (1.0 - c.a);
+        f_color = vec4(c.rgb + f_color.rgb * (1.0 - c.a), 1.0);
     }
 
     if (draw_nodes == 1) {

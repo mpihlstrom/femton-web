@@ -277,14 +277,6 @@ Node* Complex::remove(Cross* c)
     Edge *eprv = e->prv, *enxt = e->nxt;
     Edge *jprv = j->prv, *jnxt = j->nxt;
 
-    bool n_moved = (n->pp != n->cp);
-    bool s_moved = (s->pp != s->cp);
-    if (n_moved && !s_moved) {
-        Core::inherit_collapse_color(e, n, s);
-    } else if (s_moved && !n_moved) {
-        Core::inherit_collapse_color(e, s, n);
-    }
-
     int8_t esx = e->sx, esy = e->sy;
     if (esx != 0 || esy != 0) {
         for (auto i = jprv->j; i != enxt; i = i->snxt()) {

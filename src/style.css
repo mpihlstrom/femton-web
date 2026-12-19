@@ -424,7 +424,7 @@ button.active {
 }
 
 .number-input {
-  width: 52px;
+  width: 92px;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--panel-border);
@@ -434,6 +434,10 @@ button.active {
   font-variant-numeric: tabular-nums;
   text-align: right;
   color-scheme: dark;
+}
+
+.split-pair .number-input {
+  width: 52px;
 }
 
 .number-input::-webkit-inner-spin-button,

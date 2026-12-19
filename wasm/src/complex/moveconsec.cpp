@@ -78,63 +78,11 @@ int e_count(Node* n)
 
 //Removes a pair of trigons sharing the edge e. The node e->n will be preserved
 //while e->nxt->n is made Dead. Affected node entries are adjusted accordingly.
-void Core::inherit_collapse_color(Edge* e, Node* moving, Node* target) {
-    Edge* j = e->j;
-    if (!j || !moving || !target) return;
-    Tri* et = e->t;
-    Tri* jt = j->t;
-
-    // 1. Check that the moving node's regular star is color-continuous (no contour through moving)
-    double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
-    int cnt = 0;
-    for (auto i = moving->begin(); i != moving->begin(); ++i) {
-        Edge* ne = *i;
-        if (!ne->t || ne->t->invalid()) continue;
-        sr += ne->c.r; sg += ne->c.g; sb += ne->c.b; sa += ne->c.a;
-        ++cnt;
-    }
-    if (cnt < 2) return;
-    double inv = 1.0 / (double)cnt;
-    Col avg(sr * inv, sg * inv, sb * inv, sa * inv);
-    double th = com ? std::max(com->color_dist_th, com->merge_color_dist_th) : 3.0;
-    for (auto i = moving->begin(); i != moving->begin(); ++i) {
-        Edge* ne = *i;
-        if (!ne->t || ne->t->invalid()) continue;
-        if (ne->c.dist(avg) > th) return;
-    }
-
-    // 2. Determine target endpoint half-edge colors on the two sides of the collapsing edge e
-    Edge* t_e1 = (e->n == target) ? e : e->nxt;
-    Edge* t_e2 = (j->n == target) ? j : j->nxt;
-    bool e_pad = epadding(e);
-    bool j_pad = jpadding(e);
-    if (e_pad && j_pad) return;
-
-    Col target_col;
-    if (e_pad) {
-        target_col = t_e2->c;
-    } else if (j_pad) {
-        target_col = t_e1->c;
-    } else {
-        // Only inherit across a non-contour collapsing edge at target
-        if (t_e1->c.dist(t_e2->c) > th) return;
-        target_col = Col::lerp(t_e1->c, t_e2->c, 0.5);
-    }
-
-    for (auto i = moving->begin(); i != moving->begin(); ++i) {
-        Edge* ne = *i;
-        if (ne->t == et || ne->t == jt || !ne->t || ne->t->invalid()) continue;
-        ne->c = target_col;
-    }
-}
-
 void Core::remove(Edge* e) {
     Node* n = e->n;
     Node* s = e->nxt->n;
     Edge* j = e->j;
     int8_t esx = e->sx, esy = e->sy;
-
-    inherit_collapse_color(e, n, s);
 
     // Update torus shifts on s's entire star (except retired j: s->n) before reassigning s -> n
     if (esx != 0 || esy != 0) {

@@ -8,31 +8,42 @@ import {
 } from './wasm/engine';
 import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
+  boidsDelaunayToString,
+  boidsNbrModeToString,
+  boidsTieModeToString,
   colorModeToString,
   colorSpaceToString,
   expBlendLen,
   expColorThreshold,
+  expColorZScale,
   expEvQuantScale,
   expMergeCos,
   expMinEdge,
   expRefractLen,
   fmtColorThreshold,
+  fmtColorZScale,
   fmtMergeCos,
   fmtMinEdge,
   invBlendLen,
   invColorThreshold,
+  invColorZScale,
   invEvQuantScale,
   invMergeCos,
   invMinEdge,
   invRefractLen,
   linePredToString,
   meshModeToString,
+  mixGuardToString,
   moveModeToString,
   normalizeConfig,
+  parseBoidsDelaunay,
+  parseBoidsNbrMode,
+  parseBoidsTieMode,
   parseColorMode,
   parseColorSpace,
   parseLinePred,
   parseMeshMode,
+  parseMixGuard,
   parseMoveMode,
   parseProjection,
   parseRadialField,
@@ -98,6 +109,8 @@ async function boot() {
   const valMergeCol = document.getElementById('val-merge-col') as HTMLElement;
   const sliderMergeCos = document.getElementById('slider-merge-cos') as HTMLInputElement;
   const valMergeCos = document.getElementById('val-merge-cos') as HTMLElement;
+  const sliderColorZ = document.getElementById('slider-color-z') as HTMLInputElement;
+  const valColorZ = document.getElementById('val-color-z') as HTMLElement;
   const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
   const sliderMinEdge = document.getElementById('slider-min-edge') as HTMLInputElement;
@@ -106,6 +119,9 @@ async function boot() {
   const valEvQuant = document.getElementById('val-ev-quant') as HTMLElement;
   const sliderBlendLen = document.getElementById('slider-blend-len') as HTMLInputElement;
   const valBlendLen = document.getElementById('val-blend-len') as HTMLElement;
+  const cbMixGuardLen = document.getElementById('cb-mix-guard-len') as HTMLInputElement;
+  const cbMixGuardDe = document.getElementById('cb-mix-guard-de') as HTMLInputElement;
+  const rowMixLen = document.getElementById('row-mix-len') as HTMLElement;
   const sliderMixLen = document.getElementById('slider-mix-len') as HTMLInputElement;
   const valMixLen = document.getElementById('val-mix-len') as HTMLElement;
   const sliderAutoNgh = document.getElementById('slider-auto-ngh') as HTMLInputElement;
@@ -165,12 +181,16 @@ async function boot() {
   type MeshSource =
     | { kind: 'blank' }
     | { kind: 'bw_torus'; subdivide: boolean }
+    | { kind: 'boids'; count: number }
+    | { kind: 'khalimsky'; count: number }
     | { kind: 'octave'; octaves: number; cols: number }
     | { kind: 'qua'; bytes: Uint8Array; preset: string }
     | { kind: 'image'; image: HTMLImageElement; sample: string };
   let meshSource: MeshSource = { kind: 'blank' };
   let octaveTorusOctaves = 2.0;
   let octaveTorusCols = 80;
+  let boidsCount = 200;
+  let torusGenLayout: 'random' | 'khalimsky' = 'random';
   let loadRequest = 0;
   let configuredLoadPath = 'presets/rand20.qua';
   let currentBlending = 1.0;
@@ -199,16 +219,24 @@ async function boot() {
 
   let autoIterate = false;
   let currentRunId = '';
+  let runStepsInRun = 0;
   let savedFramesInRun = 0;
   let pendingSaveFrame = false;
   let savingFrame = false;
   let customFrameDirHandle: any = null;
 
   const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
+  const inputRunFrames = document.getElementById('input-run-frames') as HTMLInputElement;
   const cbSaveFrames = document.getElementById('cb-save-frames') as HTMLInputElement;
   const btnPickFrameDir = document.getElementById('btn-pick-frame-dir') as HTMLButtonElement;
   const statusHint = document.getElementById('status-hint') as HTMLElement;
   const defaultStatusHint = statusHint?.textContent || '';
+
+  const getRunFramesLimit = (): number => {
+    const raw = Number(inputRunFrames?.value);
+    if (!Number.isFinite(raw) || raw < 0) return 12000;
+    return Math.floor(raw);
+  };
 
   const makeRunId = () => {
     const d = new Date();
@@ -247,17 +275,30 @@ async function boot() {
   };
 
   const syncRunUI = () => {
-    btnRunAutomata.textContent = autoIterate
-      ? (cbSaveFrames.checked ? `Stop (Q) · ${savedFramesInRun}` : 'Stop (Q)')
-      : 'Run (Q)';
+    if (autoIterate) {
+      const limit = getRunFramesLimit();
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      btnRunAutomata.textContent = limit > 0
+        ? `Stop (Q) · ${count}/${limit}`
+        : (cbSaveFrames.checked ? `Stop (Q) · ${count}` : 'Stop (Q)');
+    } else {
+      btnRunAutomata.textContent = 'Run (Q)';
+    }
     btnRunAutomata.classList.toggle('active', autoIterate);
     syncBgKeepAlive();
   };
+
+  inputRunFrames?.addEventListener('change', () => {
+    const v = getRunFramesLimit();
+    inputRunFrames.value = String(v);
+    syncRunUI();
+  });
 
   const toggleAutoIterate = () => {
     autoIterate = !autoIterate;
     if (autoIterate) {
       currentRunId = makeRunId();
+      runStepsInRun = 0;
       savedFramesInRun = 0;
       if (cbSaveFrames.checked) {
         pendingSaveFrame = true;
@@ -498,6 +539,37 @@ async function boot() {
     return true;
   };
 
+  let syncBoidsUI = () => {};
+  let syncTorusGenUI = () => {};
+  const khalimskyGridSide = (n: number): number =>
+    Math.max(2, Math.min(128, Math.round(Math.sqrt(Math.max(4, n)) * 0.5) * 2));
+
+  const buildBoidsTorus = (count = boidsCount) => {
+    const n = Math.max(0, Math.min(1600, Math.round(count)));
+    boidsCount = n;
+    torusGenLayout = 'random';
+    if (!engine.newBoidsTorus(n)) return false;
+    syncTorusGenUI();
+    ++loadRequest;
+    meshSource = { kind: 'boids', count: n };
+    selectPreset.value = 'boids_torus';
+    finishMeshLoad();
+    return true;
+  };
+
+  const buildKhalimskyTorus = (count = boidsCount) => {
+    const n = Math.max(0, Math.min(1600, Math.round(count)));
+    boidsCount = n;
+    torusGenLayout = 'khalimsky';
+    if (!engine.newKhalimskyTorus(n)) return false;
+    syncTorusGenUI();
+    ++loadRequest;
+    meshSource = { kind: 'khalimsky', count: n };
+    selectPreset.value = 'khalimsky_torus';
+    finishMeshLoad();
+    return true;
+  };
+
   const buildOctaveTorus = (octaves = octaveTorusOctaves, cols = octaveTorusCols) => {
     const k = Math.max(1.0, Math.min(12.0, Math.round(octaves * 2) / 2));
     const c = Math.max(4, Math.min(128, Math.round(cols / 2) * 2));
@@ -517,6 +589,8 @@ async function boot() {
     else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
     else if (meshSource.kind === 'octave') buildOctaveTorus(meshSource.octaves, meshSource.cols);
     else if (meshSource.kind === 'bw_torus') newBwTorus(meshSource.subdivide);
+    else if (meshSource.kind === 'boids') buildBoidsTorus(meshSource.count);
+    else if (meshSource.kind === 'khalimsky') buildKhalimskyTorus(meshSource.count);
     else newCanvas();
   };
 
@@ -539,6 +613,14 @@ async function boot() {
 
     if (lower === 'quad_torus') {
       return newBwTorus(false);
+    }
+
+    if (lower === 'boids_torus') {
+      return buildBoidsTorus(boidsCount);
+    }
+
+    if (lower === 'khalimsky_torus') {
+      return buildKhalimskyTorus(boidsCount);
     }
 
     if (lower === 'octave_torus') {
@@ -816,6 +898,177 @@ async function boot() {
   btnRunAutomata.addEventListener('click', toggleAutoIterate);
   syncRunUI();
 
+  const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
+  const btnAutoBoids = document.getElementById('auto-mode-boids') as HTMLButtonElement;
+  const boidsControls = document.getElementById('boids-controls') as HTMLDivElement;
+  const sliderTorusN = document.getElementById('slider-torus-n') as HTMLInputElement;
+  const valTorusN = document.getElementById('val-torus-n') as HTMLElement;
+  const btnTorusLayoutRandom = document.getElementById('torus-layout-random') as HTMLButtonElement;
+  const btnTorusLayoutKhalimsky = document.getElementById('torus-layout-khalimsky') as HTMLButtonElement;
+  const btnGenerateTorus = document.getElementById('btn-generate-torus') as HTMLButtonElement;
+  const sliderBoidsM = document.getElementById('slider-boids-m') as HTMLInputElement;
+  const valBoidsM = document.getElementById('val-boids-m') as HTMLElement;
+  const sliderBoidsSpeed = document.getElementById('slider-boids-speed') as HTMLInputElement;
+  const valBoidsSpeed = document.getElementById('val-boids-speed') as HTMLElement;
+  const sliderBoidsAlign = document.getElementById('slider-boids-align') as HTMLInputElement;
+  const valBoidsAlign = document.getElementById('val-boids-align') as HTMLElement;
+  const sliderBoidsCohesion = document.getElementById('slider-boids-cohesion') as HTMLInputElement;
+  const valBoidsCohesion = document.getElementById('val-boids-cohesion') as HTMLElement;
+  const sliderBoidsSeparation = document.getElementById('slider-boids-separation') as HTMLInputElement;
+  const valBoidsSeparation = document.getElementById('val-boids-separation') as HTMLElement;
+  const sliderBoidsSepR = document.getElementById('slider-boids-sep-r') as HTMLInputElement;
+  const valBoidsSepR = document.getElementById('val-boids-sep-r') as HTMLElement;
+  const selectBoidsDelaunay = document.getElementById('select-boids-delaunay') as HTMLSelectElement;
+  const selectBoidsNbr = document.getElementById('select-boids-nbr') as HTMLSelectElement;
+  const selectBoidsTie = document.getElementById('select-boids-tie') as HTMLSelectElement;
+  const cbBoidsRefract = document.getElementById('cb-boids-refract') as HTMLInputElement;
+  const cbBoidsDecimate = document.getElementById('cb-boids-decimate') as HTMLInputElement;
+  const cbBoidsSederberg = document.getElementById('cb-boids-sederberg') as HTMLInputElement;
+  const cbBoidsColorMix = document.getElementById('cb-boids-color-mix') as HTMLInputElement;
+  const cbBoidsBfsKinetic = document.getElementById('cb-boids-bfs-kinetic') as HTMLInputElement;
+  const cbBoidsZeroMean = document.getElementById('cb-boids-zero-mean') as HTMLInputElement;
+
+  syncTorusGenUI = () => {
+    const isK = torusGenLayout === 'khalimsky';
+    btnTorusLayoutRandom?.classList.toggle('active', !isK);
+    btnTorusLayoutKhalimsky?.classList.toggle('active', isK);
+    if (sliderTorusN) sliderTorusN.value = String(boidsCount);
+    if (valTorusN) {
+      if (isK) {
+        const g = khalimskyGridSide(boidsCount);
+        valTorusN.textContent = `${g * g} (${g}×${g})`;
+      } else {
+        valTorusN.textContent = boidsCount === 0 ? '0 (1 node)' : String(boidsCount);
+      }
+    }
+  };
+  syncBoidsUI = () => {
+    const isBoids = engine.getBoidsMode();
+    btnAutoBfs?.classList.toggle('active', !isBoids);
+    btnAutoBoids?.classList.toggle('active', isBoids);
+    if (boidsControls) boidsControls.hidden = !isBoids;
+  };
+  btnAutoBfs?.addEventListener('click', () => {
+    engine.setBoidsMode(false);
+    syncBoidsUI();
+  });
+  btnAutoBoids?.addEventListener('click', () => {
+    engine.setBoidsMode(true);
+    syncBoidsUI();
+  });
+  sliderTorusN?.addEventListener('input', () => {
+    const raw = Number(sliderTorusN.value);
+    boidsCount = Number.isFinite(raw) ? Math.max(0, Math.min(1600, Math.round(raw))) : 200;
+    syncTorusGenUI();
+  });
+  btnTorusLayoutRandom?.addEventListener('click', () => {
+    torusGenLayout = 'random';
+    syncTorusGenUI();
+  });
+  btnTorusLayoutKhalimsky?.addEventListener('click', () => {
+    torusGenLayout = 'khalimsky';
+    syncTorusGenUI();
+  });
+  btnGenerateTorus?.addEventListener('click', () => {
+    const nextSeed = ((engine.getSphereSeed() + 1) >>> 0);
+    inputSphereSeed.value = String(nextSeed);
+    engine.setSphereSeed(nextSeed);
+    if (torusGenLayout === 'khalimsky') buildKhalimskyTorus(boidsCount);
+    else buildBoidsTorus(boidsCount);
+  });
+  syncTorusGenUI();
+  const syncBoidsM = () => {
+    const v = Math.max(1, Math.min(30, Math.round(Number(sliderBoidsM.value)) || 7));
+    valBoidsM.textContent = String(v);
+    engine.setBoidsM(v);
+  };
+  sliderBoidsM?.addEventListener('input', syncBoidsM);
+  if (sliderBoidsM) syncBoidsM();
+  const syncBoidsSpeed = () => {
+    const v = Number(sliderBoidsSpeed.value) / 1000.0;
+    valBoidsSpeed.textContent = `${v.toFixed(1)} q`;
+    engine.setBoidsSpeed(v);
+  };
+  sliderBoidsSpeed?.addEventListener('input', syncBoidsSpeed);
+  if (sliderBoidsSpeed) syncBoidsSpeed();
+  const syncBoidsAlign = () => {
+    const v = Number(sliderBoidsAlign.value) / 1000.0;
+    valBoidsAlign.textContent = v.toFixed(2);
+    engine.setBoidsAlign(v);
+  };
+  sliderBoidsAlign?.addEventListener('input', syncBoidsAlign);
+  if (sliderBoidsAlign) syncBoidsAlign();
+  const syncBoidsCohesion = () => {
+    const v = Number(sliderBoidsCohesion.value) / 1000.0;
+    valBoidsCohesion.textContent = v.toFixed(2);
+    engine.setBoidsCohesion(v);
+  };
+  sliderBoidsCohesion?.addEventListener('input', syncBoidsCohesion);
+  if (sliderBoidsCohesion) syncBoidsCohesion();
+  const syncBoidsSeparation = () => {
+    const v = Number(sliderBoidsSeparation.value) / 1000.0;
+    valBoidsSeparation.textContent = v.toFixed(2);
+    engine.setBoidsSeparation(v);
+  };
+  sliderBoidsSeparation?.addEventListener('input', syncBoidsSeparation);
+  if (sliderBoidsSeparation) syncBoidsSeparation();
+  const syncBoidsSepR = () => {
+    const v = Number(sliderBoidsSepR.value) / 1000.0;
+    valBoidsSepR.textContent = `${v.toFixed(2)}×`;
+    engine.setBoidsSepR(v);
+  };
+  sliderBoidsSepR?.addEventListener('input', syncBoidsSepR);
+  if (sliderBoidsSepR) syncBoidsSepR();
+  const syncBoidsDelaunay = () => {
+    const mode = Math.max(0, Math.min(2, Number(selectBoidsDelaunay.value) || 0)) as 0 | 1 | 2;
+    engine.setBoidsDelaunay(mode);
+  };
+  selectBoidsDelaunay?.addEventListener('change', syncBoidsDelaunay);
+  if (selectBoidsDelaunay) syncBoidsDelaunay();
+  const syncBoidsNbr = () => {
+    const mode = Math.max(0, Math.min(2, Number(selectBoidsNbr.value) || 0)) as 0 | 1 | 2;
+    engine.setBoidsNbrMode(mode);
+  };
+  selectBoidsNbr?.addEventListener('change', syncBoidsNbr);
+  if (selectBoidsNbr) syncBoidsNbr();
+  const syncBoidsTie = () => {
+    const mode = Math.max(0, Math.min(2, Number(selectBoidsTie.value) || 0)) as 0 | 1 | 2;
+    engine.setBoidsTieMode(mode);
+  };
+  selectBoidsTie?.addEventListener('change', syncBoidsTie);
+  if (selectBoidsTie) syncBoidsTie();
+  const syncBoidsRefract = () => {
+    engine.setBoidsRefract(cbBoidsRefract.checked);
+  };
+  cbBoidsRefract?.addEventListener('change', syncBoidsRefract);
+  if (cbBoidsRefract) syncBoidsRefract();
+  const syncBoidsDecimate = () => {
+    engine.setBoidsDecimate(cbBoidsDecimate.checked);
+  };
+  cbBoidsDecimate?.addEventListener('change', syncBoidsDecimate);
+  if (cbBoidsDecimate) syncBoidsDecimate();
+  const syncBoidsSederberg = () => {
+    engine.setBoidsSederberg(cbBoidsSederberg.checked);
+  };
+  cbBoidsSederberg?.addEventListener('change', syncBoidsSederberg);
+  if (cbBoidsSederberg) syncBoidsSederberg();
+  const syncBoidsColorMix = () => {
+    engine.setBoidsColorMix(cbBoidsColorMix.checked);
+  };
+  cbBoidsColorMix?.addEventListener('change', syncBoidsColorMix);
+  if (cbBoidsColorMix) syncBoidsColorMix();
+  const syncBoidsBfsKinetic = () => {
+    engine.setBoidsBfsKinetic(cbBoidsBfsKinetic.checked);
+  };
+  cbBoidsBfsKinetic?.addEventListener('change', syncBoidsBfsKinetic);
+  if (cbBoidsBfsKinetic) syncBoidsBfsKinetic();
+  const syncBoidsZeroMean = () => {
+    engine.setBoidsZeroMean(cbBoidsZeroMean.checked);
+  };
+  cbBoidsZeroMean?.addEventListener('change', syncBoidsZeroMean);
+  if (cbBoidsZeroMean) syncBoidsZeroMean();
+  syncBoidsUI();
+
   const syncColorSpace = (redraw: boolean) => {
     const sp = (Number(selectColorSpace.value) === 1 ? 1 : 0) as 0 | 1;
     engine.setColorSpace(sp);
@@ -988,6 +1241,14 @@ async function boot() {
   sliderMergeCos.addEventListener('input', syncMergeCos);
   syncMergeCos();
 
+  const syncColorZ = () => {
+    const v = expColorZScale(Number(sliderColorZ.value));
+    valColorZ.textContent = fmtColorZScale(v);
+    engine.setColorZScale(v);
+  };
+  sliderColorZ.addEventListener('input', syncColorZ);
+  syncColorZ();
+
   const syncRefractLen = () => {
     const v = expRefractLen(Number(sliderRefractLen.value));
     valRefractLen.textContent = `${v.toFixed(1)} q`;
@@ -1019,6 +1280,15 @@ async function boot() {
   };
   sliderBlendLen.addEventListener('input', syncBlendLen);
   syncBlendLen();
+
+  const syncMixGuard = () => {
+    const mask = (cbMixGuardLen?.checked ? 1 : 0) | (cbMixGuardDe?.checked ? 2 : 0);
+    engine.setMixGuard(mask);
+    if (rowMixLen) rowMixLen.hidden = (mask & 1) === 0;
+  };
+  cbMixGuardLen?.addEventListener('change', syncMixGuard);
+  cbMixGuardDe?.addEventListener('change', syncMixGuard);
+  syncMixGuard();
 
   const syncMixLen = () => {
     const v = expBlendLen(Number(sliderMixLen.value));
@@ -1143,6 +1413,20 @@ async function boot() {
   const cbEdges = bindLayer('layer-edges', 'edges');
   const cbMesh = bindLayer('layer-mesh', 'controlNet');
 
+  const sliderLineWidth = document.getElementById('slider-line-width') as HTMLInputElement;
+  const valLineWidth = document.getElementById('val-line-width') as HTMLElement;
+  const syncLineWidthUI = () => {
+    const lw = Math.max(0.25, Math.min(15.0, settings.lineWidth));
+    sliderLineWidth.value = String(Math.round(lw * 100));
+    valLineWidth.textContent = `${(lw * 2.0).toFixed(1)} px`;
+  };
+  sliderLineWidth.addEventListener('input', () => {
+    settings.lineWidth = Math.max(0.25, Math.min(15.0, Number(sliderLineWidth.value) / 100.0));
+    syncLineWidthUI();
+    markDirty(false);
+  });
+  syncLineWidthUI();
+
   const btnProjPlanar = document.getElementById('proj-planar') as HTMLButtonElement;
   const btnProjLogPolar = document.getElementById('proj-log-polar') as HTMLButtonElement;
   const logPolarControls = document.getElementById('log-polar-controls') as HTMLDivElement;
@@ -1229,7 +1513,14 @@ async function boot() {
 
   const uploadPreparedMesh = (target: FemtonRenderer) => {
     const frame = engine.getPreparedFrame();
-    target.uploadMesh(frame.surfaceBytes, frame.surfaceVertexCount, frame.edgesBytes, frame.edgesVertexCount);
+    target.uploadMesh(
+      frame.surfaceBytes,
+      frame.surfaceVertexCount,
+      frame.edgesBytes,
+      frame.edgesVertexCount,
+      frame.contourBytes,
+      frame.contourCount
+    );
   };
 
   const updateDisplayMesh = () => {
@@ -1463,14 +1754,17 @@ async function boot() {
           mix: cbProcMix.checked,
         },
         save_frames: cbSaveFrames.checked,
+        run_frames: getRunFramesLimit(),
         png_size: pngSize.checkValidity() ? pngSize.valueAsNumber : 1080,
         contour_delta_e: roundNum(engine.getColorDistTh(), 4),
         merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
         merge_cos: roundNum(engine.getMergeCosThresh(), 6),
         ev_quant_scale: roundNum(engine.getEvQuantScale(), 4),
+        color_z_q: roundNum(engine.getColorZScale(), 4),
         refract_q: roundNum(engine.getRefractLen(), 4),
         min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
         mix_q: roundNum(engine.getMixLen(), 4),
+        mix_guard: mixGuardToString(engine.getMixGuard()),
         automata_ngh: engine.getAutomataNgh(),
         automata_ngh2: engine.getAutomataNgh2(),
         automata_v3_1: roundNum(engine.getAutomataV3_1(), 4),
@@ -1484,6 +1778,23 @@ async function boot() {
         automata_radial_falloff: roundNum(engine.getAutomataRadialFalloff(), 4),
         automata_drift_x: roundNum(engine.getAutomataDriftX(), 4),
         automata_drift_y: roundNum(engine.getAutomataDriftY(), 4),
+        boids_mode: engine.getBoidsMode(),
+        boids_n: boidsCount,
+        boids_m: engine.getBoidsM(),
+        boids_speed: roundNum(engine.getBoidsSpeed(), 4),
+        boids_align: roundNum(engine.getBoidsAlign(), 4),
+        boids_cohesion: roundNum(engine.getBoidsCohesion(), 4),
+        boids_separation: roundNum(engine.getBoidsSeparation(), 4),
+        boids_sep_r: roundNum(engine.getBoidsSepR(), 4),
+        boids_delaunay: boidsDelaunayToString(engine.getBoidsDelaunay()),
+        boids_nbr_mode: boidsNbrModeToString(engine.getBoidsNbrMode()),
+        boids_tie_mode: boidsTieModeToString(engine.getBoidsTieMode()),
+        boids_refract: engine.getBoidsRefract(),
+        boids_decimate: engine.getBoidsDecimate(),
+        boids_sederberg: engine.getBoidsSederberg(),
+        boids_color_mix: engine.getBoidsColorMix(),
+        boids_bfs_kinetic: engine.getBoidsBfsKinetic(),
+        boids_zero_mean: engine.getBoidsZeroMean(),
       },
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
@@ -1696,6 +2007,10 @@ async function boot() {
         if (!t.save_frames) pendingSaveFrame = false;
         syncRunUI();
       }
+      if (typeof t.run_frames === 'number' && Number.isFinite(t.run_frames) && t.run_frames >= 0) {
+        inputRunFrames.value = String(Math.floor(t.run_frames));
+        syncRunUI();
+      }
       if (typeof t.contour_delta_e === 'number' && Number.isFinite(t.contour_delta_e)) {
         const v = Math.max(0, Math.min(260, t.contour_delta_e));
         sliderContourCol.value = String(invColorThreshold(v));
@@ -1721,6 +2036,12 @@ async function boot() {
         valEvQuant.textContent = `${v.toFixed(2)}×`;
         engine.setEvQuantScale(v);
       }
+      if (typeof t.color_z_q === 'number' && Number.isFinite(t.color_z_q)) {
+        const v = Math.max(0.01, Math.min(500, t.color_z_q));
+        sliderColorZ.value = String(invColorZScale(v));
+        valColorZ.textContent = fmtColorZScale(v);
+        engine.setColorZScale(v);
+      }
       const refractQ = typeof t.refract_q === 'number' && Number.isFinite(t.refract_q)
         ? t.refract_q
         : (typeof t.refract_len_px === 'number' && Number.isFinite(t.refract_len_px) ? t.refract_len_px * 5.0 : undefined);
@@ -1745,6 +2066,12 @@ async function boot() {
         sliderMixLen.value = String(invBlendLen(v));
         valMixLen.textContent = `${v.toFixed(1)} q`;
         engine.setMixLen(v);
+      }
+      const mg = parseMixGuard(t.mix_guard);
+      if (mg !== undefined) {
+        cbMixGuardLen.checked = (mg & 1) !== 0;
+        cbMixGuardDe.checked = (mg & 2) !== 0;
+        syncMixGuard();
       }
       if (typeof t.automata_ngh === 'number' && Number.isFinite(t.automata_ngh)) {
         const v = Math.max(1, Math.min(64, Math.round(t.automata_ngh)));
@@ -1838,6 +2165,89 @@ async function boot() {
         valAutoDriftY.textContent = `${v.toFixed(2)} q`;
         engine.setAutomataDriftY(v);
       }
+      if (typeof t.boids_n === 'number' && Number.isFinite(t.boids_n)) {
+        boidsCount = Math.max(0, Math.min(1600, Math.round(t.boids_n)));
+        syncTorusGenUI();
+      }
+      if (typeof t.boids_m === 'number' && Number.isFinite(t.boids_m)) {
+        const v = Math.max(1, Math.min(30, Math.round(t.boids_m)));
+        sliderBoidsM.value = String(v);
+        valBoidsM.textContent = String(v);
+        engine.setBoidsM(v);
+      }
+      if (typeof t.boids_speed === 'number' && Number.isFinite(t.boids_speed)) {
+        const v = Math.max(0, Math.min(30, t.boids_speed));
+        sliderBoidsSpeed.value = String(Math.max(0, Math.min(15000, Math.round(v * 1000))));
+        valBoidsSpeed.textContent = `${v.toFixed(1)} q`;
+        engine.setBoidsSpeed(v);
+      }
+      if (typeof t.boids_align === 'number' && Number.isFinite(t.boids_align)) {
+        const v = Math.max(0, Math.min(5, t.boids_align));
+        sliderBoidsAlign.value = String(Math.min(3000, Math.round(v * 1000)));
+        valBoidsAlign.textContent = v.toFixed(2);
+        engine.setBoidsAlign(v);
+      }
+      if (typeof t.boids_cohesion === 'number' && Number.isFinite(t.boids_cohesion)) {
+        const v = Math.max(0, Math.min(5, t.boids_cohesion));
+        sliderBoidsCohesion.value = String(Math.min(3000, Math.round(v * 1000)));
+        valBoidsCohesion.textContent = v.toFixed(2);
+        engine.setBoidsCohesion(v);
+      }
+      if (typeof t.boids_separation === 'number' && Number.isFinite(t.boids_separation)) {
+        const v = Math.max(0, Math.min(5, t.boids_separation));
+        sliderBoidsSeparation.value = String(Math.min(3000, Math.round(v * 1000)));
+        valBoidsSeparation.textContent = v.toFixed(2);
+        engine.setBoidsSeparation(v);
+      }
+      if (typeof t.boids_sep_r === 'number' && Number.isFinite(t.boids_sep_r)) {
+        const v = Math.max(0.05, Math.min(3, t.boids_sep_r));
+        sliderBoidsSepR.value = String(Math.max(100, Math.min(2000, Math.round(v * 1000))));
+        valBoidsSepR.textContent = `${v.toFixed(2)}×`;
+        engine.setBoidsSepR(v);
+      }
+      const bd = parseBoidsDelaunay(t.boids_delaunay);
+      if (bd !== undefined) {
+        selectBoidsDelaunay.value = String(bd);
+        engine.setBoidsDelaunay(bd);
+      }
+      const bn = parseBoidsNbrMode(t.boids_nbr_mode);
+      if (bn !== undefined) {
+        selectBoidsNbr.value = String(bn);
+        engine.setBoidsNbrMode(bn);
+      }
+      const bt = parseBoidsTieMode(t.boids_tie_mode);
+      if (bt !== undefined) {
+        selectBoidsTie.value = String(bt);
+        engine.setBoidsTieMode(bt);
+      }
+      if (typeof t.boids_refract === 'boolean') {
+        cbBoidsRefract.checked = t.boids_refract;
+        engine.setBoidsRefract(t.boids_refract);
+      }
+      if (typeof t.boids_decimate === 'boolean') {
+        cbBoidsDecimate.checked = t.boids_decimate;
+        engine.setBoidsDecimate(t.boids_decimate);
+      }
+      if (typeof t.boids_sederberg === 'boolean') {
+        cbBoidsSederberg.checked = t.boids_sederberg;
+        engine.setBoidsSederberg(t.boids_sederberg);
+      }
+      if (typeof t.boids_color_mix === 'boolean') {
+        cbBoidsColorMix.checked = t.boids_color_mix;
+        engine.setBoidsColorMix(t.boids_color_mix);
+      }
+      if (typeof t.boids_bfs_kinetic === 'boolean') {
+        cbBoidsBfsKinetic.checked = t.boids_bfs_kinetic;
+        engine.setBoidsBfsKinetic(t.boids_bfs_kinetic);
+      }
+      if (typeof t.boids_zero_mean === 'boolean') {
+        cbBoidsZeroMean.checked = t.boids_zero_mean;
+        engine.setBoidsZeroMean(t.boids_zero_mean);
+      }
+      if (typeof t.boids_mode === 'boolean') {
+        engine.setBoidsMode(t.boids_mode);
+        syncBoidsUI();
+      }
     }
 
     // 4. Layers
@@ -1883,7 +2293,8 @@ async function boot() {
         settings.gaussianSize = Math.max(1, Math.min(30, l.blur_size));
       }
       if (typeof l.line_width === 'number' && Number.isFinite(l.line_width) && l.line_width > 0) {
-        settings.lineWidth = l.line_width;
+        settings.lineWidth = Math.max(0.25, Math.min(15.0, l.line_width));
+        syncLineWidthUI();
       }
       if (typeof l.point_size === 'number' && Number.isFinite(l.point_size) && l.point_size > 0) {
         settings.pointSize = l.point_size;
@@ -2222,6 +2633,14 @@ async function boot() {
           const iter = engine.getIterationCount();
           saveCurrentCanvasFrame(iter).finally(() => {
             savingFrame = false;
+            const limit = getRunFramesLimit();
+            if (autoIterate && limit > 0 && savedFramesInRun >= limit) {
+              autoIterate = false;
+              pendingSaveFrame = false;
+              syncRunUI();
+              if (statusHint) statusHint.textContent = `Completed ${savedFramesInRun} frames (${currentRunId})`;
+              return;
+            }
             if ((autoIterate || pendingSaveFrame || frameNeedsRender) && isBgStalled(performance.now())) {
               scheduleBgPump();
             }
@@ -2237,9 +2656,17 @@ async function boot() {
       ) {
         lastAutoMs = now;
         engine.automata();
+        runStepsInRun++;
         markDirty(true);
         if (cbSaveFrames.checked) {
           pendingSaveFrame = true;
+        } else {
+          const limit = getRunFramesLimit();
+          if (limit > 0 && runStepsInRun >= limit) {
+            autoIterate = false;
+            if (statusHint) statusHint.textContent = `Completed ${runStepsInRun} frames`;
+          }
+          syncRunUI();
         }
       }
     } finally {

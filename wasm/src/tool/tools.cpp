@@ -108,7 +108,7 @@ void Brush::blend()
         }
     }
     // Splitting edges adds nodes. Process only the original brush footprint.
-    for (auto n : touched) com->blend_flat(*n, blend_q);
+    for (auto n : touched) com->blend(*n, blend_q);
 }
 
 void Brush::mix()

@@ -33,20 +33,34 @@ struct EdgeVertex {
     float nw[3];          // offset 84
 }; // 96 bytes
 
+struct ContourSegment {
+    float p0[2];          // offset 0  (start node world pos)
+    float p1[2];          // offset 8  (end node world pos)
+    float a0;             // offset 16 (alpha at p0: 1.0 if e->w > 0 else 0.0)
+    float a1;             // offset 20 (alpha at p1: 1.0 if e->j->w > 0 else 0.0)
+    uint32_t c0;          // offset 24 (packed RGB8 shared color at p0)
+    uint32_t c1;          // offset 28 (packed RGB8 shared color at p1)
+    uint32_t id;          // offset 32 (tri_id for FBO id attachment)
+}; // 36 bytes
+
 static_assert(sizeof(SurfaceVertex) == 72, "SurfaceVertex must be 72 bytes");
 static_assert(sizeof(EdgeVertex) == 96, "EdgeVertex must be 96 bytes");
+static_assert(sizeof(ContourSegment) == 36, "ContourSegment must be 36 bytes");
 
 static std::vector<SurfaceVertex> g_surface_buf;
 static std::vector<EdgeVertex> g_edges_buf;
+static std::vector<ContourSegment> g_contour_buf;
 static std::vector<uint8_t> g_export_buf;
 static int g_tool_id = 0; // 0=brush, 1=pincers, 2=camera, 3=colorpicker
 static double g_merge_cos_thresh = 0.996;
 static double g_merge_color_dist_th = 3.0;
 static double g_color_dist_th = 3.0;
 static double g_ev_quant_scale = 1.0;
+static double g_color_z_q = 5.0; // multiples of ev_quant for 3-channel normal zscale
 static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
 static double g_min_edge_q = 0.5; // multiples of ev_quant
-static double g_mix_q = 30.0;     // multiples of ev_quant for automata color-rule bleed bound
+static double g_mix_q = 30.0;     // multiples of ev_quant for mix_guard length split (bit 0)
+static int g_mix_guard = 1;       // bitmask: 1=length split, 2=merge_delta_E clamp (0=none, 3=both)
 static int g_automata_ngh = 4;
 static int g_automata_ngh2 = 40;
 static double g_automata_v3_1 = 2.2;
@@ -72,6 +86,22 @@ static bool g_do_sederberg = false;
 static bool g_do_mix = false;
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
 static int g_automata_line_pred = 0; // 0=Directed(line), 1=Quasi, 2=Full
+static bool g_boids_mode = false;
+static int g_boids_m = 7;
+static double g_boids_speed = 4.0;
+static double g_boids_align = 1.0;
+static double g_boids_cohesion = 0.8;
+static double g_boids_separation = 1.5;
+static double g_boids_sep_r = 0.7;
+static int g_boids_delaunay = 1; // 0=unconstrained, 1=constrained, 2=off
+static int g_boids_nbr_mode = 2; // 0=all, 1=directed e->line(), 2=directed !e->line()
+static int g_boids_tie_mode = 0; // 0=velocity (n->v), 1=consensus (avg e->v), 2=shortest Euclidean
+static bool g_boids_refract = true;
+static bool g_boids_decimate = true;
+static bool g_boids_sederberg = false;
+static bool g_boids_color_mix = true;
+static bool g_boids_bfs_kinetic = true;
+static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
 static double g_line_blend_3 = 0.10;
@@ -87,9 +117,11 @@ static void apply_complex_params(Complex* c) {
     c->merge_cos_thresh = g_merge_cos_thresh;
     c->merge_color_dist_th = g_merge_color_dist_th;
     c->ev_quant_scale = g_ev_quant_scale;
+    c->color_z_q = g_color_z_q;
     c->refract_q = g_refract_q;
     c->min_edge_q = g_min_edge_q;
     c->mix_q = g_mix_q;
+    c->mix_guard = g_mix_guard;
     c->automata_ngh = g_automata_ngh;
     c->automata_ngh2 = g_automata_ngh2;
     c->automata_v3_1 = g_automata_v3_1;
@@ -125,6 +157,22 @@ static void apply_complex_params(Complex* c) {
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
     c->automata_line_pred = g_automata_line_pred;
+    c->boids_mode = g_boids_mode;
+    c->boids_m = g_boids_m;
+    c->boids_speed = g_boids_speed;
+    c->boids_align = g_boids_align;
+    c->boids_cohesion = g_boids_cohesion;
+    c->boids_separation = g_boids_separation;
+    c->boids_sep_r = g_boids_sep_r;
+    c->boids_delaunay = g_boids_delaunay;
+    c->boids_nbr_mode = g_boids_nbr_mode;
+    c->boids_tie_mode = g_boids_tie_mode;
+    c->boids_refract = g_boids_refract;
+    c->boids_decimate = g_boids_decimate;
+    c->boids_sederberg = g_boids_sederberg;
+    c->boids_color_mix = g_boids_color_mix;
+    c->boids_bfs_kinetic = g_boids_bfs_kinetic;
+    c->boids_zero_mean = g_boids_zero_mean;
 }
 
 static void init_minimal_canvas() {
@@ -763,6 +811,197 @@ int femton_get_automata_line_pred() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_mode(int enabled) {
+    g_boids_mode = (enabled != 0);
+    if (com) com->boids_mode = g_boids_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_mode() {
+    return (com ? com->boids_mode : g_boids_mode) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_m(int m) {
+    if (m < 1) m = 1;
+    if (m > 64) m = 64;
+    g_boids_m = m;
+    if (com) com->boids_m = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_m() {
+    return com ? com->boids_m : g_boids_m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_speed(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 30.0) v = 30.0;
+    g_boids_speed = v;
+    if (com) com->boids_speed = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_speed() {
+    return com ? com->boids_speed : g_boids_speed;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_align(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 5.0) v = 5.0;
+    g_boids_align = v;
+    if (com) com->boids_align = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_align() {
+    return com ? com->boids_align : g_boids_align;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_cohesion(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 5.0) v = 5.0;
+    g_boids_cohesion = v;
+    if (com) com->boids_cohesion = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_cohesion() {
+    return com ? com->boids_cohesion : g_boids_cohesion;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_separation(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 5.0) v = 5.0;
+    g_boids_separation = v;
+    if (com) com->boids_separation = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_separation() {
+    return com ? com->boids_separation : g_boids_separation;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_sep_r(double v) {
+    if (v < 0.05) v = 0.05;
+    if (v > 3.0) v = 3.0;
+    g_boids_sep_r = v;
+    if (com) com->boids_sep_r = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_sep_r() {
+    return com ? com->boids_sep_r : g_boids_sep_r;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_delaunay(int mode) {
+    if (mode < 0 || mode > 2) mode = 1;
+    g_boids_delaunay = mode;
+    if (com) com->boids_delaunay = mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_delaunay() {
+    return com ? com->boids_delaunay : g_boids_delaunay;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_nbr_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 0;
+    g_boids_nbr_mode = mode;
+    if (com) com->boids_nbr_mode = g_boids_nbr_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_nbr_mode() {
+    return com ? com->boids_nbr_mode : g_boids_nbr_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_tie_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 0;
+    g_boids_tie_mode = mode;
+    if (com) com->boids_tie_mode = g_boids_tie_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_tie_mode() {
+    return com ? com->boids_tie_mode : g_boids_tie_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_refract(int enabled) {
+    g_boids_refract = (enabled != 0);
+    if (com) com->boids_refract = g_boids_refract;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_refract() {
+    return (com ? com->boids_refract : g_boids_refract) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_decimate(int enabled) {
+    g_boids_decimate = (enabled != 0);
+    if (com) com->boids_decimate = g_boids_decimate;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_decimate() {
+    return (com ? com->boids_decimate : g_boids_decimate) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_sederberg(int enabled) {
+    g_boids_sederberg = (enabled != 0);
+    if (com) com->boids_sederberg = g_boids_sederberg;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_sederberg() {
+    return (com ? com->boids_sederberg : g_boids_sederberg) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_color_mix(int enabled) {
+    g_boids_color_mix = (enabled != 0);
+    if (com) com->boids_color_mix = g_boids_color_mix;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_color_mix() {
+    return (com ? com->boids_color_mix : g_boids_color_mix) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_bfs_kinetic(int enabled) {
+    g_boids_bfs_kinetic = (enabled != 0);
+    if (com) com->boids_bfs_kinetic = g_boids_bfs_kinetic;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_bfs_kinetic() {
+    return (com ? com->boids_bfs_kinetic : g_boids_bfs_kinetic) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_zero_mean(int enabled) {
+    g_boids_zero_mean = (enabled != 0);
+    if (com) com->boids_zero_mean = g_boids_zero_mean;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_zero_mean() {
+    return (com ? com->boids_zero_mean : g_boids_zero_mean) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_purge() {
     if (!com) return;
     com->color_to_line();
@@ -832,6 +1071,19 @@ double femton_get_ev_quant_scale() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_color_z_scale(double v) {
+    if (v < 0.01) v = 0.01;
+    if (v > 500.0) v = 500.0;
+    g_color_z_q = v;
+    if (com) com->color_z_q = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_color_z_scale() {
+    return com ? com->color_z_q : g_color_z_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_refract_len(double v) {
     if (v < 0.2) v = 0.2;
     if (v > 200.0) v = 200.0;
@@ -886,6 +1138,17 @@ void femton_set_mix_len(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_mix_len() {
     return com ? com->mix_q : g_mix_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_mix_guard(int mask) {
+    g_mix_guard = mask & 3;
+    if (com) com->mix_guard = g_mix_guard;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_mix_guard() {
+    return com ? com->mix_guard : g_mix_guard;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1076,6 +1339,7 @@ void femton_prepare_frame() {
 
     g_surface_buf.clear();
     g_edges_buf.clear();
+    g_contour_buf.clear();
 
     double curt = interpolate_move ? com->curt : manual_curt;
 
@@ -1128,6 +1392,95 @@ void femton_prepare_frame() {
             t.eb().j ? (float)t.eb().j->w : 0.0f,
             t.ec().j ? (float)t.ec().j->w : 0.0f
         };
+
+        auto pack_rgb = [](Col const& c) -> uint32_t {
+            uint32_t r = (uint32_t)std::max(0, std::min(255, (int)std::lround(c.r * 255.0)));
+            uint32_t g = (uint32_t)std::max(0, std::min(255, (int)std::lround(c.g * 255.0)));
+            uint32_t b = (uint32_t)std::max(0, std::min(255, (int)std::lround(c.b * 255.0)));
+            return r | (g << 8) | (b << 16);
+        };
+        auto shared_edge_cols = [&](Edge const* e, uint32_t& out0, uint32_t& out1) {
+            Col c0, c1;
+            bool has_twin = (e->j && e->j->t && e->j->t->type != Tri::Padding);
+            if (g_color_render_mode == 1) {
+                if (has_twin) {
+                    c0 = (e->c + e->j->nxt->c) * 0.5;
+                    c1 = (e->nxt->c + e->j->c) * 0.5;
+                } else {
+                    c0 = e->c;
+                    c1 = e->nxt->c;
+                }
+            } else if (g_color_render_mode == 2) {
+                Col avg = has_twin ? (e->t->color + e->j->t->color) * 0.5 : e->t->color;
+                c0 = c1 = avg;
+            } else {
+                c0 = e->n->color;
+                c1 = e->nxt->n->color;
+            }
+            out0 = pack_rgb(c0);
+            out1 = pack_rgb(c1);
+        };
+        Edge const* tri_edges[3] = { &t.ea(), &t.eb(), &t.ec() };
+        for (int ei = 0; ei < 3; ++ei) {
+            Edge const* e = tri_edges[ei];
+            bool has_twin = (e->j && e->j->t && e->j->t->type != Tri::Padding);
+            // Emit each undirected active contour edge exactly once
+            if (has_twin && reinterpret_cast<uintptr_t>(e) > reinterpret_cast<uintptr_t>(e->j)) {
+                continue;
+            }
+            float w0 = (float)e->w;
+            float w1 = has_twin ? (float)e->j->w : 0.0f;
+            if (w0 <= 0.0f && w1 <= 0.0f) continue;
+
+            uint32_t c0 = 0, c1 = 0;
+            shared_edge_cols(e, c0, c1);
+
+            Vec2 ep0 = e->n->ppcp(curt);
+            Vec2 ep1 = e->nxt->n->ppcp(curt);
+            if (com->torus_mode) {
+                ep1.x += (double)e->sx * (double)com->period_x;
+                ep1.y += (double)e->sy * (double)com->period_y;
+            }
+
+            float a0 = (w0 > 0.0f) ? 1.0f : 0.0f;
+            float a1 = (w1 > 0.0f) ? 1.0f : 0.0f;
+            auto emit_seg = [&](Vec2 const& a, Vec2 const& b) {
+                ContourSegment cs;
+                cs.p0[0] = (float)a.x; cs.p0[1] = (float)a.y;
+                cs.p1[0] = (float)b.x; cs.p1[1] = (float)b.y;
+                cs.a0 = a0;
+                cs.a1 = a1;
+                cs.c0 = c0;
+                cs.c1 = c1;
+                cs.id = t.id;
+                g_contour_buf.push_back(cs);
+            };
+
+            if (!com->torus_mode) {
+                emit_seg(ep0, ep1);
+            } else {
+                double cx = (double)com->canvas().x;
+                double cy = (double)com->canvas().y;
+                double W = (double)com->period_x;
+                double H = (double)com->period_y;
+                // Include a seam margin so thick round capsules near the torus border wrap seamlessly
+                double margin = 0.06 * std::max(W, H);
+                double minX = std::min(ep0.x, ep1.x);
+                double maxX = std::max(ep0.x, ep1.x);
+                double minY = std::min(ep0.y, ep1.y);
+                double maxY = std::max(ep0.y, ep1.y);
+                for (int ox = -1; ox <= 1; ++ox) {
+                    double sx = ox * W;
+                    if (maxX + sx < -cx - margin || minX + sx > cx + margin) continue;
+                    for (int oy = -1; oy <= 1; ++oy) {
+                        double sy = oy * H;
+                        if (maxY + sy < -cy - margin || minY + sy > cy + margin) continue;
+                        Vec2 off(sx, sy);
+                        emit_seg(ep0 + off, ep1 + off);
+                    }
+                }
+            }
+        }
 
         auto emit_tri = [&](Vec2 const& pa, Vec2 const& pb, Vec2 const& pc) {
             auto push_sv = [&](uint32_t nid, Vec2 const& p, Col const& nccol, Col const& edgecol, double w, double ctrst, uint32_t lbl, Vec2 const& g) {
@@ -1216,6 +1569,16 @@ int femton_get_edges_vertex_count() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+const void* femton_get_contour_seg_ptr() {
+    return g_contour_buf.empty() ? nullptr : g_contour_buf.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_contour_seg_count() {
+    return (int)g_contour_buf.size();
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_get_stats(int* out2) {
     int n_cnt = 0, t_cnt = 0;
     if (com) {
@@ -1275,6 +1638,38 @@ int femton_new_bw_torus(int hourglass) {
     com->color_to_line();
     com->purge();
     com->color_to_line();
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_new_boids_torus(int count) {
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
+    Complex* new_com = Complex::create_black_grid_torus(count < 16 ? 1 : 4);
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    apply_complex_params(com);
+    com->populate_boids_random(count, g_sphere_seed);
+    selecttool.reset();
+    femton_reset_view();
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_new_khalimsky_torus(int count) {
+    Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
+    Complex* new_com = Complex::create_khalimsky_torus(count, g_sphere_seed);
+    if (!new_com) return 0;
+    delete com;
+    com = new_com;
+    com->move_mode = prev_mode;
+    apply_complex_params(com);
+    com->init_boids_velocities();
     selecttool.reset();
     femton_reset_view();
     request_redraw();

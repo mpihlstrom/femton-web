@@ -74,7 +74,6 @@ struct Core {
     static void remove(Edge* e);
 
     static bool remove_star(Node* n);
-    static void inherit_collapse_color(Edge* e, Node* moving, Node* target);
     static double crossing_lambda(Edge const* e_DE, Node const* C, int8_t c_sx, int8_t c_sy, double tau = -1.0);
     static void iflip(Edge* e);
     static void oflip(Edge* e, double tau = -1.0);

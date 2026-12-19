@@ -138,6 +138,38 @@ interface FemtonWasmModule {
   _femton_get_tip_mode(): number;
   _femton_set_automata_line_pred(pred: number): void;
   _femton_get_automata_line_pred(): number;
+  _femton_set_boids_mode(enabled: number): void;
+  _femton_get_boids_mode(): number;
+  _femton_set_boids_m(m: number): void;
+  _femton_get_boids_m(): number;
+  _femton_set_boids_speed(v: number): void;
+  _femton_get_boids_speed(): number;
+  _femton_set_boids_align(v: number): void;
+  _femton_get_boids_align(): number;
+  _femton_set_boids_cohesion(v: number): void;
+  _femton_get_boids_cohesion(): number;
+  _femton_set_boids_separation(v: number): void;
+  _femton_get_boids_separation(): number;
+  _femton_set_boids_sep_r(v: number): void;
+  _femton_get_boids_sep_r(): number;
+  _femton_set_boids_delaunay(mode: number): void;
+  _femton_get_boids_delaunay(): number;
+  _femton_set_boids_nbr_mode(mode: number): void;
+  _femton_get_boids_nbr_mode(): number;
+  _femton_set_boids_tie_mode(mode: number): void;
+  _femton_get_boids_tie_mode(): number;
+  _femton_set_boids_refract(enabled: number): void;
+  _femton_get_boids_refract(): number;
+  _femton_set_boids_decimate(enabled: number): void;
+  _femton_get_boids_decimate(): number;
+  _femton_set_boids_sederberg(enabled: number): void;
+  _femton_get_boids_sederberg(): number;
+  _femton_set_boids_color_mix(enabled: number): void;
+  _femton_get_boids_color_mix(): number;
+  _femton_set_boids_bfs_kinetic(enabled: number): void;
+  _femton_get_boids_bfs_kinetic(): number;
+  _femton_set_boids_zero_mean(enabled: number): void;
+  _femton_get_boids_zero_mean(): number;
   _femton_purge(): void;
   _femton_set_merge_cos_thresh(v: number): void;
   _femton_get_merge_cos_thresh(): number;
@@ -147,6 +179,8 @@ interface FemtonWasmModule {
   _femton_get_color_dist_th(): number;
   _femton_set_ev_quant_scale(v: number): void;
   _femton_get_ev_quant_scale(): number;
+  _femton_set_color_z_scale(v: number): void;
+  _femton_get_color_z_scale(): number;
   _femton_set_refract_len(v: number): void;
   _femton_get_refract_len(): number;
   _femton_set_min_edge_len(v: number): void;
@@ -155,6 +189,8 @@ interface FemtonWasmModule {
   _femton_get_blend_len(): number;
   _femton_set_mix_len(v: number): void;
   _femton_get_mix_len(): number;
+  _femton_set_mix_guard(mode: number): void;
+  _femton_get_mix_guard(): number;
   _femton_set_automata_ngh(v: number): void;
   _femton_get_automata_ngh(): number;
   _femton_set_automata_ngh2(v: number): void;
@@ -189,6 +225,8 @@ interface FemtonWasmModule {
   _femton_get_surface_vertex_count(): number;
   _femton_get_edges_ptr(): number;
   _femton_get_edges_vertex_count(): number;
+  _femton_get_contour_seg_ptr(): number;
+  _femton_get_contour_seg_count(): number;
   _femton_get_stats(outPtr: number): void;
 
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
@@ -199,10 +237,13 @@ interface FemtonWasmModule {
   _femton_stitch_to_torus(): number;
   _femton_new_octave_torus(octaves: number, cols: number): number;
   _femton_new_bw_torus(subdivide: number): number;
+  _femton_new_boids_torus(count: number): number;
+  _femton_new_khalimsky_torus(count: number): number;
 }
 
 export const SURFACE_VERTEX_STRIDE = 72;
 export const EDGE_VERTEX_STRIDE = 96;
+export const CONTOUR_SEG_STRIDE = 36;
 
 export class FemtonEngine {
   private mod: FemtonWasmModule;
@@ -540,6 +581,134 @@ export class FemtonEngine {
     return this.mod._femton_get_automata_line_pred() as 0 | 1 | 2;
   }
 
+  setBoidsMode(enabled: boolean): void {
+    this.mod._femton_set_boids_mode(enabled ? 1 : 0);
+  }
+
+  getBoidsMode(): boolean {
+    return this.mod._femton_get_boids_mode() !== 0;
+  }
+
+  setBoidsM(m: number): void {
+    this.mod._femton_set_boids_m(m);
+  }
+
+  getBoidsM(): number {
+    return this.mod._femton_get_boids_m();
+  }
+
+  setBoidsSpeed(v: number): void {
+    this.mod._femton_set_boids_speed(v);
+  }
+
+  getBoidsSpeed(): number {
+    return this.mod._femton_get_boids_speed();
+  }
+
+  setBoidsAlign(v: number): void {
+    this.mod._femton_set_boids_align(v);
+  }
+
+  getBoidsAlign(): number {
+    return this.mod._femton_get_boids_align();
+  }
+
+  setBoidsCohesion(v: number): void {
+    this.mod._femton_set_boids_cohesion(v);
+  }
+
+  getBoidsCohesion(): number {
+    return this.mod._femton_get_boids_cohesion();
+  }
+
+  setBoidsSeparation(v: number): void {
+    this.mod._femton_set_boids_separation(v);
+  }
+
+  getBoidsSeparation(): number {
+    return this.mod._femton_get_boids_separation();
+  }
+
+  setBoidsSepR(v: number): void {
+    this.mod._femton_set_boids_sep_r(v);
+  }
+
+  getBoidsSepR(): number {
+    return this.mod._femton_get_boids_sep_r();
+  }
+
+  setBoidsDelaunay(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_boids_delaunay(mode);
+  }
+
+  getBoidsDelaunay(): 0 | 1 | 2 {
+    return this.mod._femton_get_boids_delaunay() as 0 | 1 | 2;
+  }
+
+  setBoidsNbrMode(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_boids_nbr_mode(mode);
+  }
+
+  getBoidsNbrMode(): 0 | 1 | 2 {
+    return this.mod._femton_get_boids_nbr_mode() as 0 | 1 | 2;
+  }
+
+  setBoidsTieMode(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_boids_tie_mode(mode);
+  }
+
+  getBoidsTieMode(): 0 | 1 | 2 {
+    return this.mod._femton_get_boids_tie_mode() as 0 | 1 | 2;
+  }
+
+  setBoidsRefract(enabled: boolean): void {
+    this.mod._femton_set_boids_refract(enabled ? 1 : 0);
+  }
+
+  getBoidsRefract(): boolean {
+    return this.mod._femton_get_boids_refract() !== 0;
+  }
+
+  setBoidsDecimate(enabled: boolean): void {
+    this.mod._femton_set_boids_decimate(enabled ? 1 : 0);
+  }
+
+  getBoidsDecimate(): boolean {
+    return this.mod._femton_get_boids_decimate() !== 0;
+  }
+
+  setBoidsSederberg(enabled: boolean): void {
+    this.mod._femton_set_boids_sederberg(enabled ? 1 : 0);
+  }
+
+  getBoidsSederberg(): boolean {
+    return this.mod._femton_get_boids_sederberg() !== 0;
+  }
+
+  setBoidsColorMix(enabled: boolean): void {
+    this.mod._femton_set_boids_color_mix(enabled ? 1 : 0);
+  }
+
+  getBoidsColorMix(): boolean {
+    return this.mod._femton_get_boids_color_mix() !== 0;
+  }
+
+  setBoidsBfsKinetic(enabled: boolean): void {
+    this.mod._femton_set_boids_bfs_kinetic(enabled ? 1 : 0);
+  }
+
+  getBoidsBfsKinetic(): boolean {
+    return this.mod._femton_get_boids_bfs_kinetic() !== 0;
+  }
+
+  setBoidsZeroMean(enabled: boolean): void {
+    this.mod._femton_set_boids_zero_mean(enabled ? 1 : 0);
+  }
+
+  getBoidsZeroMean(): boolean {
+    return this.mod._femton_get_boids_zero_mean() !== 0;
+  }
+
   purge(): void {
     this.mod._femton_purge();
   }
@@ -576,6 +745,14 @@ export class FemtonEngine {
     return this.mod._femton_get_ev_quant_scale();
   }
 
+  setColorZScale(v: number): void {
+    this.mod._femton_set_color_z_scale(v);
+  }
+
+  getColorZScale(): number {
+    return this.mod._femton_get_color_z_scale();
+  }
+
   setRefractLen(v: number): void {
     this.mod._femton_set_refract_len(v);
   }
@@ -606,6 +783,14 @@ export class FemtonEngine {
 
   getMixLen(): number {
     return this.mod._femton_get_mix_len();
+  }
+
+  setMixGuard(mask: number): void {
+    this.mod._femton_set_mix_guard(mask & 3);
+  }
+
+  getMixGuard(): number {
+    return this.mod._femton_get_mix_guard() & 3;
   }
 
   setAutomataNgh(v: number): void {
@@ -729,16 +914,21 @@ export class FemtonEngine {
     surfaceVertexCount: number;
     edgesBytes: Uint8Array;
     edgesVertexCount: number;
+    contourBytes: Uint8Array;
+    contourCount: number;
   } {
     const sCount = this.mod._femton_get_surface_vertex_count();
     const sPtr = this.mod._femton_get_surface_ptr();
     const eCount = this.mod._femton_get_edges_vertex_count();
     const ePtr = this.mod._femton_get_edges_ptr();
+    const cCount = this.mod._femton_get_contour_seg_count();
+    const cPtr = this.mod._femton_get_contour_seg_ptr();
 
     const heap = this.mod.HEAPU8;
     const surfaceBytes = sCount > 0 && sPtr ? heap.subarray(sPtr, sPtr + sCount * SURFACE_VERTEX_STRIDE) : new Uint8Array(0);
     const edgesBytes = eCount > 0 && ePtr ? heap.subarray(ePtr, ePtr + eCount * EDGE_VERTEX_STRIDE) : new Uint8Array(0);
-    return { surfaceBytes, surfaceVertexCount: sCount, edgesBytes, edgesVertexCount: eCount };
+    const contourBytes = cCount > 0 && cPtr ? heap.subarray(cPtr, cPtr + cCount * CONTOUR_SEG_STRIDE) : new Uint8Array(0);
+    return { surfaceBytes, surfaceVertexCount: sCount, edgesBytes, edgesVertexCount: eCount, contourBytes, contourCount: cCount };
   }
 
   getStats(): MeshStats {
@@ -790,5 +980,13 @@ export class FemtonEngine {
 
   newBwTorus(subdivide: boolean): boolean {
     return this.mod._femton_new_bw_torus(subdivide ? 1 : 0) !== 0;
+  }
+
+  newBoidsTorus(count: number): boolean {
+    return this.mod._femton_new_boids_torus(count) !== 0;
+  }
+
+  newKhalimskyTorus(count: number): boolean {
+    return this.mod._femton_new_khalimsky_torus(count) !== 0;
   }
 }

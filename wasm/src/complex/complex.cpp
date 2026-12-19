@@ -738,6 +738,134 @@ Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
     return c;
 }
 
+Complex* Complex::create_khalimsky_torus(int target_count, uint32_t seed) {
+    // Nearest even grid side g ≈ sqrt(N) (down to 2x2) so alternating Khalimsky diagonals wrap seamlessly across both torus seams
+    const int clamped = std::max(4, std::min(1600, target_count));
+    int g = (int)std::llround(std::sqrt((double)clamped) * 0.5) * 2;
+    g = std::max(2, std::min(128, g));
+
+    Complex* c = new Complex(false);
+    const int64_t cx = c->Units;
+    const int64_t cy = c->Units;
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+    c->_canvas = Vec2i(cx, cy);
+    c->torus_mode = true;
+    c->period_x = W;
+    c->period_y = H;
+
+    SphereWalk rng{0.0, seed ^ 0x9e3779b9u};
+    auto rand_col = [&]() -> Col {
+        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+    };
+
+    std::vector<Node*> grid((size_t)g * (size_t)g, nullptr);
+    auto node_at = [&](int ix, int iy) -> Node* {
+        return grid[(size_t)iy * (size_t)g + (size_t)ix];
+    };
+
+    for (int iy = 0; iy < g; ++iy) {
+        int64_t y = -cy + (H * iy) / g;
+        for (int ix = 0; ix < g; ++ix) {
+            int64_t x = -cx + (W * ix) / g;
+            Node* n = new Node(Vec2i(x, y), Node::Floating, rand_col());
+            n->w_ = 0;
+            n->contrast = 1;
+            c->nodes.push_back(n);
+            grid[(size_t)iy * (size_t)g + (size_t)ix] = n;
+        }
+    }
+
+    struct CellEdges { Edge *S, *E, *N, *W; };
+    std::vector<CellEdges> cells((size_t)g * (size_t)g);
+    auto idx = [&](int ix, int iy) -> size_t {
+        return (size_t)iy * (size_t)g + (size_t)ix;
+    };
+
+    for (int iy = 0; iy < g; ++iy) {
+        int iy1 = (iy + 1) % g;
+        int8_t qy1 = (iy + 1 == g) ? 1 : 0;
+        for (int ix = 0; ix < g; ++ix) {
+            int ix1 = (ix + 1) % g;
+            int8_t qx1 = (ix + 1 == g) ? 1 : 0;
+
+            Node* bl = node_at(ix,  iy);
+            Node* br = node_at(ix1, iy);
+            Node* tr = node_at(ix1, iy1);
+            Node* tl = node_at(ix,  iy1);
+
+            CellEdges& ce = cells[idx(ix, iy)];
+            Tri* t0 = nullptr;
+            Tri* t1 = nullptr;
+
+            if (((ix + iy) & 1) == 0) {
+                // Khalimsky diagonal bl -- tr
+                t0 = new Tri(bl, br, tr, Tri::Regular, rand_col());
+                t0->a.sx = qx1;  t0->a.sy = 0;
+                t0->b.sx = 0;    t0->b.sy = qy1;
+                t0->c.sx = -qx1; t0->c.sy = -qy1;
+
+                t1 = new Tri(bl, tr, tl, Tri::Regular, rand_col());
+                t1->a.sx = qx1;  t1->a.sy = qy1;
+                t1->b.sx = -qx1; t1->b.sy = 0;
+                t1->c.sx = 0;    t1->c.sy = -qy1;
+
+                t0->c.link(&t1->a);
+                ce.S = &t0->a; // bl -> br
+                ce.E = &t0->b; // br -> tr
+                ce.N = &t1->b; // tr -> tl
+                ce.W = &t1->c; // tl -> bl
+            } else {
+                // Khalimsky diagonal tl -- br
+                t0 = new Tri(bl, br, tl, Tri::Regular, rand_col());
+                t0->a.sx = qx1;  t0->a.sy = 0;
+                t0->b.sx = -qx1; t0->b.sy = qy1;
+                t0->c.sx = 0;    t0->c.sy = -qy1;
+
+                t1 = new Tri(br, tr, tl, Tri::Regular, rand_col());
+                t1->a.sx = 0;    t1->a.sy = qy1;
+                t1->b.sx = -qx1; t1->b.sy = 0;
+                t1->c.sx = qx1;  t1->c.sy = -qy1;
+
+                t0->b.link(&t1->c);
+                ce.S = &t0->a; // bl -> br
+                ce.E = &t1->a; // br -> tr
+                ce.N = &t1->b; // tr -> tl
+                ce.W = &t0->c; // tl -> bl
+            }
+
+            // Unique random color on every half-edge (matching rand20_torus.qua / populate_boids_random)
+            t0->a.c = rand_col(); t0->b.c = rand_col(); t0->c.c = rand_col();
+            t1->a.c = rand_col(); t1->b.c = rand_col(); t1->c.c = rand_col();
+            t0->sync_color();
+            t1->sync_color();
+
+            c->trigons.push_back(t0);
+            c->trigons.push_back(t1);
+        }
+    }
+
+    for (int iy = 0; iy < g; ++iy) {
+        int iy_prev = (iy + g - 1) % g;
+        for (int ix = 0; ix < g; ++ix) {
+            int ix_next = (ix + 1) % g;
+            CellEdges& ce = cells[idx(ix, iy)];
+            ce.S->link(cells[idx(ix, iy_prev)].N);
+            ce.E->link(cells[idx(ix_next, iy)].W);
+        }
+    }
+
+    for (int iy = 0; iy < g; ++iy) {
+        for (int ix = 0; ix < g; ++ix) {
+            node_at(ix, iy)->setentry(cells[idx(ix, iy)].S);
+        }
+    }
+
+    c->recompute_resolution();
+    c->color_to_line();
+    return c;
+}
+
 Complex* Complex::create_bw_quad_torus() {
     Complex* c = new Complex(false);
     const int64_t cx = c->Units;
@@ -868,5 +996,249 @@ Complex* Complex::create_bw_hourglass_torus() {
     c->colb = white;
     c->recompute_resolution();
     return c;
+}
+
+Complex* Complex::create_black_grid_torus(int grid_n) {
+    int n = std::max(1, std::min(32, grid_n));
+    Complex* c = new Complex(false);
+    const int64_t cx = c->Units;
+    const int64_t cy = c->Units;
+    const int64_t W = 2 * cx;
+    const int64_t H = 2 * cy;
+    c->_canvas = Vec2i(cx, cy);
+    c->torus_mode = true;
+    c->period_x = W;
+    c->period_y = H;
+
+    const Col black(0.01, 0.01, 0.01, 1.0);
+    std::vector<Node*> grid((size_t)n * (size_t)n, nullptr);
+    auto node_at = [&](int ix, int iy) -> Node* {
+        return grid[(size_t)iy * (size_t)n + (size_t)ix];
+    };
+
+    for (int iy = 0; iy < n; ++iy) {
+        int64_t y = -cy + (H * iy) / n;
+        for (int ix = 0; ix < n; ++ix) {
+            int64_t x = -cx + (W * ix) / n;
+            Node* nd = new Node(Vec2i(x, y), Node::Floating, black);
+            nd->w_ = 0;
+            nd->contrast = 1;
+            c->nodes.push_back(nd);
+            grid[(size_t)iy * (size_t)n + (size_t)ix] = nd;
+        }
+    }
+
+    struct CellEdges { Edge *S, *E, *N, *W; };
+    std::vector<CellEdges> cells((size_t)n * (size_t)n);
+    auto idx = [&](int ix, int iy) -> size_t {
+        return (size_t)iy * (size_t)n + (size_t)ix;
+    };
+
+    for (int iy = 0; iy < n; ++iy) {
+        int iy1 = (iy + 1) % n;
+        int8_t qy1 = (iy + 1 == n) ? 1 : 0;
+        for (int ix = 0; ix < n; ++ix) {
+            int ix1 = (ix + 1) % n;
+            int8_t qx1 = (ix + 1 == n) ? 1 : 0;
+
+            Node* bl = node_at(ix,  iy);
+            Node* br = node_at(ix1, iy);
+            Node* tr = node_at(ix1, iy1);
+            Node* tl = node_at(ix,  iy1);
+
+            Tri* t0 = new Tri(bl, br, tr, Tri::Regular, black);
+            t0->a.sx = qx1;  t0->a.sy = 0;
+            t0->b.sx = 0;    t0->b.sy = qy1;
+            t0->c.sx = -qx1; t0->c.sy = -qy1;
+            t0->set_color(black);
+
+            Tri* t1 = new Tri(bl, tr, tl, Tri::Regular, black);
+            t1->a.sx = qx1;  t1->a.sy = qy1;
+            t1->b.sx = -qx1; t1->b.sy = 0;
+            t1->c.sx = 0;    t1->c.sy = -qy1;
+            t1->set_color(black);
+
+            t0->c.link(&t1->a);
+            CellEdges& ce = cells[idx(ix, iy)];
+            ce.S = &t0->a;
+            ce.E = &t0->b;
+            ce.N = &t1->b;
+            ce.W = &t1->c;
+
+            c->trigons.push_back(t0);
+            c->trigons.push_back(t1);
+        }
+    }
+
+    for (int iy = 0; iy < n; ++iy) {
+        int iy_prev = (iy + n - 1) % n;
+        for (int ix = 0; ix < n; ++ix) {
+            int ix_next = (ix + 1) % n;
+            CellEdges& ce = cells[idx(ix, iy)];
+            ce.S->link(cells[idx(ix, iy_prev)].N);
+            ce.E->link(cells[idx(ix_next, iy)].W);
+        }
+    }
+
+    for (int iy = 0; iy < n; ++iy) {
+        for (int ix = 0; ix < n; ++ix) {
+            node_at(ix, iy)->setentry(cells[idx(ix, iy)].S);
+        }
+    }
+
+    c->cola = black;
+    c->colb = black;
+    c->recompute_resolution();
+    return c;
+}
+
+void Complex::populate_boids_random(int target_count, uint32_t seed) {
+    // Must be called after `com == this` so edge_vec_i / move_consec / delaunify use this torus's period.
+    const int desired = std::max(1, std::min(1600, target_count));
+    const int64_t cx = _canvas.x;
+    const int64_t cy = _canvas.y;
+    const int64_t W = period_x;
+    const int64_t H = period_y;
+    SphereWalk rng{0.0, seed ^ 0x517cc1b7u};
+
+    auto shortest_torus_target = [&](Vec2i from, Vec2i to) -> Vec2i {
+        int64_t dx = to.x - from.x;
+        int64_t dy = to.y - from.y;
+        if (dx >  W / 2) dx -= W;
+        if (dx < -W / 2) dx += W;
+        if (dy >  H / 2) dy -= H;
+        if (dy < -H / 2) dy += H;
+        return Vec2i(from.x + dx, from.y + dy);
+    };
+
+    auto rand_pos = [&]() -> Vec2i {
+        int64_t x = -cx + (int64_t)std::floor(rng.uniform() * (double)W);
+        int64_t y = -cy + (int64_t)std::floor(rng.uniform() * (double)H);
+        if (x >= cx) x = cx - 1;
+        if (y >= cy) y = cy - 1;
+        return Vec2i(x, y);
+    };
+
+    int live_count = 0;
+    for (auto n : ns) { if (!n->invalid()) ++live_count; }
+
+    if (live_count == 1) {
+        // Low-N random torus (N = 0..15): start from minimal 1-node 2-triangle torus,
+        // translate the single vertex to a random torus position, then insert remaining
+        // vertices via area-weighted interior triangle splits (no self-loop move_consec issues).
+        for (auto n : ns) {
+            if (!n->invalid()) {
+                Vec2i rp = rand_pos();
+                n->cp = rp;
+                n->pp = rp;
+                break;
+            }
+        }
+        int attempts = 0;
+        const int max_attempts = desired * 16 + 64;
+        while (live_count < desired && attempts++ < max_attempts) {
+            double total_area = 0.0;
+            std::vector<Tri*> tris_live;
+            tris_live.reserve(trigons.size());
+            for (auto t : ts) {
+                if (t->invalid()) continue;
+                double a = (double)std::max<int64_t>(1, t->area());
+                total_area += a;
+                tris_live.push_back(t);
+            }
+            if (tris_live.empty()) break;
+
+            double pick = rng.uniform() * total_area;
+            Tri* chosen = tris_live.back();
+            double acc = 0.0;
+            for (Tri* t : tris_live) {
+                acc += (double)std::max<int64_t>(1, t->area());
+                if (acc >= pick) { chosen = t; break; }
+            }
+
+            // Uniform random interior barycentric point with 15% margin from edges
+            double r1 = rng.uniform();
+            double r2 = rng.uniform();
+            if (r1 + r2 > 1.0) { r1 = 1.0 - r1; r2 = 1.0 - r2; }
+            double u = 0.15 + 0.55 * r1;
+            double v = 0.15 + 0.55 * r2;
+            double w = 1.0 - u - v;
+            if (Node* nn = split(*chosen, Vec3(u, v, w))) {
+                if (!nn->invalid()) ++live_count;
+            }
+        }
+    } else {
+        // 1. Jitter the initial 4x4 grid nodes so no regular lattice remains
+        std::vector<Node*> init_nodes;
+        for (auto n : ns) {
+            if (!n->invalid()) init_nodes.push_back(n);
+        }
+        int64_t jitter = W / 10;
+        for (Node* n : init_nodes) {
+            if (n->invalid()) continue;
+            int64_t jx = (int64_t)std::llround((rng.uniform() * 2.0 - 1.0) * (double)jitter);
+            int64_t jy = (int64_t)std::llround((rng.uniform() * 2.0 - 1.0) * (double)jitter);
+            move_consec(*n, Vec2i(n->cp.x + jx, n->cp.y + jy));
+        }
+        delaunify(false);
+
+        // 2. Split random triangles and move inserted vertices to random torus positions via move_consec
+        //    (same construction strategy as legacy Window::new_canvas()), maintaining Delaunay along the way.
+        std::vector<Tri*> live_tris;
+        live_tris.reserve((size_t)desired * 2 + 32);
+        for (auto t : ts) {
+            if (!t->invalid()) live_tris.push_back(t);
+        }
+
+        int attempts = 0;
+        const int max_attempts = desired * 8 + 128;
+        while (live_count < desired && attempts++ < max_attempts && !live_tris.empty()) {
+            // Pick a random live triangle
+            size_t ti = std::min(live_tris.size() - 1, (size_t)std::floor(rng.uniform() * (double)live_tris.size()));
+            Tri* t = live_tris[ti];
+            if (!t || t->invalid()) {
+                live_tris[ti] = live_tris.back();
+                live_tris.pop_back();
+                continue;
+            }
+            Node* nn = split(*t, Vec3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
+            if (!nn) continue;
+
+            // Add the two newly created triangles (pushed to back of trigons)
+            auto it = trigons.end();
+            if (it != trigons.begin()) { --it; if (!(*it)->invalid()) live_tris.push_back(*it); }
+            if (it != trigons.begin()) { --it; if (!(*it)->invalid()) live_tris.push_back(*it); }
+
+            Vec2i dst = shortest_torus_target(nn->cp, rand_pos());
+            move_consec(*nn, dst);
+            if (!nn->invalid()) {
+                ++live_count;
+                if ((live_count & 7) == 0) {
+                    delaunify(false);
+                }
+            }
+        }
+    }
+
+    // 3. Final unconstrained Delaunay pass, unique random half-edge colors (Edge::c), and random boid velocities
+    delaunify(false);
+    waste();
+
+    auto rand_col = [&]() -> Col {
+        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+    };
+    for (auto t : ts) {
+        t->a.c = rand_col();
+        t->b.c = rand_col();
+        t->c.c = rand_col();
+        t->sync_color();
+    }
+
+    for (auto n : ns) {
+        if (n->invalid()) continue;
+        n->color = rand_col();
+        n->pp = n->cp;
+    }
+    init_boids_velocities();
 }
 

@@ -42,9 +42,7 @@ struct Edge {
 
     mutable Col c;
 
-    mutable double o1;
-    mutable double o2;
-    mutable double cost;
+    mutable double o[3]; // cached normalized 3-channel color-space coords for Sederberg DDT
 
     Contour *cntr;
     int cntr_index;

@@ -63,7 +63,7 @@
               <span>Blending</span>
               <input id="slider-blend" type="range" min="0" max="1000" value="1000" />
             </label>
-            <label class="slider-row" title="blend_flat split length in ev_quant units q (2.0–100.0 q; default 30.0 q)">
+            <label class="slider-row" title="blend split length in ev_quant units q (2.0–100.0 q; default 30.0 q)">
               <span>Blend len <strong id="val-blend-len">30.0 q</strong></span>
               <input id="slider-blend-len" type="range" min="0" max="1000" step="1" value="692" />
             </label>
@@ -118,11 +118,15 @@
               <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
               <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
             </label>
-            <label class="slider-row" title="Minimum cosine similarity of intensity normals for Edge::c decimate/purge and planar CDT flips">
+            <label class="slider-row" title="Minimum cosine similarity of 3-channel color-space normals for Edge::c decimate/purge and planar CDT flips">
               <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
               <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
             </label>
-            <label class="slider-row" title="refracture_flat split length in ev_quant units q (1.0–50.0 q; default 10.0 q)">
+            <label class="slider-row" title="Color height z-scale in ev_quant units q (0.50–100.0 q; default 5.00 q) for 3-channel surface normals in decimate, planar Delaunay, and Sederberg DDT">
+              <span>Color z-scale <strong id="val-color-z">5.00 q</strong></span>
+              <input id="slider-color-z" type="range" min="0" max="1000" step="1" value="434" />
+            </label>
+            <label class="slider-row" title="refracture split length in ev_quant units q (1.0–50.0 q; default 10.0 q)">
               <span>Refract len <strong id="val-refract-len">10.0 q</strong></span>
               <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="589" />
             </label>
@@ -131,8 +135,16 @@
               <input id="slider-min-edge" type="range" min="0" max="1000" step="1" value="486" />
             </label>
             <div class="check-grid">
-              <label title="refracture_flat: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
-              <label title="decimate_flat: collapse vertices in flat/planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
+              <label title="Length split mix guard: split transverse edges longer than Mix len before mixing e->c ↔ e->sprv()->c"><input id="cb-mix-guard-len" type="checkbox" checked /> mix split</label>
+              <label title="Merge ΔE clamp mix guard: cap mixing e->c ↔ e->sprv()->c so continuous transverse neighbors (< Merge ΔE) stay <= Merge ΔE"><input id="cb-mix-guard-de" type="checkbox" /> mix ΔE clamp</label>
+            </div>
+            <label id="row-mix-len" class="slider-row" title="Transverse split length in ev_quant units q for mix split guard (bounds len(e−e->prv) and len(sp->nxt−sp); 2.0–100.0 q; default 30.0 q)">
+              <span>Mix len <strong id="val-mix-len">30.0 q</strong></span>
+              <input id="slider-mix-len" type="range" min="0" max="1000" step="1" value="692" />
+            </label>
+            <div class="check-grid">
+              <label title="refracture: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
+              <label title="decimate: collapse vertices in planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
               <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
               <label title="delaunay_tri: constrained Delaunay on C0 &amp; planar Edge::c quads (constrained by contours &amp; Merge cos)"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
             </div>
@@ -145,6 +157,72 @@
             <div class="btn-row">
               <button id="btn-run-automata" aria-keyshortcuts="Q" title="Start or stop the automata (Q)">Run (Q)</button>
               <button id="btn-automata" aria-keyshortcuts="Shift+Q" title="Single automata iteration (Shift+Q)">Step (Shift+Q)</button>
+            </div>
+            <label class="select-row" title="Number of frames to run when pressing Q (default 12000; 0 = indefinite)">
+              <span>Run frames</span>
+              <input id="input-run-frames" class="number-input" type="number" min="0" step="100" value="12000" />
+            </label>
+            <div class="segmented" role="group" aria-label="Automata engine">
+              <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour BFS automata">BFS</button>
+              <button id="auto-mode-boids" class="seg-btn" title="Vanilla topological Boids over the full triangulation (with constrained coplanar Delaunay)">Boids</button>
+            </div>
+            <div id="boids-controls" class="sub-controls" hidden>
+              <label class="select-row" title="Delaunay pass after each Boids kinetic step: Constrained preserves contour & non-coplanar color edges; Unconstrained enforces full geometric Delaunay; Off skips Delaunay (kinetic collision flips only)">
+                <span>Delaunay</span>
+                <select id="select-boids-delaunay">
+                  <option value="1" selected>Constrained</option>
+                  <option value="0">Unconstrained</option>
+                  <option value="2">Off</option>
+                </select>
+              </label>
+              <label class="select-row" title="Edges traversed by the Boids topological BFS tree: !e->line() follows non-contour half-edges (contours act as walls); e->line() follows contour half-edges; All mesh traverses all triangulation edges">
+                <span>Neighbors</span>
+                <select id="select-boids-nbr">
+                  <option value="2" selected>!e-&gt;line()</option>
+                  <option value="1">e-&gt;line()</option>
+                  <option value="0">All mesh</option>
+                </select>
+              </label>
+              <label class="select-row" title="How to pick among BFS layer candidates when more candidates exist than remaining slots up to M: Velocity prioritizes candidates ahead along n->v; Consensus prioritizes candidates best aligned with the mean direction of the layer's candidates; Shortest picks the Euclidean-nearest candidates">
+                <span>Layer pick</span>
+                <select id="select-boids-tie">
+                  <option value="0" selected>Velocity (n-&gt;v)</option>
+                  <option value="1">Consensus (avg e-&gt;v)</option>
+                  <option value="2">Shortest (Euclidean)</option>
+                </select>
+              </label>
+              <div class="check-grid">
+                <label title="Subdivide long contour edges (> Refract len) after each Boids step, spawning new boids with interpolated velocity"><input id="cb-boids-refract" type="checkbox" checked /> refract</label>
+                <label title="Collapse short edges (< Min edge) and merge planar vertices after each Boids step"><input id="cb-boids-decimate" type="checkbox" checked /> decimate</label>
+                <label title="3-channel Sederberg DDT (lawson_simple) on non-contour edges after Delaunay"><input id="cb-boids-sederberg" type="checkbox" /> sederberg</label>
+                <label title="Apply the BFS 3-tier Line-split color rule (plus optional global mix) after each Boids step"><input id="cb-boids-color-mix" type="checkbox" checked /> color mix</label>
+                <label title="Compute BFS kinetic displacement (v0 smoothing + 3-tier Repulse v3) on the same Boids BFS tree (M neighbors) and add to Boids velocity"><input id="cb-boids-bfs-kinetic" type="checkbox" checked /> bfs kinetic</label>
+                <label title="Cancel the flock's mean displacement each step (camera stabilization / co-moving frame) without altering internal boid velocities"><input id="cb-boids-zero-mean" type="checkbox" /> zero drift</label>
+              </div>
+              <label class="slider-row" title="Number of nearest topological neighbors M via BFS on the Delaunay triangulation (StarFlag: ~6–7)">
+                <span>Neighbors M <strong id="val-boids-m">7</strong></span>
+                <input id="slider-boids-m" type="range" min="1" max="30" step="1" value="7" />
+              </label>
+              <label class="slider-row" title="Boid cruising/max speed in ev_quant units q per step (0.0–15.0 q; 0 disables boids velocity)">
+                <span>Speed <strong id="val-boids-speed">4.0 q</strong></span>
+                <input id="slider-boids-speed" type="range" min="0" max="15000" step="100" value="4000" />
+              </label>
+              <label class="slider-row" title="Reynolds alignment weight (match average velocity of M nearest topological neighbors)">
+                <span>Align <strong id="val-boids-align">1.00</strong></span>
+                <input id="slider-boids-align" type="range" min="0" max="3000" step="50" value="1000" />
+              </label>
+              <label class="slider-row" title="Reynolds cohesion weight (steer toward centroid of M nearest topological neighbors)">
+                <span>Cohesion <strong id="val-boids-cohesion">0.80</strong></span>
+                <input id="slider-boids-cohesion" type="range" min="0" max="3000" step="50" value="800" />
+              </label>
+              <label class="slider-row" title="Reynolds separation weight (repel neighbors closer than Sep radius)">
+                <span>Separation <strong id="val-boids-separation">1.50</strong></span>
+                <input id="slider-boids-separation" type="range" min="0" max="3000" step="50" value="1500" />
+              </label>
+              <label class="slider-row" title="Separation threshold as multiple of mean inter-boid spacing sqrt(Area/N) (0.10–2.00×)">
+                <span>Sep radius <strong id="val-boids-sep-r">0.70×</strong></span>
+                <input id="slider-boids-sep-r" type="range" min="100" max="2000" step="50" value="700" />
+              </label>
             </div>
             <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS automata">
               <span>Tips</span>
@@ -187,15 +265,15 @@
             </div>
             <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
               <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
-              <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="5" value="-100" />
+              <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="1" value="-100" />
             </label>
             <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
               <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
-              <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="5" value="100" />
+              <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="1" value="100" />
             </label>
             <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
               <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
-              <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="5" value="100" />
+              <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="1" value="100" />
             </label>
             <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with <N1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
               <span><em id="lbl-auto-v3-1">Repulse &lt;2</em> <strong id="val-auto-v3-1">2.20 q</strong></span>
@@ -213,10 +291,6 @@
               <label title="Global Edge::c mix (same as Brush mix, controlled by Mix &amp; Mix cntr sliders)"><input id="cb-proc-mix" type="checkbox" /> mix</label>
               <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
             </div>
-            <label class="slider-row" title="Automata color-rule transverse split length in ev_quant units q (bounds len(e−e->prv) and len(sp->nxt−sp); 2.0–100.0 q; default 30.0 q)">
-              <span>Mix len <strong id="val-mix-len">30.0 q</strong></span>
-              <input id="slider-mix-len" type="range" min="0" max="1000" step="1" value="692" />
-            </label>
             <label class="slider-row" title="Automata near-neighborhood depth ngh (1–20, default 4) for repulsion target pn">
               <span>Near ngh <strong id="val-auto-ngh">4</strong></span>
               <input id="slider-auto-ngh" type="range" min="1" max="20" step="1" value="4" />
@@ -280,6 +354,10 @@
               <label title="F7"><input id="layer-edges" type="checkbox" /> edges</label>
               <label title="F8"><input id="layer-mesh" type="checkbox" /> mesh</label>
             </div>
+            <label class="slider-row" title="Contour edge thickness in screen pixels (0.5–30.0 px; 2.0 px = 1.0 px per half-edge side)">
+              <span>Line width <strong id="val-line-width">2.0 px</strong></span>
+              <input id="slider-line-width" type="range" min="25" max="1500" step="25" value="100" />
+            </label>
             <div class="segmented" role="group" aria-label="View projection">
               <button id="proj-planar" class="seg-btn active" title="Standard flat planar view">Planar</button>
               <button id="proj-log-polar" class="seg-btn" title="Conformal log-polar mapping of the torus: infinite zoom tunnel">Log-polar</button>
@@ -313,6 +391,18 @@
         <details class="panel-group" data-panel="painting" open>
           <summary>Mesh</summary>
           <div class="panel-body">
+            <section class="panel-body image-import" aria-label="Generate torus">
+              <h3>Generate torus</h3>
+              <label class="slider-row" title="Target node count N (0–1600): exact for Random (0 gives minimal 1-node 2-trigon torus); snapped to nearest even g×g square for Khalimsky topology">
+                <span>Nodes N <strong id="val-torus-n">200</strong></span>
+                <input id="slider-torus-n" type="range" min="0" max="1600" step="1" value="200" />
+              </label>
+              <div class="segmented" role="group" aria-label="Generated torus layout">
+                <button id="torus-layout-random" class="seg-btn active" title="N randomly placed Delaunay nodes on a square torus with random Edge::c colors">Random</button>
+                <button id="torus-layout-khalimsky" class="seg-btn" title="Square g×g Khalimsky grid torus (nearest even g ≈ √N) with random Edge::c colors (like rand20_torus.qua)">Khalimsky</button>
+              </div>
+              <button id="btn-generate-torus" title="Generate a square torus mesh with N nodes and random Edge::c colors">Generate torus</button>
+            </section>
             <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
             <input id="input-file-qua" type="file" accept=".qua" hidden />
             <section class="panel-body image-import" aria-label="Image import">
@@ -351,6 +441,8 @@
                 <option value="new">Blank B/W split</option>
                 <option value="new_torus">Blank B/W split (Torus)</option>
                 <option value="quad_torus">Quad B/W (Torus)</option>
+                <option value="boids_torus">Random torus (N nodes)</option>
+                <option value="khalimsky_torus">Khalimsky torus (N nodes)</option>
                 <option value="images/cameraman.bmp">cameraman.bmp</option>
                 <option value="images/eclipse_320x240.png">eclipse_320x240.png</option>
                 <option value="images/eclipse.jpg">eclipse.jpg</option>

@@ -98,7 +98,7 @@ void Cameratool::motion(Vec2 rel) {
 
 void Cameratool::wheel_rot(double delta) {
     auto o = view->scr_can_p(cursor);
-    view->zrotzoom *= pow(1.001, -delta);
+    view->zrotzoom *= pow(1.001, delta);
     if(view->zrotzoom.length() < 0.01) view->zrotzoom = view->zrotzoom.unit() * 0.01;
     view->pos += view->scr_can_p(cursor) - o;
     request_redraw();

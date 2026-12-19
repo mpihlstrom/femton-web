@@ -49,15 +49,18 @@ export interface FemtonConfig {
       mix?: boolean;
     };
     save_frames?: boolean;
+    run_frames?: number;
     png_size?: number;
     contour_delta_e?: number;
     merge_delta_e?: number;
     merge_cos?: number;
     ev_quant_scale?: number;
+    color_z_q?: number;
     refract_q?: number;
     min_edge_q?: number;
     blend_q?: number;
     mix_q?: number;
+    mix_guard?: 'none' | 'length' | 'merge_clamp' | 'both';
     // Legacy aliases (converted via * 5.0 when loading older config.json files)
     refract_len_px?: number;
     min_edge_px?: number;
@@ -77,6 +80,23 @@ export interface FemtonConfig {
     automata_radial_falloff?: number;
     automata_drift_x?: number;
     automata_drift_y?: number;
+    boids_mode?: boolean;
+    boids_n?: number;
+    boids_m?: number;
+    boids_speed?: number;
+    boids_align?: number;
+    boids_cohesion?: number;
+    boids_separation?: number;
+    boids_sep_r?: number;
+    boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
+    boids_nbr_mode?: 'all' | 'line' | 'not_line';
+    boids_tie_mode?: 'velocity' | 'consensus' | 'shortest';
+    boids_refract?: boolean;
+    boids_decimate?: boolean;
+    boids_sederberg?: boolean;
+    boids_color_mix?: boolean;
+    boids_bfs_kinetic?: boolean;
+    boids_zero_mean?: boolean;
   };
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
@@ -151,6 +171,23 @@ export function invEvQuantScale(v: number): number {
   const clamped = Math.max(0.15, Math.min(6.0, v));
   const u = Math.log(clamped / 0.15) / Math.log(40.0);
   return Math.max(0, Math.min(1000, Math.round(u * 1000)));
+}
+
+export function expColorZScale(sliderVal: number): number {
+  const u = sliderVal / 1000.0;
+  // 0.50 q .. 100.0 q (multiples of ev_quant; u=0.434 -> 5.00 q)
+  return 0.5 * Math.pow(200.0, u);
+}
+
+export function invColorZScale(v: number): number {
+  if (!Number.isFinite(v)) return 434;
+  const clamped = Math.max(0.5, Math.min(100.0, v));
+  const u = Math.log(clamped / 0.5) / Math.log(200.0);
+  return Math.max(0, Math.min(1000, Math.round(u * 1000)));
+}
+
+export function fmtColorZScale(v: number): string {
+  return v < 10 ? `${v.toFixed(2)} q` : `${v.toFixed(1)} q`;
 }
 
 export function expBlendLen(sliderVal: number): number {
@@ -267,6 +304,100 @@ export function parseLinePred(s: unknown): 0 | 1 | 2 | undefined {
     case 'quasi_line': return 1;
     case 'full':
     case 'full_line': return 2;
+    default: return undefined;
+  }
+}
+
+export function boidsDelaunayToString(mode: 0 | 1 | 2): 'unconstrained' | 'constrained' | 'off' {
+  if (mode === 0) return 'unconstrained';
+  if (mode === 2) return 'off';
+  return 'constrained';
+}
+
+export function parseBoidsDelaunay(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'unconstrained':
+    case 'free':
+    case 'full': return 0;
+    case 'constrained':
+    case 'coplanar': return 1;
+    case 'off':
+    case 'none': return 2;
+    default: return undefined;
+  }
+}
+
+export function boidsNbrModeToString(mode: 0 | 1 | 2): 'all' | 'line' | 'not_line' {
+  if (mode === 1) return 'line';
+  if (mode === 2) return 'not_line';
+  return 'all';
+}
+
+export function parseBoidsNbrMode(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'all':
+    case 'mesh': return 0;
+    case 'line':
+    case 'e->line':
+    case 'directed': return 1;
+    case 'not_line':
+    case '!line':
+    case '!e->line':
+    case 'non_line': return 2;
+    default: return undefined;
+  }
+}
+
+export function boidsTieModeToString(mode: 0 | 1 | 2): 'velocity' | 'consensus' | 'shortest' {
+  if (mode === 1) return 'consensus';
+  if (mode === 2) return 'shortest';
+  return 'velocity';
+}
+
+export function parseBoidsTieMode(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'velocity':
+    case 'fov':
+    case 'vel':
+    case 'n->v': return 0;
+    case 'consensus':
+    case 'mean':
+    case 'avg':
+    case 'e->v': return 1;
+    case 'shortest':
+    case 'nearest':
+    case 'euclidean':
+    case 'dist': return 2;
+    default: return undefined;
+  }
+}
+
+export function mixGuardToString(mask: number): 'none' | 'length' | 'merge_clamp' | 'both' {
+  const m = mask & 3;
+  if (m === 3) return 'both';
+  if (m === 2) return 'merge_clamp';
+  if (m === 1) return 'length';
+  return 'none';
+}
+
+export function parseMixGuard(s: unknown): number | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'none':
+    case 'off': return 0;
+    case 'length':
+    case 'length_split':
+    case 'split': return 1;
+    case 'merge_clamp':
+    case 'merge_delta_e':
+    case 'merge':
+    case 'clamp': return 2;
+    case 'both':
+    case 'all':
+    case 'length+merge_clamp': return 3;
     default: return undefined;
   }
 }

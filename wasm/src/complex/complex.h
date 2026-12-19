@@ -79,9 +79,11 @@ struct Complex {
     // Resolution & automata parameters (all lengths expressed in ev_quant multiples `q`)
     double units_per_pixel;
     double ev_quant_scale;
+    double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg)
     double refract_q;
     double min_edge_q;
     double mix_q;
+    int mix_guard; // bitmask: 1 = length split (mix_q), 2 = merge_color_dist_th clamp (0=none, 3=both)
     double min_edge_length_sq;
     int64_t refract_split_area_min;
     int automata_ngh;
@@ -113,6 +115,23 @@ struct Complex {
     SphereWalk sphere_walk;
     TipMode tip_mode;
     int automata_line_pred; // 0 = directed line(), 1 = quasi_line, 2 = full_line
+    bool boids_mode;
+    int boids_m;
+    double boids_speed;
+    double boids_align;
+    double boids_cohesion;
+    double boids_separation;
+    double boids_sep_r;
+    int boids_delaunay; // 0 = unconstrained, 1 = constrained (coplanar), 2 = off
+    int boids_nbr_mode; // 0 = all mesh edges, 1 = directed e->line(), 2 = directed !e->line()
+    int boids_tie_mode; // 0 = FOV along n->v, 1 = consensus with mean candidate direction, 2 = shortest Euclidean distance
+    bool boids_refract;
+    bool boids_decimate;
+    bool boids_sederberg;
+    bool boids_color_mix;
+    bool boids_bfs_kinetic;
+    bool boids_zero_mean;
+    bool boids_vel_initialized;
     int iteration_count;
 
     friend struct State;
@@ -168,11 +187,11 @@ struct Complex {
     bool merge_edge(Edge* e);
     void process();
     void process(Node& n);
-    void blend_flat(Node& n, double blend_q);
+    void blend(Node& n, double blend_q);
     void mix_global();
-    void refracture_flat(Node& n);
+    void refracture(Node& n);
     void minlengthmerge(Node& n);
-    void decimate_flat(Node& n);
+    void decimate(Node& n);
     bool redelaunay_tri(Edge* e, int depth = 0);
     void delaunay_tri(Node& n);
     double ddt_flip(Edge* e, bool naive = false);
@@ -190,6 +209,8 @@ struct Complex {
     }
     void recompute_resolution();
     void automata_contour_bfs();
+    void init_boids_velocities();
+    void automata_boids();
     void apply_line_color_rule();
     void apply_radial_push();
     void apply_torus_drift();
@@ -274,8 +295,11 @@ public:
     bool can_flip_torus(Edge const* e) const;
     bool stitch_to_torus();
     static Complex* create_octave_torus(double octaves, int cols, uint32_t seed = 0);
+    static Complex* create_khalimsky_torus(int target_count, uint32_t seed = 0);
     static Complex* create_bw_quad_torus();
     static Complex* create_bw_hourglass_torus();
+    static Complex* create_black_grid_torus(int grid_n);
+    void populate_boids_random(int target_count, uint32_t seed);
 
     std::vector<Concomp*> ccs;
     std::vector<Contour*> cntrs;
