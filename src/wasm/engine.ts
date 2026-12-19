@@ -123,6 +123,12 @@ interface FemtonWasmModule {
   _femton_get_line_blend_1(): number;
   _femton_set_line_blend_3(v: number): void;
   _femton_get_line_blend_3(): number;
+  _femton_set_nonline_blend_1(v: number): void;
+  _femton_get_nonline_blend_1(): number;
+  _femton_set_nonline_blend_2(v: number): void;
+  _femton_get_nonline_blend_2(): number;
+  _femton_set_nonline_blend_3(v: number): void;
+  _femton_get_nonline_blend_3(): number;
   _femton_set_line_blend_split(n: number): void;
   _femton_get_line_blend_split(): number;
   _femton_set_line_blend_split_2(n: number): void;
@@ -519,6 +525,30 @@ export class FemtonEngine {
 
   getLineBlend3(): number {
     return this.mod._femton_get_line_blend_3();
+  }
+
+  setNonlineBlend1(v: number): void {
+    this.mod._femton_set_nonline_blend_1(v);
+  }
+
+  getNonlineBlend1(): number {
+    return this.mod._femton_get_nonline_blend_1();
+  }
+
+  setNonlineBlend2(v: number): void {
+    this.mod._femton_set_nonline_blend_2(v);
+  }
+
+  getNonlineBlend2(): number {
+    return this.mod._femton_get_nonline_blend_2();
+  }
+
+  setNonlineBlend3(v: number): void {
+    this.mod._femton_set_nonline_blend_3(v);
+  }
+
+  getNonlineBlend3(): number {
+    return this.mod._femton_get_nonline_blend_3();
   }
 
   setLineBlendSplit(n: number): void {

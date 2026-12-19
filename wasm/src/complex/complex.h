@@ -110,6 +110,9 @@ struct Complex {
     double line_blend_1;
     double line_blend_2;
     double line_blend_3;
+    double nonline_blend_1;
+    double nonline_blend_2;
+    double nonline_blend_3;
     int line_blend_split;
     int line_blend_split_2;
     SphereWalk sphere_walk;

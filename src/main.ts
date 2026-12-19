@@ -157,6 +157,15 @@ async function boot() {
   const valLineBlend1 = document.getElementById('val-line-blend1') as HTMLElement;
   const sliderLineBlend3 = document.getElementById('slider-line-blend3') as HTMLInputElement;
   const valLineBlend3 = document.getElementById('val-line-blend3') as HTMLElement;
+  const lblNonlineBlend1 = document.getElementById('lbl-nonline-blend1') as HTMLElement;
+  const lblNonlineBlend2 = document.getElementById('lbl-nonline-blend2') as HTMLElement;
+  const lblNonlineBlend3 = document.getElementById('lbl-nonline-blend3') as HTMLElement;
+  const sliderNonlineBlend1 = document.getElementById('slider-nonline-blend1') as HTMLInputElement;
+  const valNonlineBlend1 = document.getElementById('val-nonline-blend1') as HTMLElement;
+  const sliderNonlineBlend2 = document.getElementById('slider-nonline-blend2') as HTMLInputElement;
+  const valNonlineBlend2 = document.getElementById('val-nonline-blend2') as HTMLElement;
+  const sliderNonlineBlend3 = document.getElementById('slider-nonline-blend3') as HTMLInputElement;
+  const valNonlineBlend3 = document.getElementById('val-nonline-blend3') as HTMLElement;
   const lblAutoV3_1 = document.getElementById('lbl-auto-v3-1') as HTMLElement;
   const lblAutoV3_2 = document.getElementById('lbl-auto-v3-2') as HTMLElement;
   const lblAutoV3_3 = document.getElementById('lbl-auto-v3-3') as HTMLElement;
@@ -218,14 +227,17 @@ async function boot() {
   };
 
   let autoIterate = false;
+  let runPaused = false;
   let currentRunId = '';
   let runStepsInRun = 0;
   let savedFramesInRun = 0;
+  let runFrameTarget = 0;
   let pendingSaveFrame = false;
   let savingFrame = false;
   let customFrameDirHandle: any = null;
 
   const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
+  const btnStopAutomata = document.getElementById('btn-stop-automata') as HTMLButtonElement;
   const inputRunFrames = document.getElementById('input-run-frames') as HTMLInputElement;
   const cbSaveFrames = document.getElementById('cb-save-frames') as HTMLInputElement;
   const btnPickFrameDir = document.getElementById('btn-pick-frame-dir') as HTMLButtonElement;
@@ -275,12 +287,15 @@ async function boot() {
   };
 
   const syncRunUI = () => {
+    const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
     if (autoIterate) {
-      const limit = getRunFramesLimit();
-      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
-      btnRunAutomata.textContent = limit > 0
-        ? `Stop (Q) · ${count}/${limit}`
-        : (cbSaveFrames.checked ? `Stop (Q) · ${count}` : 'Stop (Q)');
+      btnRunAutomata.textContent = runFrameTarget > 0
+        ? `Pause (Q) · ${count}/${runFrameTarget}`
+        : (cbSaveFrames.checked ? `Pause (Q) · ${count}` : 'Pause (Q)');
+    } else if (runPaused) {
+      btnRunAutomata.textContent = runFrameTarget > 0
+        ? `Resume (Q) · ${count}/${runFrameTarget}`
+        : `Resume (Q) · ${count}`;
     } else {
       btnRunAutomata.textContent = 'Run (Q)';
     }
@@ -288,27 +303,82 @@ async function boot() {
     syncBgKeepAlive();
   };
 
+  const stopRun = () => {
+    autoIterate = false;
+    runPaused = false;
+    currentRunId = '';
+    runStepsInRun = 0;
+    savedFramesInRun = 0;
+    runFrameTarget = 0;
+    pendingSaveFrame = false;
+    syncRunUI();
+  };
+
+  const pauseRun = (statusMsg?: string) => {
+    if (!autoIterate) return;
+    autoIterate = false;
+    runPaused = true;
+    pendingSaveFrame = false;
+    if (statusHint) {
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      statusHint.textContent = statusMsg || (currentRunId
+        ? `Paused at ${count} frames (${currentRunId})`
+        : `Paused at ${count} frames`);
+    }
+    syncRunUI();
+  };
+
   inputRunFrames?.addEventListener('change', () => {
     const v = getRunFramesLimit();
     inputRunFrames.value = String(v);
+    if (autoIterate || runPaused) {
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      if (v === 0) runFrameTarget = 0;
+      else if (count < v) runFrameTarget = v;
+    }
     syncRunUI();
   });
 
   const toggleAutoIterate = () => {
-    autoIterate = !autoIterate;
     if (autoIterate) {
-      currentRunId = makeRunId();
-      runStepsInRun = 0;
-      savedFramesInRun = 0;
-      if (cbSaveFrames.checked) {
-        pendingSaveFrame = true;
-        frameNeedsRender = true;
+      pauseRun();
+      return;
+    }
+    if (runPaused) {
+      // Resume in the same run folder without duplicating the last saved frame
+      autoIterate = true;
+      runPaused = false;
+      if (cbSaveFrames.checked && !currentRunId) {
+        currentRunId = makeRunId();
       }
-    } else {
-      pendingSaveFrame = false;
+      const limit = getRunFramesLimit();
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      if (limit === 0) {
+        runFrameTarget = 0;
+      } else if (runFrameTarget === 0 || count >= runFrameTarget) {
+        runFrameTarget = count + limit;
+      }
+      syncRunUI();
+      return;
+    }
+    // Start a fresh run session (new folder)
+    autoIterate = true;
+    runPaused = false;
+    currentRunId = makeRunId();
+    runStepsInRun = 0;
+    savedFramesInRun = 0;
+    runFrameTarget = getRunFramesLimit();
+    if (cbSaveFrames.checked) {
+      pendingSaveFrame = true;
+      frameNeedsRender = true;
     }
     syncRunUI();
   };
+
+  btnStopAutomata?.addEventListener('click', () => {
+    stopRun();
+    if (statusHint) statusHint.textContent = defaultStatusHint;
+  });
 
   let meshNeedsUpload = true;
   let frameNeedsRender = true;
@@ -456,9 +526,7 @@ async function boot() {
   };
 
   const finishMeshLoad = () => {
-    autoIterate = false;
-    pendingSaveFrame = false;
-    syncRunUI();
+    stopRun();
     engine.resetView();
     resizeCanvas();
     markDirty();
@@ -597,9 +665,7 @@ async function boot() {
   const loadScenePath = async (scenePath: string): Promise<boolean> => {
     const trimmed = scenePath.trim();
     if (!trimmed) return false;
-    autoIterate = false;
-    pendingSaveFrame = false;
-    syncRunUI();
+    stopRun();
 
     const lower = trimmed.toLowerCase();
     if (lower === 'new') {
@@ -1096,18 +1162,23 @@ async function boot() {
 
   const updateLineSplitLabels = (n1: number, n2: number) => {
     lblLineBlend1.textContent = `<${n1} lines`;
+    lblNonlineBlend1.textContent = `!line <${n1}`;
     lblAutoV3_1.textContent = `Repulse <${n1}`;
     if (n2 <= n1) {
       lblLineBlend2.textContent = `${n1}..<${n2} (empty)`;
+      lblNonlineBlend2.textContent = `!line ${n1}..<${n2}`;
       lblAutoV3_2.textContent = `Repulse ${n1}..<${n2}`;
     } else if (n2 === n1 + 1) {
       lblLineBlend2.textContent = `${n1} lines`;
+      lblNonlineBlend2.textContent = `!line ${n1}`;
       lblAutoV3_2.textContent = `Repulse ${n1}`;
     } else {
       lblLineBlend2.textContent = `${n1}–${n2 - 1} lines`;
+      lblNonlineBlend2.textContent = `!line ${n1}–${n2 - 1}`;
       lblAutoV3_2.textContent = `Repulse ${n1}–${n2 - 1}`;
     }
     lblLineBlend3.textContent = `≥${n2} lines`;
+    lblNonlineBlend3.textContent = `!line ≥${n2}`;
     lblAutoV3_3.textContent = `Repulse ≥${n2}`;
   };
 
@@ -1155,6 +1226,30 @@ async function boot() {
   };
   sliderLineBlend3.addEventListener('input', syncLineBlend3);
   syncLineBlend3();
+
+  const syncNonlineBlend1 = () => {
+    const v = Number(sliderNonlineBlend1.value) / 1000.0;
+    valNonlineBlend1.textContent = v.toFixed(3);
+    engine.setNonlineBlend1(v);
+  };
+  sliderNonlineBlend1.addEventListener('input', syncNonlineBlend1);
+  syncNonlineBlend1();
+
+  const syncNonlineBlend2 = () => {
+    const v = Number(sliderNonlineBlend2.value) / 1000.0;
+    valNonlineBlend2.textContent = v.toFixed(3);
+    engine.setNonlineBlend2(v);
+  };
+  sliderNonlineBlend2.addEventListener('input', syncNonlineBlend2);
+  syncNonlineBlend2();
+
+  const syncNonlineBlend3 = () => {
+    const v = Number(sliderNonlineBlend3.value) / 1000.0;
+    valNonlineBlend3.textContent = v.toFixed(3);
+    engine.setNonlineBlend3(v);
+  };
+  sliderNonlineBlend3.addEventListener('input', syncNonlineBlend3);
+  syncNonlineBlend3();
 
   const syncAutoV3_1 = () => {
     const v = Number(sliderAutoV3_1.value) / 1000.0;
@@ -1746,6 +1841,9 @@ async function boot() {
         line_blend_1: roundNum(engine.getLineBlend1(), 4),
         line_blend_2: roundNum(engine.getLineBlend2(), 4),
         line_blend_3: roundNum(engine.getLineBlend3(), 4),
+        nonline_blend_1: roundNum(engine.getNonlineBlend1(), 4),
+        nonline_blend_2: roundNum(engine.getNonlineBlend2(), 4),
+        nonline_blend_3: roundNum(engine.getNonlineBlend3(), 4),
         process: {
           refract: cbProcRefract.checked,
           decimate: cbProcDecimate.checked,
@@ -1990,6 +2088,24 @@ async function boot() {
         sliderLineBlend3.value = String(Math.round(v * 1000));
         valLineBlend3.textContent = v.toFixed(3);
         engine.setLineBlend3(v);
+      }
+      if (typeof t.nonline_blend_1 === 'number' && Number.isFinite(t.nonline_blend_1)) {
+        const v = Math.max(-1, Math.min(1, t.nonline_blend_1));
+        sliderNonlineBlend1.value = String(Math.round(v * 1000));
+        valNonlineBlend1.textContent = v.toFixed(3);
+        engine.setNonlineBlend1(v);
+      }
+      if (typeof t.nonline_blend_2 === 'number' && Number.isFinite(t.nonline_blend_2)) {
+        const v = Math.max(-1, Math.min(1, t.nonline_blend_2));
+        sliderNonlineBlend2.value = String(Math.round(v * 1000));
+        valNonlineBlend2.textContent = v.toFixed(3);
+        engine.setNonlineBlend2(v);
+      }
+      if (typeof t.nonline_blend_3 === 'number' && Number.isFinite(t.nonline_blend_3)) {
+        const v = Math.max(-1, Math.min(1, t.nonline_blend_3));
+        sliderNonlineBlend3.value = String(Math.round(v * 1000));
+        valNonlineBlend3.textContent = v.toFixed(3);
+        engine.setNonlineBlend3(v);
       }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
@@ -2633,12 +2749,8 @@ async function boot() {
           const iter = engine.getIterationCount();
           saveCurrentCanvasFrame(iter).finally(() => {
             savingFrame = false;
-            const limit = getRunFramesLimit();
-            if (autoIterate && limit > 0 && savedFramesInRun >= limit) {
-              autoIterate = false;
-              pendingSaveFrame = false;
-              syncRunUI();
-              if (statusHint) statusHint.textContent = `Completed ${savedFramesInRun} frames (${currentRunId})`;
+            if (autoIterate && runFrameTarget > 0 && savedFramesInRun >= runFrameTarget) {
+              pauseRun(`Paused at ${savedFramesInRun} frames (${currentRunId})`);
               return;
             }
             if ((autoIterate || pendingSaveFrame || frameNeedsRender) && isBgStalled(performance.now())) {
@@ -2661,12 +2773,11 @@ async function boot() {
         if (cbSaveFrames.checked) {
           pendingSaveFrame = true;
         } else {
-          const limit = getRunFramesLimit();
-          if (limit > 0 && runStepsInRun >= limit) {
-            autoIterate = false;
-            if (statusHint) statusHint.textContent = `Completed ${runStepsInRun} frames`;
+          if (runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
+            pauseRun(`Paused at ${runStepsInRun} frames`);
+          } else {
+            syncRunUI();
           }
-          syncRunUI();
         }
       }
     } finally {

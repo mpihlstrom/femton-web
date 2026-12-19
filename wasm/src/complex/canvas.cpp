@@ -811,6 +811,16 @@ bool Complex::quad_is_planar(Edge const* e) const {
     col_to_norm_space(j->nxt->c, cA2);
     col_to_norm_space(j->prv->c, cD);
 
+    // Continuity check across the shared edge e using Merge ΔE (merge_color_dist_th),
+    // matching decimate's threshold instead of Contour ΔE (color_dist_th).
+    // In col_to_norm_space, both OklabSphere (*0.5) and CIELAB (*0.01) map ΔE distance by *0.01.
+    const double merge_th_norm = merge_color_dist_th * 0.01;
+    const double merge_th_sq = merge_th_norm * merge_th_norm;
+    double dA0 = cA1[0] - cA2[0], dA1 = cA1[1] - cA2[1], dA2 = cA1[2] - cA2[2];
+    if (dA0 * dA0 + dA1 * dA1 + dA2 * dA2 > merge_th_sq) return false;
+    double dB0 = cB1[0] - cB2[0], dB1 = cB1[1] - cB2[1], dB2 = cB1[2] - cB2[2];
+    if (dB0 * dB0 + dB1 * dB1 + dB2 * dB2 > merge_th_sq) return false;
+
     Vec3 n1[3], n2[3];
     tri_poly_edge_3(pA, cA1, pB, cB1, pC, cC, zscale, n1);
     tri_poly_edge_3(pB, cB2, pA, cA2, pD, cD, zscale, n2);
@@ -826,7 +836,6 @@ bool Complex::quad_is_planar(Edge const* e) const {
 
 bool Complex::redelaunay_tri(Edge* e, int depth) {
     if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
-    if (e->quasi_line()) return false;
     if (!jt_inside_circumcircle(e)) return false;
 
     Vec2i p = e->n->cp, r = lifted_nxt_cp(e), s = lifted_prv_cp(e), q = lifted_nxt_cp(e->j->nxt);
@@ -1658,7 +1667,12 @@ void Complex::apply_line_color_rule() {
     double f1 = std::max(-1.0, std::min(1.0, line_blend_1));
     double f2 = std::max(-1.0, std::min(1.0, line_blend_2));
     double f3 = std::max(-1.0, std::min(1.0, line_blend_3));
-    if (f1 == 0.0 && f2 == 0.0 && f3 == 0.0) return;
+    double nf1 = std::max(-1.0, std::min(1.0, nonline_blend_1));
+    double nf2 = std::max(-1.0, std::min(1.0, nonline_blend_2));
+    double nf3 = std::max(-1.0, std::min(1.0, nonline_blend_3));
+    const bool has_line = (f1 != 0.0 || f2 != 0.0 || f3 != 0.0);
+    const bool has_nonline = (nf1 != 0.0 || nf2 != 0.0 || nf3 != 0.0);
+    if (!has_line && !has_nonline) return;
 
     int n1 = std::max(1, line_blend_split);
     int n2 = std::max(n1, line_blend_split_2);
@@ -1673,34 +1687,20 @@ void Complex::apply_line_color_rule() {
     }
 
     static std::vector<Edge*> line_edges;
+    static std::vector<Edge*> nonline_edges;
     const double mixlen_sq = mixlen * mixlen;
     const int guard = mix_guard; // bitmask: 1 = length split, 2 = merge_delta_E clamp
     const bool do_len_guard = (guard & 1) != 0;
     const bool do_de_clamp  = (guard & 2) != 0;
 
     // Pass 1 (Length split guard): Bound spatial color bleed by splitting the two transverse
-    // edges incident to n on each blended line half-edge e (A->B):
+    // edges incident to n on each blended half-edge e (A->B):
     //  - e->prv (C->A): split e->prv->j (A->C) at distance <= mixlen from A
     //  - sp = e->j->nxt (A->D): split sp (A->D) at distance <= mixlen from A
     // Both splits keep Edge* e and Edge* sp anchored at A while preserving interpolated colors.
     if (do_len_guard) {
-        for (Node* n : orig_nodes) {
-            if (n->invalid()) continue;
-
-            line_edges.clear();
-            for (auto e : *n) {
-                if (!e->t || e->t->invalid()) continue;
-                if (!e->j || epadding(e) || jpadding(e)) continue;
-                if (!e->line()) continue;
-                line_edges.push_back(e);
-            }
-
-            int cnt = (int)line_edges.size();
-            if (cnt == 0) continue;
-            double f = (cnt < n1) ? f1 : (cnt < n2 ? f2 : f3);
-            if (f == 0.0) continue;
-
-            for (Edge* e : line_edges) {
+        auto split_transverse = [&](Node* n, std::vector<Edge*> const& edges_to_split) {
+            for (Edge* e : edges_to_split) {
                 if (!e || !e->t || e->t->invalid() || e->n != n) continue;
                 if (!e->j || epadding(e) || jpadding(e)) continue;
 
@@ -1726,6 +1726,29 @@ void Complex::apply_line_color_rule() {
                         split_edge(sp, ratio, refract_split_area_min);
                     }
                 }
+            }
+        };
+
+        for (Node* n : orig_nodes) {
+            if (n->invalid()) continue;
+
+            line_edges.clear();
+            if (has_nonline) nonline_edges.clear();
+            for (auto e : *n) {
+                if (!e->t || e->t->invalid()) continue;
+                if (!e->j || epadding(e) || jpadding(e)) continue;
+                if (e->line()) line_edges.push_back(e);
+                else if (has_nonline) nonline_edges.push_back(e);
+            }
+
+            int cnt = (int)line_edges.size();
+            double f = (cnt < n1) ? f1 : (cnt < n2 ? f2 : f3);
+            double fn = (cnt < n1) ? nf1 : (cnt < n2 ? nf2 : nf3);
+            if (f != 0.0 && !line_edges.empty()) {
+                split_transverse(n, line_edges);
+            }
+            if (has_nonline && fn != 0.0 && !nonline_edges.empty()) {
+                split_transverse(n, nonline_edges);
             }
         }
     }
@@ -1757,27 +1780,8 @@ void Complex::apply_line_color_rule() {
 
     const double mixlen_guard_sq = (mixlen * 1.05) * (mixlen * 1.05);
 
-    for (Node* n : orig_nodes) {
-        if (n->invalid()) continue;
-
-        line_edges.clear();
-        for (auto e : *n) {
-            if (!e->t || e->t->invalid()) continue;
-            if (!e->j || epadding(e) || jpadding(e)) continue;
-            if (!e->line()) continue;
-            line_edges.push_back(e);
-        }
-
-        // Color rule in active color space: symmetric lerp between e->c and e->sprv()->c
-        //  - 1 <= cnt < n1  -> factor f1 (first slider,  [-1, 1])
-        //  - n1 <= cnt < n2 -> factor f2 (second slider, [-1, 1])
-        //  - cnt >= n2      -> factor f3 (third slider,  [-1, 1])
-        int cnt = (int)line_edges.size();
-        if (cnt == 0) continue;
-        double f = (cnt < n1) ? f1 : (cnt < n2 ? f2 : f3);
-        if (f == 0.0) continue;
-
-        for (Edge* e : line_edges) {
+    auto accum_edges = [&](std::vector<Edge*> const& edges_to_mix, double factor) {
+        for (Edge* e : edges_to_mix) {
             Edge* sp = e->sprv();
             if (!sp || !sp->t || sp->t->invalid()) continue;
             if (do_len_guard) {
@@ -1793,14 +1797,42 @@ void Complex::apply_line_color_rule() {
             get_delta(sp);
             SpaceDelta& u0 = delta_list[e->scratch_idx];
             SpaceDelta& u1 = delta_list[sp->scratch_idx];
-            double d0 = (u1.base0 - u0.base0) * f;
-            double d1 = (u1.base1 - u0.base1) * f;
-            double d2 = (u1.base2 - u0.base2) * f;
-            double da = (sp->c.a - e->c.a) * f;
+            double d0 = (u1.base0 - u0.base0) * factor;
+            double d1 = (u1.base1 - u0.base1) * factor;
+            double d2 = (u1.base2 - u0.base2) * factor;
+            double da = (sp->c.a - e->c.a) * factor;
             u0.c0 += d0; u0.c1 += d1; u0.c2 += d2; u0.a += da;
             u1.c0 -= d0; u1.c1 -= d1; u1.c2 -= d2; u1.a -= da;
             u0.clamp_left = true;
             u1.clamp_right = true;
+        }
+    };
+
+    for (Node* n : orig_nodes) {
+        if (n->invalid()) continue;
+
+        line_edges.clear();
+        if (has_nonline) nonline_edges.clear();
+        for (auto e : *n) {
+            if (!e->t || e->t->invalid()) continue;
+            if (!e->j || epadding(e) || jpadding(e)) continue;
+            if (e->line()) line_edges.push_back(e);
+            else if (has_nonline) nonline_edges.push_back(e);
+        }
+
+        // Color rule in active color space: symmetric lerp between e->c and e->sprv()->c,
+        // tiered by the node's outgoing e->line() count `cnt` against Line splits (n1, n2):
+        //  - cnt < n1      -> line_blend_1 (on e->line()), nonline_blend_1 (on !e->line())
+        //  - n1 <= cnt < n2 -> line_blend_2 (on e->line()), nonline_blend_2 (on !e->line())
+        //  - cnt >= n2     -> line_blend_3 (on e->line()), nonline_blend_3 (on !e->line())
+        int cnt = (int)line_edges.size();
+        double f = (cnt < n1) ? f1 : (cnt < n2 ? f2 : f3);
+        double fn = (cnt < n1) ? nf1 : (cnt < n2 ? nf2 : nf3);
+        if (f != 0.0 && !line_edges.empty()) {
+            accum_edges(line_edges, f);
+        }
+        if (has_nonline && fn != 0.0 && !nonline_edges.empty()) {
+            accum_edges(nonline_edges, fn);
         }
     }
 
@@ -2076,11 +2108,13 @@ bool Complex::jt_inside_circumcircle(Edge* e) {
 }
 
 bool Complex::constrained(Edge* e) {
-    return e->quasi_line() || !quad_is_planar(e);
+    return !quad_is_planar(e);
 }
 
 bool Complex::flip_delaunay(Edge* e, bool constrained) {
-    if(epadding(e) || jpadding(e) || (constrained && this->constrained(e)) || !jt_inside_circumcircle(e))
+    if(epadding(e) || jpadding(e) || !jt_inside_circumcircle(e))
+        return false;
+    if(constrained && this->constrained(e))
         return false;
     // Ensure quad is strictly convex before flipping
     Vec2i p = e->n->cp, r = lifted_nxt_cp(e), s = lifted_prv_cp(e), q = lifted_nxt_cp(e->j->nxt);

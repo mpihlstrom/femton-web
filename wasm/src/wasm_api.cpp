@@ -105,6 +105,9 @@ static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
 static double g_line_blend_3 = 0.10;
+static double g_nonline_blend_1 = 0.0;
+static double g_nonline_blend_2 = 0.0;
+static double g_nonline_blend_3 = 0.0;
 static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
@@ -151,6 +154,9 @@ static void apply_complex_params(Complex* c) {
     c->line_blend_1 = g_line_blend_1;
     c->line_blend_2 = g_line_blend_2;
     c->line_blend_3 = g_line_blend_3;
+    c->nonline_blend_1 = g_nonline_blend_1;
+    c->nonline_blend_2 = g_nonline_blend_2;
+    c->nonline_blend_3 = g_nonline_blend_3;
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
@@ -726,6 +732,45 @@ void femton_set_line_blend_3(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_line_blend_3() {
     return com ? com->line_blend_3 : g_line_blend_3;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_nonline_blend_1(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_nonline_blend_1 = v;
+    if (com) com->nonline_blend_1 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_nonline_blend_1() {
+    return com ? com->nonline_blend_1 : g_nonline_blend_1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_nonline_blend_2(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_nonline_blend_2 = v;
+    if (com) com->nonline_blend_2 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_nonline_blend_2() {
+    return com ? com->nonline_blend_2 : g_nonline_blend_2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_nonline_blend_3(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_nonline_blend_3 = v;
+    if (com) com->nonline_blend_3 = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_nonline_blend_3() {
+    return com ? com->nonline_blend_3 : g_nonline_blend_3;
 }
 
 EMSCRIPTEN_KEEPALIVE

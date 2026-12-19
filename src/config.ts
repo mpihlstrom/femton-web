@@ -41,6 +41,9 @@ export interface FemtonConfig {
     line_blend_1?: number;
     line_blend_2?: number;
     line_blend_3?: number;
+    nonline_blend_1?: number;
+    nonline_blend_2?: number;
+    nonline_blend_3?: number;
     process?: {
       refract?: boolean;
       decimate?: boolean;
