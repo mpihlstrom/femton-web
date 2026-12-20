@@ -8,6 +8,7 @@ import {
 } from './wasm/engine';
 import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
+  automataModeToString,
   boidsNbrModeToString,
   boidsTieModeToString,
   colorModeToString,
@@ -45,6 +46,7 @@ import {
   mixGuardToString,
   moveModeToString,
   normalizeConfig,
+  parseAutomataMode,
   parseBoidsDelaunay,
   parseBoidsNbrMode,
   parseBoidsTieMode,
@@ -996,8 +998,18 @@ async function boot() {
 
   const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
   const btnAutoBoids = document.getElementById('auto-mode-boids') as HTMLButtonElement;
+  const btnAutoHarmonic = document.getElementById('auto-mode-harmonic') as HTMLButtonElement;
   const boidsControls = document.getElementById('boids-controls') as HTMLDivElement;
+  const harmonicKineticControls = document.getElementById('harmonic-kinetic-controls') as HTMLDivElement;
   const bfsControls = document.getElementById('bfs-controls') as HTMLDivElement;
+  const sliderHkinContrast = document.getElementById('slider-hkin-contrast') as HTMLInputElement;
+  const valHkinContrast = document.getElementById('val-hkin-contrast') as HTMLElement;
+  const sliderHkinLaplace = document.getElementById('slider-hkin-laplace') as HTMLInputElement;
+  const valHkinLaplace = document.getElementById('val-hkin-laplace') as HTMLElement;
+  const cbHkinLapAlong = document.getElementById('cb-hkin-lap-along') as HTMLInputElement;
+  const cbHkinLapInner = document.getElementById('cb-hkin-lap-inner') as HTMLInputElement;
+  const cbHkinLapFree = document.getElementById('cb-hkin-lap-free') as HTMLInputElement;
+  const selectHkinLapWeight = document.getElementById('select-hkin-lap-weight') as HTMLSelectElement;
   const sliderTorusN = document.getElementById('slider-torus-n') as HTMLInputElement;
   const valTorusN = document.getElementById('val-torus-n') as HTMLElement;
   const btnTorusLayoutRandom = document.getElementById('torus-layout-random') as HTMLButtonElement;
@@ -1017,6 +1029,10 @@ async function boot() {
   const valBoidsSepR = document.getElementById('val-boids-sep-r') as HTMLElement;
   const selectBoidsNbr = document.getElementById('select-boids-nbr') as HTMLSelectElement;
   const selectBoidsTie = document.getElementById('select-boids-tie') as HTMLSelectElement;
+  const cbBoidsBfs = document.getElementById('cb-boids-bfs') as HTMLInputElement;
+  const rowBoidsBfsWeight = document.getElementById('row-boids-bfs-weight') as HTMLElement;
+  const sliderBoidsBfsWeight = document.getElementById('slider-boids-bfs-weight') as HTMLInputElement;
+  const valBoidsBfsWeight = document.getElementById('val-boids-bfs-weight') as HTMLElement;
   const cbBoidsZeroMean = document.getElementById('cb-boids-zero-mean') as HTMLInputElement;
 
   syncTorusGenUI = () => {
@@ -1034,19 +1050,25 @@ async function boot() {
     }
   };
   syncBoidsUI = () => {
-    const isBoids = engine.getBoidsMode();
-    btnAutoBfs?.classList.toggle('active', !isBoids);
-    btnAutoBoids?.classList.toggle('active', isBoids);
-    if (boidsControls) boidsControls.hidden = !isBoids;
-    if (bfsControls) bfsControls.hidden = isBoids;
-    if (colorRuleHarmonic) colorRuleHarmonic.hidden = !isBoids;
+    const mode = engine.getAutomataMode();
+    btnAutoBfs?.classList.toggle('active', mode === 0);
+    btnAutoBoids?.classList.toggle('active', mode === 1);
+    btnAutoHarmonic?.classList.toggle('active', mode === 2);
+    if (bfsControls) bfsControls.hidden = mode !== 0;
+    if (boidsControls) boidsControls.hidden = mode !== 1;
+    if (harmonicKineticControls) harmonicKineticControls.hidden = mode !== 2;
+    if (colorRuleHarmonic) colorRuleHarmonic.hidden = mode === 0;
   };
   btnAutoBfs?.addEventListener('click', () => {
-    engine.setBoidsMode(false);
+    engine.setAutomataMode(0);
     syncBoidsUI();
   });
   btnAutoBoids?.addEventListener('click', () => {
-    engine.setBoidsMode(true);
+    engine.setAutomataMode(1);
+    syncBoidsUI();
+  });
+  btnAutoHarmonic?.addEventListener('click', () => {
+    engine.setAutomataMode(2);
     syncBoidsUI();
   });
   sliderTorusN?.addEventListener('input', () => {
@@ -1124,11 +1146,62 @@ async function boot() {
   };
   selectBoidsTie?.addEventListener('change', syncBoidsTie);
   if (selectBoidsTie) syncBoidsTie();
+  const syncBoidsBfs = () => {
+    const on = Boolean(cbBoidsBfs?.checked);
+    engine.setBoidsBfs(on);
+    if (rowBoidsBfsWeight) rowBoidsBfsWeight.hidden = !on;
+  };
+  cbBoidsBfs?.addEventListener('change', syncBoidsBfs);
+  if (cbBoidsBfs) syncBoidsBfs();
+  const syncBoidsBfsWeight = () => {
+    const v = Number(sliderBoidsBfsWeight.value) / 1000.0;
+    valBoidsBfsWeight.textContent = v.toFixed(2);
+    engine.setBoidsBfsWeight(v);
+  };
+  sliderBoidsBfsWeight?.addEventListener('input', syncBoidsBfsWeight);
+  if (sliderBoidsBfsWeight) syncBoidsBfsWeight();
   const syncBoidsZeroMean = () => {
     engine.setBoidsZeroMean(cbBoidsZeroMean.checked);
   };
   cbBoidsZeroMean?.addEventListener('change', syncBoidsZeroMean);
   if (cbBoidsZeroMean) syncBoidsZeroMean();
+
+  const syncHkinContrast = () => {
+    const v = Number(sliderHkinContrast.value) / 1000.0;
+    valHkinContrast.textContent = v.toFixed(2);
+    engine.setHarmonicKinContrast(v);
+  };
+  sliderHkinContrast?.addEventListener('input', syncHkinContrast);
+  if (sliderHkinContrast) syncHkinContrast();
+
+  const syncHkinLaplace = () => {
+    const v = Number(sliderHkinLaplace.value) / 1000.0;
+    valHkinLaplace.textContent = v.toFixed(3);
+    engine.setHarmonicKinLaplace(v);
+  };
+  sliderHkinLaplace?.addEventListener('input', syncHkinLaplace);
+  if (sliderHkinLaplace) syncHkinLaplace();
+
+  const syncHkinLaplaceMask = () => {
+    const mask =
+      (cbHkinLapAlong?.checked ? 1 : 0) |
+      (cbHkinLapInner?.checked ? 2 : 0) |
+      (cbHkinLapFree?.checked ? 4 : 0);
+    engine.setHarmonicKinLaplaceMask(mask);
+  };
+  cbHkinLapAlong?.addEventListener('change', syncHkinLaplaceMask);
+  cbHkinLapInner?.addEventListener('change', syncHkinLaplaceMask);
+  cbHkinLapFree?.addEventListener('change', syncHkinLaplaceMask);
+  syncHkinLaplaceMask();
+
+  const syncHkinLapWeight = () => {
+    const raw = Number(selectHkinLapWeight.value);
+    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : raw === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+    engine.setHarmonicKinLaplaceWeight(mode);
+  };
+  selectHkinLapWeight?.addEventListener('change', syncHkinLapWeight);
+  if (selectHkinLapWeight) syncHkinLapWeight();
+
   syncBoidsUI();
 
   const syncColorSpace = (redraw: boolean) => {
@@ -1932,6 +2005,12 @@ async function boot() {
         harmonic_laplace_weight: harmonicLaplaceWeightToString(engine.getHarmonicLaplaceWeight()),
         harmonic_weight: harmonicWeightToString(engine.getHarmonicWeightMode()),
         harmonic_contrast_mode: harmonicContrastModeToString(engine.getHarmonicContrastMode()),
+        harmonic_kin_contrast: roundNum(engine.getHarmonicKinContrast(), 4),
+        harmonic_kin_laplace: roundNum(engine.getHarmonicKinLaplace(), 4),
+        harmonic_kin_laplace_along: (engine.getHarmonicKinLaplaceMask() & 1) !== 0,
+        harmonic_kin_laplace_inner: (engine.getHarmonicKinLaplaceMask() & 2) !== 0,
+        harmonic_kin_laplace_free: (engine.getHarmonicKinLaplaceMask() & 4) !== 0,
+        harmonic_kin_laplace_weight: harmonicLaplaceWeightToString(engine.getHarmonicKinLaplaceWeight()),
         process: {
           refract: cbProcRefract.checked,
           decimate: cbProcDecimate.checked,
@@ -1966,7 +2045,7 @@ async function boot() {
         automata_radial_falloff: roundNum(engine.getAutomataRadialFalloff(), 4),
         automata_drift_x: roundNum(engine.getAutomataDriftX(), 4),
         automata_drift_y: roundNum(engine.getAutomataDriftY(), 4),
-        boids_mode: engine.getBoidsMode(),
+        automata_mode: automataModeToString(engine.getAutomataMode()),
         boids_n: boidsCount,
         boids_m: engine.getBoidsM(),
         boids_speed: roundNum(engine.getBoidsSpeed(), 4),
@@ -1976,6 +2055,8 @@ async function boot() {
         boids_sep_r: roundNum(engine.getBoidsSepR(), 4),
         boids_nbr_mode: boidsNbrModeToString(engine.getBoidsNbrMode()),
         boids_tie_mode: boidsTieModeToString(engine.getBoidsTieMode()),
+        boids_bfs: engine.getBoidsBfs(),
+        boids_bfs_weight: roundNum(engine.getBoidsBfsWeight(), 4),
         boids_zero_mean: engine.getBoidsZeroMean(),
       },
       layers: {
@@ -2233,6 +2314,33 @@ async function boot() {
       if (hcm !== undefined) {
         selectHarmContrastMode.value = String(hcm);
         engine.setHarmonicContrastMode(hcm);
+      }
+      if (typeof t.harmonic_kin_contrast === 'number' && Number.isFinite(t.harmonic_kin_contrast)) {
+        const v = Math.max(-4, Math.min(4, t.harmonic_kin_contrast));
+        sliderHkinContrast.value = String(Math.round(v * 1000));
+        valHkinContrast.textContent = v.toFixed(2);
+        engine.setHarmonicKinContrast(v);
+      }
+      if (typeof t.harmonic_kin_laplace === 'number' && Number.isFinite(t.harmonic_kin_laplace)) {
+        const v = Math.max(0, Math.min(1, t.harmonic_kin_laplace));
+        sliderHkinLaplace.value = String(Math.round(v * 1000));
+        valHkinLaplace.textContent = v.toFixed(3);
+        engine.setHarmonicKinLaplace(v);
+      }
+      if (
+        typeof t.harmonic_kin_laplace_along === 'boolean' ||
+        typeof t.harmonic_kin_laplace_inner === 'boolean' ||
+        typeof t.harmonic_kin_laplace_free === 'boolean'
+      ) {
+        if (typeof t.harmonic_kin_laplace_along === 'boolean') cbHkinLapAlong.checked = t.harmonic_kin_laplace_along;
+        if (typeof t.harmonic_kin_laplace_inner === 'boolean') cbHkinLapInner.checked = t.harmonic_kin_laplace_inner;
+        if (typeof t.harmonic_kin_laplace_free === 'boolean') cbHkinLapFree.checked = t.harmonic_kin_laplace_free;
+        syncHkinLaplaceMask();
+      }
+      const hklw = parseHarmonicLaplaceWeight(t.harmonic_kin_laplace_weight);
+      if (hklw !== undefined) {
+        selectHkinLapWeight.value = String(hklw);
+        engine.setHarmonicKinLaplaceWeight(hklw);
       }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
@@ -2492,12 +2600,26 @@ async function boot() {
         selectBoidsTie.value = String(bt);
         engine.setBoidsTieMode(bt);
       }
+      if (typeof t.boids_bfs === 'boolean') {
+        cbBoidsBfs.checked = t.boids_bfs;
+        syncBoidsBfs();
+      }
+      if (typeof t.boids_bfs_weight === 'number' && Number.isFinite(t.boids_bfs_weight)) {
+        const v = Math.max(0, Math.min(10, t.boids_bfs_weight));
+        sliderBoidsBfsWeight.value = String(Math.round(v * 1000));
+        valBoidsBfsWeight.textContent = v.toFixed(2);
+        engine.setBoidsBfsWeight(v);
+      }
       if (typeof t.boids_zero_mean === 'boolean') {
         cbBoidsZeroMean.checked = t.boids_zero_mean;
         engine.setBoidsZeroMean(t.boids_zero_mean);
       }
-      if (typeof t.boids_mode === 'boolean') {
-        engine.setBoidsMode(t.boids_mode);
+      const am = parseAutomataMode(t.automata_mode);
+      if (am !== undefined) {
+        engine.setAutomataMode(am);
+        syncBoidsUI();
+      } else if (typeof t.boids_mode === 'boolean') {
+        engine.setAutomataMode(t.boids_mode ? 1 : 0);
         syncBoidsUI();
       }
     }

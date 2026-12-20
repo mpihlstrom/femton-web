@@ -179,9 +179,10 @@
             <div class="check-grid">
               <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
             </div>
-            <div class="segmented" role="group" aria-label="Automata engine">
-              <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour BFS automata">BFS</button>
+            <div class="btn-row-3" role="group" aria-label="Automata engine">
+              <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour BFS automata with Line splits color mixing">BFS</button>
               <button id="auto-mode-boids" class="seg-btn" title="Topological Boids over the triangulation with Harmonic star color mixing">Boids</button>
+              <button id="auto-mode-harmonic" class="seg-btn" title="Harmonic kinetic (sector contrast -(e1+e2)/2 + constrained 1-ring positional Laplace) with Harmonic star color mixing">Harmonic</button>
             </div>
             <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
               <span>Space</span>
@@ -217,7 +218,12 @@
               </label>
               <div class="check-grid">
                 <label title="Cancel the flock's mean displacement each step (camera stabilization / co-moving frame) without altering internal boid velocities"><input id="cb-boids-zero-mean" type="checkbox" /> zero drift</label>
+                <label title="Add BFS kinetic displacement (inheriting BFS Repulse/Smooth/Damp/Near ngh/Tips settings, computed on the Boids BFS tree with ngh2 = Neighbors M) scaled by BFS factor"><input id="cb-boids-bfs" type="checkbox" /> bfs</label>
               </div>
+              <label id="row-boids-bfs-weight" class="slider-row" hidden title="Scaling factor (0.00–10.00) for the BFS kinetic contribution added to Boids displacement">
+                <span>BFS factor <strong id="val-boids-bfs-weight">1.00</strong></span>
+                <input id="slider-boids-bfs-weight" type="range" min="0" max="10000" step="50" value="1000" />
+              </label>
               <label class="slider-row" title="Number of nearest topological neighbors M via BFS on the Delaunay triangulation (StarFlag: ~6–7)">
                 <span>Neighbors M <strong id="val-boids-m">7</strong></span>
                 <input id="slider-boids-m" type="range" min="1" max="30" step="1" value="7" />
@@ -241,6 +247,30 @@
               <label class="slider-row" title="Separation threshold as multiple of mean inter-boid spacing sqrt(Area/N) (0.10–2.00×)">
                 <span>Sep radius <strong id="val-boids-sep-r">0.70×</strong></span>
                 <input id="slider-boids-sep-r" type="range" min="100" max="2000" step="50" value="700" />
+              </label>
+            </div>
+            <div id="harmonic-kinetic-controls" class="sub-controls" hidden>
+              <label class="slider-row" title="Scale factor [-4.00, 4.00] on the per-sector contour contrast vector -(e1->v() + e2->v())/2 averaged over the node's !line sectors">
+                <span>Kinetic contrast <strong id="val-hkin-contrast">0.25</strong></span>
+                <input id="slider-hkin-contrast" type="range" min="-4000" max="4000" step="10" value="250" />
+              </label>
+              <label class="slider-row" title="Strictly 1-ring positional Laplace diffusion [0, 1] constrained within each !line sector (controlled by the 3 checkboxes below)">
+                <span>Kinetic Laplace <strong id="val-hkin-laplace">0.200</strong></span>
+                <input id="slider-hkin-laplace" type="range" min="0" max="1000" step="5" value="200" />
+              </label>
+              <div class="check-grid">
+                <label title="Contour nodes diffuse positionally along their e->line() contour banks"><input id="cb-hkin-lap-along" type="checkbox" checked /> along contour</label>
+                <label title="Contour nodes also diffuse positionally along their !e->line() interior rays"><input id="cb-hkin-lap-inner" type="checkbox" /> contour &rarr; inner</label>
+                <label title="Free-floating nodes (0 e->line() edges) diffuse positionally toward their 1-ring star neighbors"><input id="cb-hkin-lap-free" type="checkbox" checked /> free nodes</label>
+              </div>
+              <label class="select-row" title="Neighbor weighting for Kinetic Laplace: Mean Value (Floater), Cotangent (2D), Beltrami 5D (using Color z-scale), or Area">
+                <span>Kinetic weight</span>
+                <select id="select-hkin-lap-weight">
+                  <option value="0" selected>Mean Value</option>
+                  <option value="1">Cotangent</option>
+                  <option value="2">Beltrami 5D</option>
+                  <option value="3">Area</option>
+                </select>
               </label>
             </div>
             <div id="bfs-controls" class="sub-controls">

@@ -88,7 +88,7 @@ static bool g_do_sederberg = false;
 static bool g_do_color_mix = true;
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
 static int g_automata_line_pred = 0; // 0=Directed(line), 1=Quasi, 2=Full
-static bool g_boids_mode = false;
+static int g_automata_mode = 0;      // 0=BFS, 1=Boids, 2=Harmonic
 static int g_boids_m = 7;
 static double g_boids_speed = 4.0;
 static double g_boids_align = 1.0;
@@ -97,6 +97,8 @@ static double g_boids_separation = 1.5;
 static double g_boids_sep_r = 0.7;
 static int g_boids_nbr_mode = 2; // 0=all, 1=directed e->line(), 2=directed !e->line()
 static int g_boids_tie_mode = 0; // 0=velocity (n->v), 1=consensus (avg e->v), 2=shortest Euclidean
+static bool g_boids_bfs = false;
+static double g_boids_bfs_weight = 1.0;
 static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
@@ -113,6 +115,10 @@ static int g_harmonic_laplace_mask = 7; // bitmask: 1=along contour, 2=contour->
 static int g_harmonic_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
 static int g_harmonic_weight_mode = 0; // 0=Angle, 1=Area
 static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
+static double g_harmonic_kin_contrast = 0.25;
+static double g_harmonic_kin_laplace = 0.20;
+static int g_harmonic_kin_laplace_mask = 5; // bitmask: 1=along contour, 2=contour->inner, 4=free nodes
+static int g_harmonic_kin_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
 static double g_sphere_walk = 1.0;
 static uint32_t g_sphere_seed = 0;
@@ -171,11 +177,15 @@ static void apply_complex_params(Complex* c) {
     c->harmonic_laplace_weight = g_harmonic_laplace_weight;
     c->harmonic_weight_mode = g_harmonic_weight_mode;
     c->harmonic_contrast_mode = g_harmonic_contrast_mode;
+    c->harmonic_kin_contrast = g_harmonic_kin_contrast;
+    c->harmonic_kin_laplace = g_harmonic_kin_laplace;
+    c->harmonic_kin_laplace_mask = g_harmonic_kin_laplace_mask;
+    c->harmonic_kin_laplace_weight = g_harmonic_kin_laplace_weight;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
     c->automata_line_pred = g_automata_line_pred;
-    c->boids_mode = g_boids_mode;
+    c->automata_mode = g_automata_mode;
     c->boids_m = g_boids_m;
     c->boids_speed = g_boids_speed;
     c->boids_align = g_boids_align;
@@ -184,6 +194,8 @@ static void apply_complex_params(Complex* c) {
     c->boids_sep_r = g_boids_sep_r;
     c->boids_nbr_mode = g_boids_nbr_mode;
     c->boids_tie_mode = g_boids_tie_mode;
+    c->boids_bfs = g_boids_bfs;
+    c->boids_bfs_weight = g_boids_bfs_weight;
     c->boids_zero_mean = g_boids_zero_mean;
 }
 
@@ -877,6 +889,56 @@ int femton_get_harmonic_contrast_mode() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_kin_contrast(double v) {
+    if (v < -4.0) v = -4.0;
+    if (v > 4.0) v = 4.0;
+    g_harmonic_kin_contrast = v;
+    if (com) com->harmonic_kin_contrast = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_kin_contrast() {
+    return com ? com->harmonic_kin_contrast : g_harmonic_kin_contrast;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_kin_laplace(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_harmonic_kin_laplace = v;
+    if (com) com->harmonic_kin_laplace = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_kin_laplace() {
+    return com ? com->harmonic_kin_laplace : g_harmonic_kin_laplace;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_kin_laplace_mask(int mask) {
+    int m = mask & 7;
+    g_harmonic_kin_laplace_mask = m;
+    if (com) com->harmonic_kin_laplace_mask = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_kin_laplace_mask() {
+    return com ? com->harmonic_kin_laplace_mask : g_harmonic_kin_laplace_mask;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_kin_laplace_weight(int mode) {
+    int m = (mode >= 0 && mode <= 3) ? mode : 0;
+    g_harmonic_kin_laplace_weight = m;
+    if (com) com->harmonic_kin_laplace_weight = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_kin_laplace_weight() {
+    return com ? com->harmonic_kin_laplace_weight : g_harmonic_kin_laplace_weight;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_line_blend_split_2(int n) {
     if (n < 1) n = 1;
     if (n > 64) n = 64;
@@ -959,14 +1021,25 @@ int femton_get_automata_line_pred() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_mode(int mode) {
+    int m = (mode == 1) ? 1 : (mode == 2) ? 2 : 0;
+    g_automata_mode = m;
+    if (com) com->automata_mode = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_mode() {
+    return com ? com->automata_mode : g_automata_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_boids_mode(int enabled) {
-    g_boids_mode = (enabled != 0);
-    if (com) com->boids_mode = g_boids_mode;
+    femton_set_automata_mode(enabled != 0 ? 1 : 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 int femton_get_boids_mode() {
-    return (com ? com->boids_mode : g_boids_mode) ? 1 : 0;
+    return femton_get_automata_mode() == 1 ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1069,6 +1142,30 @@ void femton_set_boids_tie_mode(int mode) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_boids_tie_mode() {
     return com ? com->boids_tie_mode : g_boids_tie_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_bfs(int enabled) {
+    g_boids_bfs = (enabled != 0);
+    if (com) com->boids_bfs = g_boids_bfs;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_bfs() {
+    return (com ? com->boids_bfs : g_boids_bfs) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_bfs_weight(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 10.0) v = 10.0;
+    g_boids_bfs_weight = v;
+    if (com) com->boids_bfs_weight = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_bfs_weight() {
+    return com ? com->boids_bfs_weight : g_boids_bfs_weight;
 }
 
 EMSCRIPTEN_KEEPALIVE

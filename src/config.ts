@@ -53,6 +53,12 @@ export interface FemtonConfig {
     harmonic_laplace_weight?: 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area';
     harmonic_weight?: 'angle' | 'area';
     harmonic_contrast_mode?: 'sector' | 'cos' | 'cos_half';
+    harmonic_kin_contrast?: number;
+    harmonic_kin_laplace?: number;
+    harmonic_kin_laplace_along?: boolean;
+    harmonic_kin_laplace_inner?: boolean;
+    harmonic_kin_laplace_free?: boolean;
+    harmonic_kin_laplace_weight?: 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area';
     process?: {
       refract?: boolean;
       decimate?: boolean;
@@ -97,6 +103,7 @@ export interface FemtonConfig {
     automata_radial_falloff?: number;
     automata_drift_x?: number;
     automata_drift_y?: number;
+    automata_mode?: 'bfs' | 'boids' | 'harmonic';
     boids_mode?: boolean;
     boids_n?: number;
     boids_m?: number;
@@ -107,6 +114,8 @@ export interface FemtonConfig {
     boids_sep_r?: number;
     boids_nbr_mode?: 'all' | 'line' | 'not_line';
     boids_tie_mode?: 'velocity' | 'consensus' | 'shortest';
+    boids_bfs?: boolean;
+    boids_bfs_weight?: number;
     boids_zero_mean?: boolean;
     // Legacy Boids-specific aliases (unified into triangulation.process / delaunay_mode)
     boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
@@ -364,6 +373,22 @@ export function parseLinePred(s: unknown): 0 | 1 | 2 | undefined {
     case 'quasi_line': return 1;
     case 'full':
     case 'full_line': return 2;
+    default: return undefined;
+  }
+}
+
+export function automataModeToString(mode: 0 | 1 | 2): 'bfs' | 'boids' | 'harmonic' {
+  if (mode === 1) return 'boids';
+  if (mode === 2) return 'harmonic';
+  return 'bfs';
+}
+
+export function parseAutomataMode(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'bfs': return 0;
+    case 'boids': return 1;
+    case 'harmonic': return 2;
     default: return undefined;
   }
 }
