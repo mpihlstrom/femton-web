@@ -114,7 +114,7 @@
               <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
               <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="492" />
             </label>
-            <label class="slider-row" title="Color ΔE threshold on Edge::c for decimate/purge, constrained Delaunay flips, and Mix ΔE clamp (0–100 ΔE; default 3.00 ΔE)">
+            <label class="slider-row" title="Color ΔE threshold on Edge::c for decimate/purge, constrained Delaunay flips, and merge ΔE clamp (0–100 ΔE; default 3.00 ΔE)">
               <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
               <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
             </label>
@@ -257,37 +257,89 @@
               <span>Walk seed</span>
               <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
             </label>
-            <div class="select-row" title="Breakpoints N1 &amp; N2 for the three color blend sliders and three Repulse v3 sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
+            <label class="select-row" title="Color mixing rule for automata &amp; Boids (uses Contour ΔE / e->line()): Line splits (3-tier pairwise) or Harmonic star (contour contrast + angle/area star weld + 1-ring interior Laplace)">
+              <span>Color rule</span>
+              <select id="select-color-mix-rule">
+                <option value="0" selected>Line splits</option>
+                <option value="1">Harmonic star</option>
+              </select>
+            </label>
+            <div id="color-rule-harmonic" class="panel-body" hidden>
+              <label class="select-row" title="How Contour contrast is distributed across each !line star sector: Sector (uniform Star-weighted sector mean, cancels on 1-line tips), cos(Δφ) (0 at 90°), or cos(Δφ/2) (0 at 180°)">
+                <span>Contrast mode</span>
+                <select id="select-harm-contrast-mode">
+                  <option value="0" selected>Sector</option>
+                  <option value="1">cos(Δφ)</option>
+                  <option value="2">cos(Δφ/2)</option>
+                </select>
+              </label>
+              <label class="slider-row" title="Contrast push across e->line() (Contour ΔE) contours [-1, 1] on a signed exponential scale (distributed per Contrast mode)">
+                <span>Contour contrast <strong id="val-harm-contrast">-0.050</strong></span>
+                <input id="slider-harm-contrast" type="range" min="-1000" max="1000" step="1" value="-675" />
+              </label>
+              <label class="slider-row" title="Convex angle- or area-weighted smoothing across !e->line() star wedges around each node [0, 1] (unconditionally stable, eliminates feathery fans)">
+                <span>Star weld <strong id="val-harm-weld">0.200</strong></span>
+                <input id="slider-harm-weld" type="range" min="0" max="1000" step="5" value="200" />
+              </label>
+              <label class="slider-row" title="Strictly 1-ring Laplace diffusion between neighboring nodes inside the same !line sector [0, 1] (controlled by the 3 checkboxes below)">
+                <span>Interior Laplace <strong id="val-harm-laplace">0.150</strong></span>
+                <input id="slider-harm-laplace" type="range" min="0" max="1000" step="5" value="150" />
+              </label>
+              <div class="check-grid">
+                <label title="Contour nodes diffuse along their e->line() contour banks (never crossing contours)"><input id="cb-harm-lap-along" type="checkbox" checked /> along contour</label>
+                <label title="Contour nodes also diffuse along their !e->line() interior rays"><input id="cb-harm-lap-inner" type="checkbox" checked /> contour &rarr; inner</label>
+                <label title="Free-floating nodes (0 e->line() edges) diffuse toward their 1-ring star neighbors"><input id="cb-harm-lap-free" type="checkbox" checked /> free nodes</label>
+              </div>
+              <label class="select-row" title="Neighbor weighting for Interior Laplace: Mean Value (Floater, strictly positive &amp; exact linear precision on non-Delaunay stars), Cotangent (2D Meyer et al.), Beltrami 5D (Desbrun et al. 2000 surface-area minimization using Color z-scale), or Area">
+                <span>Laplace weight</span>
+                <select id="select-harm-lap-weight">
+                  <option value="0" selected>Mean Value</option>
+                  <option value="1">Cotangent</option>
+                  <option value="2">Beltrami 5D</option>
+                  <option value="3">Area</option>
+                </select>
+              </label>
+              <label class="select-row" title="Geometric wedge weight for Contour contrast sector means &amp; Star weld: Angle (corner angle θ) or Area (triangle area)">
+                <span>Star weight</span>
+                <select id="select-harm-weight">
+                  <option value="0" selected>Angle</option>
+                  <option value="1">Area</option>
+                </select>
+              </label>
+            </div>
+            <div class="select-row" title="Breakpoints N1 &amp; N2 for Line splits color sliders and Repulse v3 sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
               <span>Line splits</span>
               <div class="split-pair">
                 <input id="input-line-split" class="number-input" type="number" min="1" max="16" step="1" value="2" aria-label="First line split N1" />
                 <input id="input-line-split2" class="number-input" type="number" min="1" max="16" step="1" value="3" aria-label="Second line split N2" />
               </div>
             </div>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
-              <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
-              <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="1" value="-100" />
-            </label>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
-              <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
-              <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="1" value="100" />
-            </label>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
-              <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
-              <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="1" value="100" />
-            </label>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with <N1 line() edges">
-              <span><em id="lbl-nonline-blend1">!line &lt;2</em> <strong id="val-nonline-blend1">0.000</strong></span>
-              <input id="slider-nonline-blend1" type="range" min="-1000" max="1000" step="1" value="0" />
-            </label>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with N1..N2-1 line() edges">
-              <span><em id="lbl-nonline-blend2">!line 2</em> <strong id="val-nonline-blend2">0.000</strong></span>
-              <input id="slider-nonline-blend2" type="range" min="-1000" max="1000" step="1" value="0" />
-            </label>
-            <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with >=N2 line() edges">
-              <span><em id="lbl-nonline-blend3">!line &ge;3</em> <strong id="val-nonline-blend3">0.000</strong></span>
-              <input id="slider-nonline-blend3" type="range" min="-1000" max="1000" step="1" value="0" />
-            </label>
+            <div id="color-rule-splits" class="panel-body">
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
+                <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
+                <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="1" value="-100" />
+              </label>
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
+                <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
+                <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="1" value="100" />
+              </label>
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
+                <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
+                <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="1" value="100" />
+              </label>
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with <N1 line() edges">
+                <span><em id="lbl-nonline-blend1">!line &lt;2</em> <strong id="val-nonline-blend1">0.000</strong></span>
+                <input id="slider-nonline-blend1" type="range" min="-1000" max="1000" step="1" value="0" />
+              </label>
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with N1..N2-1 line() edges">
+                <span><em id="lbl-nonline-blend2">!line 2</em> <strong id="val-nonline-blend2">0.000</strong></span>
+                <input id="slider-nonline-blend2" type="range" min="-1000" max="1000" step="1" value="0" />
+              </label>
+              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with >=N2 line() edges">
+                <span><em id="lbl-nonline-blend3">!line &ge;3</em> <strong id="val-nonline-blend3">0.000</strong></span>
+                <input id="slider-nonline-blend3" type="range" min="-1000" max="1000" step="1" value="0" />
+              </label>
+            </div>
             <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with <N1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
               <span><em id="lbl-auto-v3-1">Repulse &lt;2</em> <strong id="val-auto-v3-1">2.20 q</strong></span>
               <input id="slider-auto-v3-1" type="range" min="-8000" max="8000" step="20" value="2200" />

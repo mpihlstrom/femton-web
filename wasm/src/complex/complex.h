@@ -115,6 +115,14 @@ struct Complex {
     double nonline_blend_3;
     int line_blend_split;
     int line_blend_split_2;
+    int color_mix_rule;       // 0 = Line splits, 1 = Harmonic star
+    double harmonic_contrast; // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
+    double harmonic_star_weld;// [0, 1]  angle/area-weighted convex smoothing across !e->line() star wedges
+    double harmonic_laplace;  // [0, 1]  1-ring Laplace diffusion within same !line sector
+    int harmonic_laplace_mask;// bitmask: 1=along contour, 2=contour->inner, 4=free nodes (default 7)
+    int harmonic_laplace_weight; // 0 = Mean Value (Floater), 1 = Cotangent (2D), 2 = Beltrami 5D, 3 = Area
+    int harmonic_weight_mode; // 0 = Angle, 1 = Area
+    int harmonic_contrast_mode; // 0 = Sector (uniform), 1 = cos(Δφ) (90° cutoff), 2 = cos(Δφ/2) (180° cutoff)
     SphereWalk sphere_walk;
     TipMode tip_mode;
     int automata_line_pred; // 0 = directed line(), 1 = quasi_line, 2 = full_line
@@ -215,6 +223,7 @@ struct Complex {
     void init_boids_velocities();
     void automata_boids();
     void apply_line_color_rule();
+    void apply_harmonic_star_color_rule();
     void apply_radial_push();
     void apply_torus_drift();
 

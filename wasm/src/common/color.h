@@ -12,6 +12,14 @@ struct SphereWalk {
     double uniform();
 };
 
+// Optional pre-sampled 3D unit direction + step multiplier shared across a coherent star sector
+// so all wedges on the same smooth side of a contour drift together along S^2 without tearing.
+struct SphereWalkGuide {
+    double sigma = 0.0;
+    double wx = 0.0, wy = 0.0, wz = 1.0;
+    double step_mul = 1.0;
+};
+
 struct Col : Vec3 {
 
     enum ColorSpace {
@@ -45,9 +53,9 @@ struct Col : Vec3 {
     static Col from_lab(double L, double A, double B, double alpha = 1.0);
     static Col lerp_lab(Col const& c0, Col const& c1, double t);
     void to_oklab_sphere(double& x, double& y, double& z) const;
-    static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr);
+    static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
     void to_space(double& c0, double& c1, double& c2) const;
-    static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr);
+    static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
     static Col lerp_space(Col const& a, Col const& b, double t, SphereWalk* walk = nullptr);
     Uint32 to32() const;
     double intensity() const;

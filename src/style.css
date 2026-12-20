@@ -208,6 +208,8 @@ body {
   min-width: 0;
 }
 
+.panel-body[hidden] { display: none; }
+
 #brush-settings[hidden] { display: none; }
 
 #brush-settings, [data-panel="painting"] h3 {

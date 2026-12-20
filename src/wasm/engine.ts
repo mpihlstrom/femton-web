@@ -133,6 +133,22 @@ interface FemtonWasmModule {
   _femton_get_line_blend_split(): number;
   _femton_set_line_blend_split_2(n: number): void;
   _femton_get_line_blend_split_2(): number;
+  _femton_set_color_mix_rule(rule: number): void;
+  _femton_get_color_mix_rule(): number;
+  _femton_set_harmonic_contrast(v: number): void;
+  _femton_get_harmonic_contrast(): number;
+  _femton_set_harmonic_star_weld(v: number): void;
+  _femton_get_harmonic_star_weld(): number;
+  _femton_set_harmonic_laplace(v: number): void;
+  _femton_get_harmonic_laplace(): number;
+  _femton_set_harmonic_laplace_mask(mask: number): void;
+  _femton_get_harmonic_laplace_mask(): number;
+  _femton_set_harmonic_laplace_weight(mode: number): void;
+  _femton_get_harmonic_laplace_weight(): number;
+  _femton_set_harmonic_weight_mode(mode: number): void;
+  _femton_get_harmonic_weight_mode(): number;
+  _femton_set_harmonic_contrast_mode(mode: number): void;
+  _femton_get_harmonic_contrast_mode(): number;
   _femton_set_color_space(space: number): void;
   _femton_get_color_space(): number;
   _femton_set_sphere_walk(v: number): void;
@@ -565,6 +581,72 @@ export class FemtonEngine {
 
   getLineBlendSplit2(): number {
     return this.mod._femton_get_line_blend_split_2();
+  }
+
+  setColorMixRule(rule: 0 | 1): void {
+    this.mod._femton_set_color_mix_rule(rule);
+  }
+
+  getColorMixRule(): 0 | 1 {
+    return this.mod._femton_get_color_mix_rule() === 1 ? 1 : 0;
+  }
+
+  setHarmonicContrast(v: number): void {
+    this.mod._femton_set_harmonic_contrast(v);
+  }
+
+  getHarmonicContrast(): number {
+    return this.mod._femton_get_harmonic_contrast();
+  }
+
+  setHarmonicStarWeld(v: number): void {
+    this.mod._femton_set_harmonic_star_weld(v);
+  }
+
+  getHarmonicStarWeld(): number {
+    return this.mod._femton_get_harmonic_star_weld();
+  }
+
+  setHarmonicLaplace(v: number): void {
+    this.mod._femton_set_harmonic_laplace(v);
+  }
+
+  getHarmonicLaplace(): number {
+    return this.mod._femton_get_harmonic_laplace();
+  }
+
+  setHarmonicLaplaceMask(mask: number): void {
+    this.mod._femton_set_harmonic_laplace_mask(mask & 7);
+  }
+
+  getHarmonicLaplaceMask(): number {
+    return this.mod._femton_get_harmonic_laplace_mask() & 7;
+  }
+
+  setHarmonicLaplaceWeight(mode: 0 | 1 | 2 | 3): void {
+    this.mod._femton_set_harmonic_laplace_weight(mode);
+  }
+
+  getHarmonicLaplaceWeight(): 0 | 1 | 2 | 3 {
+    const m = this.mod._femton_get_harmonic_laplace_weight();
+    return (m === 1 ? 1 : m === 2 ? 2 : m === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+  }
+
+  setHarmonicWeightMode(mode: 0 | 1): void {
+    this.mod._femton_set_harmonic_weight_mode(mode);
+  }
+
+  getHarmonicWeightMode(): 0 | 1 {
+    return this.mod._femton_get_harmonic_weight_mode() === 1 ? 1 : 0;
+  }
+
+  setHarmonicContrastMode(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_harmonic_contrast_mode(mode);
+  }
+
+  getHarmonicContrastMode(): 0 | 1 | 2 {
+    const m = this.mod._femton_get_harmonic_contrast_mode();
+    return (m === 1 ? 1 : m === 2 ? 2 : 0) as 0 | 1 | 2;
   }
 
   setColorSpace(space: 0 | 1): void {

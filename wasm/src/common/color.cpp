@@ -183,7 +183,7 @@ inline double oklab_gamut_radius_exact(double dx, double dy, double dz) {
         if (hiAB < hi) hi = hiAB;
     }
     double lo = 0.0;
-    for (int iter = 0; iter < 16; ++iter) {
+    for (int iter = 0; iter < 22; ++iter) {
         double mid = 0.5 * (lo + hi);
         double L = OKLAB_L_CENTER + mid * dx;
         double A = mid * dy * INV_CS;
@@ -266,7 +266,53 @@ inline double oklab_gamut_radius(double dx, double dy, double dz) {
     double r11 = (double)g_gamut_oct_lut[row1 + 1];
     double r0 = r00 + (r10 - r00) * tx;
     double r1 = r01 + (r11 - r01) * tx;
-    return r0 + (r1 - r0) * ty;
+    double r_lut = r0 + (r1 - r0) * ty;
+
+    // Polish r_lut onto the exact sRGB gamut boundary along ray (dx, dy, dz) so we never
+    // overshoot into channel-clamping in linear_to_srgb() (which would strip chroma and create
+    // an artificial drift toward the black/white poles) and so r == 1.0 stays exact on S^2.
+    constexpr double INV_CS = 1.0 / OKLAB_CHROMA_SCALE;
+    double ay = dy * INV_CS;
+    double az = dz * INV_CS;
+    double dl = dx + 0.3963377774 * ay + 0.2158037573 * az;
+    double dm = dx - 0.1055613458 * ay - 0.0638541728 * az;
+    double ds = dx - 0.0894841775 * ay - 1.2914855480 * az;
+
+    auto ray_in_gamut = [&](double rad) -> bool {
+        double l_ = OKLAB_L_CENTER + rad * dl;
+        double m_ = OKLAB_L_CENTER + rad * dm;
+        double s_ = OKLAB_L_CENTER + rad * ds;
+        double l = l_ * l_ * l_;
+        double m = m_ * m_ * m_;
+        double s = s_ * s_ * s_;
+        double rl = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+        double gl = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+        double bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+        return in_unit_gamut(rl, gl, bl);
+    };
+
+    double lo, hi;
+    if (ray_in_gamut(r_lut)) {
+        lo = r_lut;
+        hi = r_lut * 1.03;
+        while (hi < 0.75 && ray_in_gamut(hi)) {
+            lo = hi;
+            hi *= 1.06;
+        }
+    } else {
+        hi = r_lut;
+        lo = r_lut * 0.94;
+        while (lo > 1e-6 && !ray_in_gamut(lo)) {
+            hi = lo;
+            lo *= 0.85;
+        }
+    }
+    for (int iter = 0; iter < 10; ++iter) {
+        double mid = 0.5 * (lo + hi);
+        if (ray_in_gamut(mid)) lo = mid;
+        else hi = mid;
+    }
+    return lo;
 }
 
 } // namespace
@@ -310,7 +356,7 @@ double SphereWalk::uniform() {
     return (z ^ (z >> 14)) * 0x1p-32;
 }
 
-Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk) {
+Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
     double r = std::sqrt(x * x + y * y + z * z);
     if (r < 1e-12) {
@@ -329,8 +375,32 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
     }
 
     // Proportional tangent random drift along the sphere surface when clamped (r > 1.0):
-    // angular drift scales with overshoot = (r - 1.0) * walk->sigma.
-    if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
+    // angular drift scales with overshoot = (r - 1.0) * sigma.
+    // When a SphereWalkGuide is provided, project its shared 3D unit vector onto the local tangent
+    // plane (coordinate-free, strictly isotropic on S^2) so all wedges in the same sector drift together.
+    if (guide && guide->sigma > 0.0 && overshoot > 0.0) {
+        double dot_wd = guide->wx * dx + guide->wy * dy + guide->wz * dz;
+        double tx = guide->wx - dot_wd * dx;
+        double ty = guide->wy - dot_wd * dy;
+        double tz = guide->wz - dot_wd * dz;
+        double tl = std::sqrt(tx * tx + ty * ty + tz * tz);
+        if (tl > 1e-9) {
+            tx /= tl; ty /= tl; tz /= tl;
+            double ang = overshoot * guide->sigma * guide->step_mul;
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+            }
+        }
+    } else if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
         // Build orthonormal tangent basis (e1, e2) perpendicular to d = (dx, dy, dz)
         double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
         double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
@@ -389,9 +459,9 @@ void Col::to_space(double& c0, double& c1, double& c2) const {
     }
 }
 
-Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk) {
+Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
     if (active_space == OklabSphere) {
-        return from_oklab_sphere(c0, c1, c2, alpha, walk);
+        return from_oklab_sphere(c0, c1, c2, alpha, walk, guide);
     }
     return from_lab(c0, c1, c2, alpha);
 }

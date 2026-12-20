@@ -11,6 +11,7 @@ import {
   boidsDelaunayToString,
   boidsNbrModeToString,
   boidsTieModeToString,
+  colorMixRuleToString,
   colorModeToString,
   colorSpaceToString,
   expBlendLen,
@@ -20,10 +21,15 @@ import {
   expMergeCos,
   expMinEdge,
   expRefractLen,
+  expSignedContrast,
   fmtColorThreshold,
   fmtColorZScale,
   fmtMergeCos,
   fmtMinEdge,
+  fmtSignedContrast,
+  harmonicContrastModeToString,
+  harmonicLaplaceWeightToString,
+  harmonicWeightToString,
   invBlendLen,
   invColorThreshold,
   invColorZScale,
@@ -31,6 +37,7 @@ import {
   invMergeCos,
   invMinEdge,
   invRefractLen,
+  invSignedContrast,
   linePredToString,
   meshModeToString,
   mixGuardToString,
@@ -39,8 +46,12 @@ import {
   parseBoidsDelaunay,
   parseBoidsNbrMode,
   parseBoidsTieMode,
+  parseColorMixRule,
   parseColorMode,
   parseColorSpace,
+  parseHarmonicContrastMode,
+  parseHarmonicLaplaceWeight,
+  parseHarmonicWeight,
   parseLinePred,
   parseMeshMode,
   parseMixGuard,
@@ -166,6 +177,21 @@ async function boot() {
   const valNonlineBlend2 = document.getElementById('val-nonline-blend2') as HTMLElement;
   const sliderNonlineBlend3 = document.getElementById('slider-nonline-blend3') as HTMLInputElement;
   const valNonlineBlend3 = document.getElementById('val-nonline-blend3') as HTMLElement;
+  const selectColorMixRule = document.getElementById('select-color-mix-rule') as HTMLSelectElement;
+  const colorRuleSplits = document.getElementById('color-rule-splits') as HTMLElement;
+  const colorRuleHarmonic = document.getElementById('color-rule-harmonic') as HTMLElement;
+  const sliderHarmContrast = document.getElementById('slider-harm-contrast') as HTMLInputElement;
+  const valHarmContrast = document.getElementById('val-harm-contrast') as HTMLElement;
+  const sliderHarmWeld = document.getElementById('slider-harm-weld') as HTMLInputElement;
+  const valHarmWeld = document.getElementById('val-harm-weld') as HTMLElement;
+  const sliderHarmLaplace = document.getElementById('slider-harm-laplace') as HTMLInputElement;
+  const valHarmLaplace = document.getElementById('val-harm-laplace') as HTMLElement;
+  const cbHarmLapAlong = document.getElementById('cb-harm-lap-along') as HTMLInputElement;
+  const cbHarmLapInner = document.getElementById('cb-harm-lap-inner') as HTMLInputElement;
+  const cbHarmLapFree = document.getElementById('cb-harm-lap-free') as HTMLInputElement;
+  const selectHarmLapWeight = document.getElementById('select-harm-lap-weight') as HTMLSelectElement;
+  const selectHarmWeight = document.getElementById('select-harm-weight') as HTMLSelectElement;
+  const selectHarmContrastMode = document.getElementById('select-harm-contrast-mode') as HTMLSelectElement;
   const lblAutoV3_1 = document.getElementById('lbl-auto-v3-1') as HTMLElement;
   const lblAutoV3_2 = document.getElementById('lbl-auto-v3-2') as HTMLElement;
   const lblAutoV3_3 = document.getElementById('lbl-auto-v3-3') as HTMLElement;
@@ -1251,6 +1277,74 @@ async function boot() {
   sliderNonlineBlend3.addEventListener('input', syncNonlineBlend3);
   syncNonlineBlend3();
 
+  const syncColorMixRule = () => {
+    const rule = (Number(selectColorMixRule.value) === 1 ? 1 : 0) as 0 | 1;
+    engine.setColorMixRule(rule);
+    if (colorRuleSplits) colorRuleSplits.hidden = rule === 1;
+    if (colorRuleHarmonic) colorRuleHarmonic.hidden = rule !== 1;
+  };
+  selectColorMixRule.addEventListener('change', syncColorMixRule);
+  syncColorMixRule();
+
+  const syncHarmContrast = () => {
+    const v = expSignedContrast(Number(sliderHarmContrast.value));
+    valHarmContrast.textContent = fmtSignedContrast(v);
+    engine.setHarmonicContrast(v);
+  };
+  sliderHarmContrast.addEventListener('input', syncHarmContrast);
+  syncHarmContrast();
+
+  const syncHarmWeld = () => {
+    const v = Number(sliderHarmWeld.value) / 1000.0;
+    valHarmWeld.textContent = v.toFixed(3);
+    engine.setHarmonicStarWeld(v);
+  };
+  sliderHarmWeld.addEventListener('input', syncHarmWeld);
+  syncHarmWeld();
+
+  const syncHarmLaplace = () => {
+    const v = Number(sliderHarmLaplace.value) / 1000.0;
+    valHarmLaplace.textContent = v.toFixed(3);
+    engine.setHarmonicLaplace(v);
+  };
+  sliderHarmLaplace.addEventListener('input', syncHarmLaplace);
+  syncHarmLaplace();
+
+  const syncHarmLaplaceMask = () => {
+    const mask =
+      (cbHarmLapAlong?.checked ? 1 : 0) |
+      (cbHarmLapInner?.checked ? 2 : 0) |
+      (cbHarmLapFree?.checked ? 4 : 0);
+    engine.setHarmonicLaplaceMask(mask);
+  };
+  cbHarmLapAlong?.addEventListener('change', syncHarmLaplaceMask);
+  cbHarmLapInner?.addEventListener('change', syncHarmLaplaceMask);
+  cbHarmLapFree?.addEventListener('change', syncHarmLaplaceMask);
+  syncHarmLaplaceMask();
+
+  const syncHarmLapWeight = () => {
+    const raw = Number(selectHarmLapWeight.value);
+    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : raw === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+    engine.setHarmonicLaplaceWeight(mode);
+  };
+  selectHarmLapWeight.addEventListener('change', syncHarmLapWeight);
+  syncHarmLapWeight();
+
+  const syncHarmWeight = () => {
+    const mode = (Number(selectHarmWeight.value) === 1 ? 1 : 0) as 0 | 1;
+    engine.setHarmonicWeightMode(mode);
+  };
+  selectHarmWeight.addEventListener('change', syncHarmWeight);
+  syncHarmWeight();
+
+  const syncHarmContrastMode = () => {
+    const raw = Number(selectHarmContrastMode.value);
+    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : 0) as 0 | 1 | 2;
+    engine.setHarmonicContrastMode(mode);
+  };
+  selectHarmContrastMode.addEventListener('change', syncHarmContrastMode);
+  syncHarmContrastMode();
+
   const syncAutoV3_1 = () => {
     const v = Number(sliderAutoV3_1.value) / 1000.0;
     valAutoV3_1.textContent = `${v.toFixed(2)} q`;
@@ -1844,6 +1938,16 @@ async function boot() {
         nonline_blend_1: roundNum(engine.getNonlineBlend1(), 4),
         nonline_blend_2: roundNum(engine.getNonlineBlend2(), 4),
         nonline_blend_3: roundNum(engine.getNonlineBlend3(), 4),
+        color_mix_rule: colorMixRuleToString(engine.getColorMixRule()),
+        harmonic_contrast: roundNum(engine.getHarmonicContrast(), 5),
+        harmonic_star_weld: roundNum(engine.getHarmonicStarWeld(), 4),
+        harmonic_laplace: roundNum(engine.getHarmonicLaplace(), 4),
+        harmonic_laplace_along: (engine.getHarmonicLaplaceMask() & 1) !== 0,
+        harmonic_laplace_inner: (engine.getHarmonicLaplaceMask() & 2) !== 0,
+        harmonic_laplace_free: (engine.getHarmonicLaplaceMask() & 4) !== 0,
+        harmonic_laplace_weight: harmonicLaplaceWeightToString(engine.getHarmonicLaplaceWeight()),
+        harmonic_weight: harmonicWeightToString(engine.getHarmonicWeightMode()),
+        harmonic_contrast_mode: harmonicContrastModeToString(engine.getHarmonicContrastMode()),
         process: {
           refract: cbProcRefract.checked,
           decimate: cbProcDecimate.checked,
@@ -2106,6 +2210,54 @@ async function boot() {
         sliderNonlineBlend3.value = String(Math.round(v * 1000));
         valNonlineBlend3.textContent = v.toFixed(3);
         engine.setNonlineBlend3(v);
+      }
+      const cmr = parseColorMixRule(t.color_mix_rule);
+      if (cmr !== undefined) {
+        selectColorMixRule.value = String(cmr);
+        syncColorMixRule();
+      }
+      if (typeof t.harmonic_contrast === 'number' && Number.isFinite(t.harmonic_contrast)) {
+        const v = Math.max(-1, Math.min(1, t.harmonic_contrast));
+        sliderHarmContrast.value = String(invSignedContrast(v));
+        valHarmContrast.textContent = fmtSignedContrast(v);
+        engine.setHarmonicContrast(v);
+      }
+      if (typeof t.harmonic_star_weld === 'number' && Number.isFinite(t.harmonic_star_weld)) {
+        const v = Math.max(0, Math.min(1, t.harmonic_star_weld));
+        sliderHarmWeld.value = String(Math.round(v * 1000));
+        valHarmWeld.textContent = v.toFixed(3);
+        engine.setHarmonicStarWeld(v);
+      }
+      if (typeof t.harmonic_laplace === 'number' && Number.isFinite(t.harmonic_laplace)) {
+        const v = Math.max(0, Math.min(1, t.harmonic_laplace));
+        sliderHarmLaplace.value = String(Math.round(v * 1000));
+        valHarmLaplace.textContent = v.toFixed(3);
+        engine.setHarmonicLaplace(v);
+      }
+      if (
+        typeof t.harmonic_laplace_along === 'boolean' ||
+        typeof t.harmonic_laplace_inner === 'boolean' ||
+        typeof t.harmonic_laplace_free === 'boolean'
+      ) {
+        if (typeof t.harmonic_laplace_along === 'boolean') cbHarmLapAlong.checked = t.harmonic_laplace_along;
+        if (typeof t.harmonic_laplace_inner === 'boolean') cbHarmLapInner.checked = t.harmonic_laplace_inner;
+        if (typeof t.harmonic_laplace_free === 'boolean') cbHarmLapFree.checked = t.harmonic_laplace_free;
+        syncHarmLaplaceMask();
+      }
+      const hlw = parseHarmonicLaplaceWeight(t.harmonic_laplace_weight);
+      if (hlw !== undefined) {
+        selectHarmLapWeight.value = String(hlw);
+        engine.setHarmonicLaplaceWeight(hlw);
+      }
+      const hw = parseHarmonicWeight(t.harmonic_weight);
+      if (hw !== undefined) {
+        selectHarmWeight.value = String(hw);
+        engine.setHarmonicWeightMode(hw);
+      }
+      const hcm = parseHarmonicContrastMode(t.harmonic_contrast_mode);
+      if (hcm !== undefined) {
+        selectHarmContrastMode.value = String(hcm);
+        engine.setHarmonicContrastMode(hcm);
       }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;

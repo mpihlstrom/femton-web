@@ -44,6 +44,16 @@ export interface FemtonConfig {
     nonline_blend_1?: number;
     nonline_blend_2?: number;
     nonline_blend_3?: number;
+    color_mix_rule?: 'line_splits' | 'harmonic_star';
+    harmonic_contrast?: number;
+    harmonic_star_weld?: number;
+    harmonic_laplace?: number;
+    harmonic_laplace_along?: boolean;
+    harmonic_laplace_inner?: boolean;
+    harmonic_laplace_free?: boolean;
+    harmonic_laplace_weight?: 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area';
+    harmonic_weight?: 'angle' | 'area';
+    harmonic_contrast_mode?: 'sector' | 'cos' | 'cos_half';
     process?: {
       refract?: boolean;
       decimate?: boolean;
@@ -237,6 +247,28 @@ export function fmtMinEdge(v: number): string {
   return `${fmt} q`;
 }
 
+export function expSignedContrast(sliderVal: number): number {
+  const u = Math.max(-1, Math.min(1, sliderVal / 1000.0));
+  if (u === 0) return 0.0;
+  const mag = (Math.pow(10000.0, Math.abs(u)) - 1.0) / 9999.0;
+  return u < 0 ? -mag : mag;
+}
+
+export function invSignedContrast(v: number): number {
+  if (!Number.isFinite(v) || v === 0) return 0;
+  const clamped = Math.max(-1.0, Math.min(1.0, v));
+  const u = Math.log(1.0 + 9999.0 * Math.abs(clamped)) / Math.log(10000.0);
+  const s = Math.max(0, Math.min(1000, Math.round(u * 1000)));
+  return clamped < 0 ? -s : s;
+}
+
+export function fmtSignedContrast(v: number): string {
+  if (v === 0) return '0.0000';
+  const a = Math.abs(v);
+  if (a < 0.01) return v.toFixed(4);
+  return v.toFixed(3);
+}
+
 // --- Enum / string conversions ---
 
 export function toolToString(id: ToolIdValue): 'brush' | 'pincers' | 'camera' | 'colorpicker' {
@@ -407,6 +439,82 @@ export function parseMixGuard(s: unknown): number | undefined {
 
 export function colorSpaceToString(space: 0 | 1): 'cielab' | 'oklab_sphere' {
   return space === 1 ? 'oklab_sphere' : 'cielab';
+}
+
+export function colorMixRuleToString(rule: 0 | 1): 'line_splits' | 'harmonic_star' {
+  return rule === 1 ? 'harmonic_star' : 'line_splits';
+}
+
+export function parseColorMixRule(s: unknown): 0 | 1 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'line_splits':
+    case 'splits':
+    case 'line': return 0;
+    case 'harmonic_star':
+    case 'harmonic':
+    case 'star': return 1;
+    default: return undefined;
+  }
+}
+
+export function harmonicWeightToString(mode: 0 | 1): 'angle' | 'area' {
+  return mode === 1 ? 'area' : 'angle';
+}
+
+export function parseHarmonicWeight(s: unknown): 0 | 1 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'angle':
+    case 'theta': return 0;
+    case 'area': return 1;
+    default: return undefined;
+  }
+}
+
+export function harmonicContrastModeToString(mode: 0 | 1 | 2): 'sector' | 'cos' | 'cos_half' {
+  if (mode === 1) return 'cos';
+  if (mode === 2) return 'cos_half';
+  return 'sector';
+}
+
+export function parseHarmonicContrastMode(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'sector':
+    case 'uniform': return 0;
+    case 'cos':
+    case 'cos_phi':
+    case '90': return 1;
+    case 'cos_half':
+    case 'cos_phi_2':
+    case '180': return 2;
+    default: return undefined;
+  }
+}
+
+export function harmonicLaplaceWeightToString(mode: 0 | 1 | 2 | 3): 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area' {
+  if (mode === 1) return 'cotangent';
+  if (mode === 2) return 'beltrami_5d';
+  if (mode === 3) return 'area';
+  return 'mean_value';
+}
+
+export function parseHarmonicLaplaceWeight(s: unknown): 0 | 1 | 2 | 3 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'mean_value':
+    case 'mvc':
+    case 'floater': return 0;
+    case 'cotangent':
+    case 'cot':
+    case '2d': return 1;
+    case 'beltrami_5d':
+    case 'beltrami':
+    case '5d': return 2;
+    case 'area': return 3;
+    default: return undefined;
+  }
 }
 
 export function radialModeToString(mode: 0 | 1): 'exponential' | 'gravity' {

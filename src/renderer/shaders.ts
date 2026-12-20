@@ -151,8 +151,8 @@ void main() {
     vec4 clip1 = projection * modelview * vec4(p1, 0.0, 1.0);
 
     vec2 halfRes = vec2(float(W), float(H)) * 0.5;
-    vec2 s0 = clip0.xy * halfRes;
-    vec2 s1 = clip1.xy * halfRes;
+    vec2 s0 = (clip0.xy / clip0.w) * halfRes;
+    vec2 s1 = (clip1.xy / clip1.w) * halfRes;
 
     vec2 dir = s1 - s0;
     float len = length(dir);
@@ -255,10 +255,13 @@ void main() {
     vec4 clip = projection * modelview * vec4(position, 1.0);
     gl_Position = clip;
     v_c = color;
-    v_v0 = (projection * modelview * vec4(v0, 1.0)).xyz;
-    v_v1 = (projection * modelview * vec4(v1, 1.0)).xyz;
-    v_v2 = (projection * modelview * vec4(v2, 1.0)).xyz;
-    v_pos = clip.xyz;
+    vec4 c0 = projection * modelview * vec4(v0, 1.0);
+    vec4 c1 = projection * modelview * vec4(v1, 1.0);
+    vec4 c2 = projection * modelview * vec4(v2, 1.0);
+    v_v0 = c0.xyz / c0.w;
+    v_v1 = c1.xyz / c1.w;
+    v_v2 = c2.xyz / c2.w;
+    v_pos = clip.xyz / clip.w;
     v_v = (l == 0u) ? vec3(1.0, 0.0, 0.0) : (l == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
 }
 `;

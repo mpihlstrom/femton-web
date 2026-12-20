@@ -110,6 +110,14 @@ static double g_nonline_blend_2 = 0.0;
 static double g_nonline_blend_3 = 0.0;
 static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
+static int g_color_mix_rule = 0; // 0=Line splits, 1=Harmonic star
+static double g_harmonic_contrast = -0.05;
+static double g_harmonic_star_weld = 0.20;
+static double g_harmonic_laplace = 0.15;
+static int g_harmonic_laplace_mask = 7; // bitmask: 1=along contour, 2=contour->inner, 4=free nodes
+static int g_harmonic_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
+static int g_harmonic_weight_mode = 0; // 0=Angle, 1=Area
+static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
 static double g_sphere_walk = 1.0;
 static uint32_t g_sphere_seed = 0;
@@ -159,6 +167,14 @@ static void apply_complex_params(Complex* c) {
     c->nonline_blend_3 = g_nonline_blend_3;
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
+    c->color_mix_rule = g_color_mix_rule;
+    c->harmonic_contrast = g_harmonic_contrast;
+    c->harmonic_star_weld = g_harmonic_star_weld;
+    c->harmonic_laplace = g_harmonic_laplace;
+    c->harmonic_laplace_mask = g_harmonic_laplace_mask;
+    c->harmonic_laplace_weight = g_harmonic_laplace_weight;
+    c->harmonic_weight_mode = g_harmonic_weight_mode;
+    c->harmonic_contrast_mode = g_harmonic_contrast_mode;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
     Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
@@ -771,6 +787,105 @@ void femton_set_nonline_blend_3(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_nonline_blend_3() {
     return com ? com->nonline_blend_3 : g_nonline_blend_3;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_color_mix_rule(int rule) {
+    int r = (rule == 1) ? 1 : 0;
+    g_color_mix_rule = r;
+    if (com) com->color_mix_rule = r;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_color_mix_rule() {
+    return com ? com->color_mix_rule : g_color_mix_rule;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_contrast(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_harmonic_contrast = v;
+    if (com) com->harmonic_contrast = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_contrast() {
+    return com ? com->harmonic_contrast : g_harmonic_contrast;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_star_weld(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_harmonic_star_weld = v;
+    if (com) com->harmonic_star_weld = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_star_weld() {
+    return com ? com->harmonic_star_weld : g_harmonic_star_weld;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_laplace(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_harmonic_laplace = v;
+    if (com) com->harmonic_laplace = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_laplace() {
+    return com ? com->harmonic_laplace : g_harmonic_laplace;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_laplace_mask(int mask) {
+    int m = mask & 7;
+    g_harmonic_laplace_mask = m;
+    if (com) com->harmonic_laplace_mask = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_laplace_mask() {
+    return com ? (com->harmonic_laplace_mask & 7) : g_harmonic_laplace_mask;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_laplace_weight(int mode) {
+    int m = (mode < 0) ? 0 : (mode > 3 ? 3 : mode);
+    g_harmonic_laplace_weight = m;
+    if (com) com->harmonic_laplace_weight = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_laplace_weight() {
+    return com ? com->harmonic_laplace_weight : g_harmonic_laplace_weight;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_weight_mode(int mode) {
+    int m = (mode == 1) ? 1 : 0;
+    g_harmonic_weight_mode = m;
+    if (com) com->harmonic_weight_mode = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_weight_mode() {
+    return com ? com->harmonic_weight_mode : g_harmonic_weight_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_contrast_mode(int mode) {
+    int m = (mode < 0) ? 0 : (mode > 2 ? 2 : mode);
+    g_harmonic_contrast_mode = m;
+    if (com) com->harmonic_contrast_mode = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_contrast_mode() {
+    return com ? com->harmonic_contrast_mode : g_harmonic_contrast_mode;
 }
 
 EMSCRIPTEN_KEEPALIVE
