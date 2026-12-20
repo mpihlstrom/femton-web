@@ -115,7 +115,9 @@ interface FemtonWasmModule {
   _femton_randomize(): void;
   _femton_automata(): void;
   _femton_process(): void;
-  _femton_set_process_flags(refracture: number, decimate: number, delaunay: number, sederberg: number, mix: number): void;
+  _femton_set_process_flags(refracture: number, decimate: number, sederberg: number, colorMix: number): void;
+  _femton_set_delaunay_mode(mode: number): void;
+  _femton_get_delaunay_mode(): number;
   _femton_get_iteration_count(): number;
   _femton_set_line_blend_2(v: number): void;
   _femton_get_line_blend_2(): number;
@@ -133,8 +135,6 @@ interface FemtonWasmModule {
   _femton_get_line_blend_split(): number;
   _femton_set_line_blend_split_2(n: number): void;
   _femton_get_line_blend_split_2(): number;
-  _femton_set_color_mix_rule(rule: number): void;
-  _femton_get_color_mix_rule(): number;
   _femton_set_harmonic_contrast(v: number): void;
   _femton_get_harmonic_contrast(): number;
   _femton_set_harmonic_star_weld(v: number): void;
@@ -174,22 +174,10 @@ interface FemtonWasmModule {
   _femton_get_boids_separation(): number;
   _femton_set_boids_sep_r(v: number): void;
   _femton_get_boids_sep_r(): number;
-  _femton_set_boids_delaunay(mode: number): void;
-  _femton_get_boids_delaunay(): number;
   _femton_set_boids_nbr_mode(mode: number): void;
   _femton_get_boids_nbr_mode(): number;
   _femton_set_boids_tie_mode(mode: number): void;
   _femton_get_boids_tie_mode(): number;
-  _femton_set_boids_refract(enabled: number): void;
-  _femton_get_boids_refract(): number;
-  _femton_set_boids_decimate(enabled: number): void;
-  _femton_get_boids_decimate(): number;
-  _femton_set_boids_sederberg(enabled: number): void;
-  _femton_get_boids_sederberg(): number;
-  _femton_set_boids_color_mix(enabled: number): void;
-  _femton_get_boids_color_mix(): number;
-  _femton_set_boids_bfs_kinetic(enabled: number): void;
-  _femton_get_boids_bfs_kinetic(): number;
   _femton_set_boids_zero_mean(enabled: number): void;
   _femton_get_boids_zero_mean(): number;
   _femton_purge(): void;
@@ -205,6 +193,10 @@ interface FemtonWasmModule {
   _femton_get_color_z_scale(): number;
   _femton_set_refract_len(v: number): void;
   _femton_get_refract_len(): number;
+  _femton_set_refract_normal(enabled: number): void;
+  _femton_get_refract_normal(): number;
+  _femton_set_refract_cos_thresh(v: number): void;
+  _femton_get_refract_cos_thresh(): number;
   _femton_set_min_edge_len(v: number): void;
   _femton_get_min_edge_len(): number;
   _femton_set_blend_len(v: number): void;
@@ -505,14 +497,22 @@ export class FemtonEngine {
     this.mod._femton_process();
   }
 
-  setProcessFlags(refracture: boolean, decimate: boolean, delaunay: boolean, sederberg: boolean, mix: boolean): void {
+  setProcessFlags(refracture: boolean, decimate: boolean, sederberg: boolean, colorMix: boolean): void {
     this.mod._femton_set_process_flags(
       refracture ? 1 : 0,
       decimate ? 1 : 0,
-      delaunay ? 1 : 0,
       sederberg ? 1 : 0,
-      mix ? 1 : 0
+      colorMix ? 1 : 0
     );
+  }
+
+  setDelaunayMode(mode: 0 | 1 | 2): void {
+    this.mod._femton_set_delaunay_mode(mode);
+  }
+
+  getDelaunayMode(): 0 | 1 | 2 {
+    const v = this.mod._femton_get_delaunay_mode();
+    return (v === 0 ? 0 : v === 2 ? 2 : 1) as 0 | 1 | 2;
   }
 
   getIterationCount(): number {
@@ -581,14 +581,6 @@ export class FemtonEngine {
 
   getLineBlendSplit2(): number {
     return this.mod._femton_get_line_blend_split_2();
-  }
-
-  setColorMixRule(rule: 0 | 1): void {
-    this.mod._femton_set_color_mix_rule(rule);
-  }
-
-  getColorMixRule(): 0 | 1 {
-    return this.mod._femton_get_color_mix_rule() === 1 ? 1 : 0;
   }
 
   setHarmonicContrast(v: number): void {
@@ -749,14 +741,6 @@ export class FemtonEngine {
     return this.mod._femton_get_boids_sep_r();
   }
 
-  setBoidsDelaunay(mode: 0 | 1 | 2): void {
-    this.mod._femton_set_boids_delaunay(mode);
-  }
-
-  getBoidsDelaunay(): 0 | 1 | 2 {
-    return this.mod._femton_get_boids_delaunay() as 0 | 1 | 2;
-  }
-
   setBoidsNbrMode(mode: 0 | 1 | 2): void {
     this.mod._femton_set_boids_nbr_mode(mode);
   }
@@ -771,46 +755,6 @@ export class FemtonEngine {
 
   getBoidsTieMode(): 0 | 1 | 2 {
     return this.mod._femton_get_boids_tie_mode() as 0 | 1 | 2;
-  }
-
-  setBoidsRefract(enabled: boolean): void {
-    this.mod._femton_set_boids_refract(enabled ? 1 : 0);
-  }
-
-  getBoidsRefract(): boolean {
-    return this.mod._femton_get_boids_refract() !== 0;
-  }
-
-  setBoidsDecimate(enabled: boolean): void {
-    this.mod._femton_set_boids_decimate(enabled ? 1 : 0);
-  }
-
-  getBoidsDecimate(): boolean {
-    return this.mod._femton_get_boids_decimate() !== 0;
-  }
-
-  setBoidsSederberg(enabled: boolean): void {
-    this.mod._femton_set_boids_sederberg(enabled ? 1 : 0);
-  }
-
-  getBoidsSederberg(): boolean {
-    return this.mod._femton_get_boids_sederberg() !== 0;
-  }
-
-  setBoidsColorMix(enabled: boolean): void {
-    this.mod._femton_set_boids_color_mix(enabled ? 1 : 0);
-  }
-
-  getBoidsColorMix(): boolean {
-    return this.mod._femton_get_boids_color_mix() !== 0;
-  }
-
-  setBoidsBfsKinetic(enabled: boolean): void {
-    this.mod._femton_set_boids_bfs_kinetic(enabled ? 1 : 0);
-  }
-
-  getBoidsBfsKinetic(): boolean {
-    return this.mod._femton_get_boids_bfs_kinetic() !== 0;
   }
 
   setBoidsZeroMean(enabled: boolean): void {
@@ -871,6 +815,22 @@ export class FemtonEngine {
 
   getRefractLen(): number {
     return this.mod._femton_get_refract_len();
+  }
+
+  setRefractNormal(enabled: boolean): void {
+    this.mod._femton_set_refract_normal(enabled ? 1 : 0);
+  }
+
+  getRefractNormal(): boolean {
+    return this.mod._femton_get_refract_normal() !== 0;
+  }
+
+  setRefractCosThresh(v: number): void {
+    this.mod._femton_set_refract_cos_thresh(v);
+  }
+
+  getRefractCosThresh(): number {
+    return this.mod._femton_get_refract_cos_thresh();
   }
 
   setMinEdgeLen(v: number): void {

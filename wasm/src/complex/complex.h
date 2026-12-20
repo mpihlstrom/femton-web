@@ -79,8 +79,10 @@ struct Complex {
     // Resolution & automata parameters (all lengths expressed in ev_quant multiples `q`)
     double units_per_pixel;
     double ev_quant_scale;
-    double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg)
+    double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg, refract normal)
     double refract_q;
+    bool refract_normal;
+    double refract_cos_thresh;
     double min_edge_q;
     double mix_q;
     int mix_guard; // bitmask: 1 = length split (mix_q), 2 = merge_color_dist_th clamp (0=none, 3=both)
@@ -101,9 +103,9 @@ struct Complex {
     double automata_drift_y;      // constant vertical torus drift per step in ev_quant units q
     bool do_refracture;
     bool do_decimate;
-    bool do_delaunay;
+    int delaunay_mode; // 0 = unconstrained, 1 = constrained (coplanar), 2 = none
     bool do_sederberg;
-    bool do_mix;
+    bool do_color_mix;
     double mix_intensity;
     double mix_contour;
     double smooth_scale;
@@ -115,7 +117,6 @@ struct Complex {
     double nonline_blend_3;
     int line_blend_split;
     int line_blend_split_2;
-    int color_mix_rule;       // 0 = Line splits, 1 = Harmonic star
     double harmonic_contrast; // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
     double harmonic_star_weld;// [0, 1]  angle/area-weighted convex smoothing across !e->line() star wedges
     double harmonic_laplace;  // [0, 1]  1-ring Laplace diffusion within same !line sector
@@ -133,14 +134,8 @@ struct Complex {
     double boids_cohesion;
     double boids_separation;
     double boids_sep_r;
-    int boids_delaunay; // 0 = unconstrained, 1 = constrained (coplanar), 2 = off
     int boids_nbr_mode; // 0 = all mesh edges, 1 = directed e->line(), 2 = directed !e->line()
     int boids_tie_mode; // 0 = FOV along n->v, 1 = consensus with mean candidate direction, 2 = shortest Euclidean distance
-    bool boids_refract;
-    bool boids_decimate;
-    bool boids_sederberg;
-    bool boids_color_mix;
-    bool boids_bfs_kinetic;
     bool boids_zero_mean;
     bool boids_vel_initialized;
     int iteration_count;
@@ -195,6 +190,7 @@ struct Complex {
     bool full_line(Edge const* e) const;      // d_ae > th AND d_bd > th
     bool contour_edge(Edge const* e) const;   // alias for quasi_line(e)
     bool quad_is_planar(Edge const* e) const;
+    bool edge_normal_crease(Edge const* e) const;
     bool merge_edge(Edge* e);
     void process();
     void process(Node& n);

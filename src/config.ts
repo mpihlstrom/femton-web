@@ -44,7 +44,6 @@ export interface FemtonConfig {
     nonline_blend_1?: number;
     nonline_blend_2?: number;
     nonline_blend_3?: number;
-    color_mix_rule?: 'line_splits' | 'harmonic_star';
     harmonic_contrast?: number;
     harmonic_star_weld?: number;
     harmonic_laplace?: number;
@@ -57,10 +56,13 @@ export interface FemtonConfig {
     process?: {
       refract?: boolean;
       decimate?: boolean;
-      delaunay?: boolean;
       sederberg?: boolean;
+      color_mix?: boolean;
+      // Legacy aliases
+      delaunay?: boolean;
       mix?: boolean;
     };
+    delaunay_mode?: 'unconstrained' | 'constrained' | 'none';
     save_frames?: boolean;
     run_frames?: number;
     png_size?: number;
@@ -70,6 +72,8 @@ export interface FemtonConfig {
     ev_quant_scale?: number;
     color_z_q?: number;
     refract_q?: number;
+    refract_normal?: boolean;
+    refract_cos?: number;
     min_edge_q?: number;
     blend_q?: number;
     mix_q?: number;
@@ -101,15 +105,15 @@ export interface FemtonConfig {
     boids_cohesion?: number;
     boids_separation?: number;
     boids_sep_r?: number;
-    boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
     boids_nbr_mode?: 'all' | 'line' | 'not_line';
     boids_tie_mode?: 'velocity' | 'consensus' | 'shortest';
+    boids_zero_mean?: boolean;
+    // Legacy Boids-specific aliases (unified into triangulation.process / delaunay_mode)
+    boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
     boids_refract?: boolean;
     boids_decimate?: boolean;
     boids_sederberg?: boolean;
     boids_color_mix?: boolean;
-    boids_bfs_kinetic?: boolean;
-    boids_zero_mean?: boolean;
   };
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
@@ -171,6 +175,27 @@ export function invMergeCos(v: number): number {
 
 export function fmtMergeCos(v: number): string {
   return v >= 0.99 ? v.toFixed(4) : v.toFixed(3);
+}
+
+// Refract normal cosine threshold: 0.000 (90°) .. 1.0000 (0°), log-spaced in (1 - cos)
+export function expRefractCos(sliderVal: number): number {
+  const u = sliderVal / 1000.0;
+  return u >= 1.0 ? 1.0 : 1.0 - 1e-4 * Math.pow(10000.0, 1.0 - u);
+}
+
+export function invRefractCos(v: number): number {
+  if (!Number.isFinite(v)) return 250;
+  if (v >= 1.0) return 1000;
+  const diff = Math.max(1e-4, Math.min(1.0, 1.0 - v));
+  const u = 1.0 - Math.log(diff / 1e-4) / Math.log(10000.0);
+  return Math.max(0, Math.min(999, Math.round(u * 1000)));
+}
+
+export function fmtRefractCos(v: number): string {
+  const cosStr = v >= 0.99 ? v.toFixed(4) : v.toFixed(3);
+  const deg = Math.acos(Math.max(-1, Math.min(1, v))) * (180 / Math.PI);
+  const degStr = deg < 10 ? deg.toFixed(1) : Math.round(deg).toString();
+  return `${cosStr} (${degStr}°)`;
 }
 
 export function expEvQuantScale(sliderVal: number): number {
@@ -339,6 +364,26 @@ export function parseLinePred(s: unknown): 0 | 1 | 2 | undefined {
     case 'quasi_line': return 1;
     case 'full':
     case 'full_line': return 2;
+    default: return undefined;
+  }
+}
+
+export function delaunayModeToString(mode: 0 | 1 | 2): 'unconstrained' | 'constrained' | 'none' {
+  if (mode === 0) return 'unconstrained';
+  if (mode === 2) return 'none';
+  return 'constrained';
+}
+
+export function parseDelaunayMode(s: unknown): 0 | 1 | 2 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'unconstrained':
+    case 'free':
+    case 'full': return 0;
+    case 'constrained':
+    case 'coplanar': return 1;
+    case 'none':
+    case 'off': return 2;
     default: return undefined;
   }
 }

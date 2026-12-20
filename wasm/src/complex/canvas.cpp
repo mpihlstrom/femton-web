@@ -379,8 +379,8 @@ void Complex::refract(int iters)
     for(auto i = 0; i < iters; ++i)
         for(auto t : ts)
             for(auto e : *t)
-                if(e->line())
-                    if(e->v().l2() > max_len)
+                if(e->v().l2() > max_len)
+                    if(e->line() || (refract_normal && !epadding(e) && !jpadding(e) && edge_normal_crease(e)))
                         split_edge(e, 0.5);
 
 }
@@ -428,7 +428,7 @@ void Complex::refract_to_saturation() {
                 Vec2i dv = edge_vec_i(e);
                 double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
                 if (d2 <= max_len_sq) continue;
-                if (e->quasi_line()) {
+                if (e->quasi_line() || (refract_normal && !jpadding(e) && edge_normal_crease(e))) {
                     to_split.push_back(e);
                 }
             }
@@ -696,7 +696,7 @@ void Complex::refracture(Node& n) {
         bool is_contour = jpadding(e)
             ? (e->c.dist(e->nxt->c) > color_dist_th)
             : e->quasi_line();
-        if (is_contour) {
+        if (is_contour || (refract_normal && !jpadding(e) && edge_normal_crease(e))) {
             if (Node* nn = split_edge(e, 0.5, refract_split_area_min)) {
                 ::color_to_line(nn);
             }
@@ -834,6 +834,49 @@ bool Complex::quad_is_planar(Edge const* e) const {
     return true;
 }
 
+bool Complex::edge_normal_crease(Edge const* e) const {
+    if (!e || !e->j || epadding(e) || jpadding(e)) return false;
+    Edge const* j = e->j;
+
+    // Fast path: flat-colored quad has identical normals in all 3 channels (cos == 1.0)
+    Col const& c0 = e->c;
+    auto same_rgba = [](Col const& a, Col const& b) {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    };
+    if (same_rgba(c0, e->nxt->c) && same_rgba(c0, e->prv->c) &&
+        same_rgba(c0, j->c) && same_rgba(c0, j->nxt->c) && same_rgba(c0, j->prv->c)) {
+        return false;
+    }
+
+    const double zscale = std::max(0.01, color_z_q) * ev_quant;
+    if (zscale < 1e-12) return false;
+
+    Vec2i pA = e->n->cp;
+    Vec2i pB = lifted_nxt_cp(e);
+    Vec2i pC = lifted_prv_cp(e);
+    Vec2i pD = lifted_nxt_cp(j->nxt);
+
+    double cA1[3], cB1[3], cC[3], cB2[3], cA2[3], cD[3];
+    col_to_norm_space(e->c, cA1);
+    col_to_norm_space(e->nxt->c, cB1);
+    col_to_norm_space(e->prv->c, cC);
+    col_to_norm_space(j->c, cB2);
+    col_to_norm_space(j->nxt->c, cA2);
+    col_to_norm_space(j->prv->c, cD);
+
+    Vec3 n1[3], n2[3];
+    tri_poly_edge_3(pA, cA1, pB, cB1, pC, cC, zscale, n1);
+    tri_poly_edge_3(pB, cB2, pA, cA2, pD, cD, zscale, n2);
+
+    for (int k = 0; k < 3; ++k) {
+        double l1 = n1[k].length();
+        double l2 = n2[k].length();
+        if (l1 < 1e-12 || l2 < 1e-12) continue;
+        if ((n1[k].dot(n2[k]) / (l1 * l2)) < refract_cos_thresh) return true;
+    }
+    return false;
+}
+
 bool Complex::redelaunay_tri(Edge* e, int depth) {
     if (depth > 32 || !e || !e->j || epadding(e) || jpadding(e)) return false;
     if (!jt_inside_circumcircle(e)) return false;
@@ -843,7 +886,7 @@ bool Complex::redelaunay_tri(Edge* e, int depth) {
         return false;
 
     if (torus_mode && !can_flip_torus(e)) return false;
-    if (!quad_is_planar(e)) return false;
+    if (delaunay_mode == 1 && !quad_is_planar(e)) return false;
 
     Core::dflip(e, true, 1.0);
     ++last_delaunay_flips;
@@ -1031,7 +1074,7 @@ void Complex::process(Node& n) {
     if (do_refracture) refracture(n);
     minlengthmerge(n);
     if (do_decimate) decimate(n);
-    if (do_delaunay) delaunay_tri(n);
+    if (delaunay_mode != 2) delaunay_tri(n);
 }
 
 void Complex::process() {
@@ -1302,7 +1345,6 @@ void Complex::automata_boids() {
     static std::vector<Vec2> adj_vec;
     static std::vector<int> stamp;
     static std::vector<int> q_node;
-    static std::vector<int> q_dist;
     static std::vector<Vec2> q_pos;
     static std::vector<Vec2> cur_vel;
     static std::vector<Vec2> new_vel;
@@ -1360,14 +1402,6 @@ void Complex::automata_boids() {
     const double a_max = 0.12 * v_max;
     const bool do_boids_vel = (v_max > 1e-9);
 
-    // BFS-kinetic parameters (reusing the exact same Boids BFS tree when boids_bfs_kinetic is enabled)
-    const int ngh = std::max(1, automata_ngh);
-    const int n1 = std::max(1, line_blend_split);
-    const int n2 = std::max(n1, line_blend_split_2);
-    const double step_unit = ev_quant;
-    const double v0_gain = automata_v0_scale;
-    const double step_damp = automata_damp;
-
     // Characteristic inter-boid spacing d0 = sqrt(Area / N) so separation radius scales naturally with N
     const double span_x = torus_mode ? (double)period_x : (2.0 * (double)_canvas.x);
     const double span_y = torus_mode ? (double)period_y : (2.0 * (double)_canvas.y);
@@ -1387,7 +1421,6 @@ void Complex::automata_boids() {
     stamp.assign(N, 0);
     int cur_stamp = 0;
     q_node.reserve(max_visited + 8);
-    q_dist.reserve(max_visited + 8);
     q_pos.reserve(max_visited + 8);
     raw_moves.clear();
     raw_moves.reserve(N);
@@ -1420,11 +1453,9 @@ void Complex::automata_boids() {
         // Falls back to shortest Euclidean distance when reference direction is zero or tied.
         ++cur_stamp;
         q_node.clear();
-        q_dist.clear();
         q_pos.clear();
         stamp[u] = cur_stamp;
         q_node.push_back(u);
-        q_dist.push_back(0);
         q_pos.push_back(p);
 
         const double v_len2 = v_cur.dot();
@@ -1439,9 +1470,7 @@ void Complex::automata_boids() {
         };
         static std::vector<BfsCand> layer_cands;
 
-        Vec2 mid = p;
         size_t layer_beg = 0;
-        int cur_d = 0;
         while (layer_beg < q_node.size() && (int)q_node.size() < max_visited) {
             size_t layer_end = q_node.size();
             layer_cands.clear();
@@ -1508,16 +1537,12 @@ void Complex::automata_boids() {
                 layer_cands.resize((size_t)remaining);
             }
 
-            ++cur_d;
             for (auto const& c : layer_cands) {
                 q_node.push_back(c.nb);
-                q_dist.push_back(cur_d);
                 q_pos.push_back(c.pos);
-                mid += c.pos;
             }
             layer_beg = layer_end;
         }
-        mid /= (double)q_node.size();
 
         int m = (int)q_node.size() - 1;
         Vec2 v_boids(0.0, 0.0);
@@ -1564,66 +1589,7 @@ void Complex::automata_boids() {
             v_boids = v_next;
         }
 
-        // Optional BFS kinetic term computed directly on the exact same Boids BFS tree
-        Vec2 v_bfs(0.0, 0.0);
-        if (boids_bfs_kinetic) {
-            int a_beg = adj_head[u];
-            int a_end = adj_head[u + 1];
-            int deg = a_end - a_beg;
-            if (deg > 0) {
-                const bool is_tip = (deg == 1);
-                if (!(is_tip && tip_mode == TipPin)) {
-                    Vec2 v0(0.0, 0.0);
-                    for (int k = a_beg; k < a_end; ++k) {
-                        v0 += adj_vec[k];
-                    }
-                    v0 /= (double)deg;
-
-                    // Select 3-tier Repulse v3 gain by the node's outgoing e->line() count (matches Line splits)
-                    int line_deg = 0;
-                    if (boids_nbr_mode == 1) {
-                        line_deg = deg;
-                    } else {
-                        for (auto e : *n) {
-                            if (e->t && !e->t->invalid() && !epadding(e) && e->line()) ++line_deg;
-                        }
-                    }
-                    const double v3_gain = (line_deg < n1) ? automata_v3_1 : (line_deg < n2 ? automata_v3_2 : automata_v3_3);
-                    Vec2 v3(0.0, 0.0);
-                    bool ok_bfs = true;
-                    if (v3_gain != 0.0) {
-                        Vec2 pn(0.0, 0.0);
-                        double pws = 0.0;
-                        for (int qi = 1; qi <= m; ++qi) {
-                            if (q_dist[qi] > ngh) break;
-                            Vec2 q = q_pos[qi];
-                            double pw = (q - mid).dot() / ((q - p).dot() + 1.0);
-                            pn += q * pw;
-                            pws += pw;
-                        }
-                        if (pws <= 1e-12) {
-                            ok_bfs = false;
-                        } else {
-                            pn /= pws;
-                            v3 = (pn - p).unit0() * (step_unit * v3_gain);
-                        }
-                    }
-                    if (ok_bfs) {
-                        Vec2 v_raw;
-                        if (is_tip && tip_mode == TipGrow) {
-                            v_raw = v3 * -1.0;
-                        } else if (is_tip && tip_mode == TipRetract) {
-                            v_raw = v0 * v0_gain;
-                        } else {
-                            v_raw = v0 * v0_gain - v3;
-                        }
-                        v_bfs = v_raw * (step_damp * automata_scale);
-                    }
-                }
-            }
-        }
-
-        raw_moves.emplace_back(n, v_boids + v_bfs);
+        raw_moves.emplace_back(n, v_boids);
     }
 
     // Optional camera stabilization: cancel the flock's mean displacement (Galilean co-moving frame)
@@ -1664,7 +1630,7 @@ void Complex::automata_boids() {
 }
 
 void Complex::apply_line_color_rule() {
-    if (color_mix_rule == 1) {
+    if (boids_mode) {
         apply_harmonic_star_color_rule();
         return;
     }
@@ -2846,15 +2812,11 @@ bool Complex::automata()
             apply_torus_drift();
         }
         color_to_line();
-        if (boids_color_mix) {
-            apply_line_color_rule();
-            if (do_mix && (mix_intensity != 0.0 || mix_contour != 0.0)) {
-                color_to_line();
-                mix_global();
-            }
+        if (do_color_mix) {
+            apply_harmonic_star_color_rule();
             color_to_line();
         }
-        if (boids_decimate) {
+        if (do_decimate) {
             for (auto it = nodes.begin(); it != nodes.end(); ++it) {
                 Node* n = *it;
                 if (n->invalid()) continue;
@@ -2863,21 +2825,18 @@ bool Complex::automata()
             }
             color_to_line();
         }
-        if (boids_refract) {
+        if (do_refracture) {
             for (auto it = nodes.begin(); it != nodes.end(); ++it) {
                 Node* n = *it;
                 if (!n->invalid()) refracture(*n);
             }
             color_to_line();
         }
-        if (boids_delaunay == 1) {
-            delaunify(true);
-            color_to_line();
-        } else if (boids_delaunay == 0) {
-            delaunify(false);
+        if (delaunay_mode != 2) {
+            delaunify(delaunay_mode == 1);
             color_to_line();
         }
-        if (boids_sederberg) {
+        if (do_sederberg) {
             lawson_simple(false);
             color_to_line();
         }
@@ -2892,7 +2851,9 @@ bool Complex::automata()
             if (!n->invalid()) refracture(*n);
         }
     }
-    apply_line_color_rule();
+    if (do_color_mix) {
+        apply_line_color_rule();
+    }
     automata_contour_bfs();
 
     if (automata_radial_push != 0.0) {
@@ -2902,14 +2863,7 @@ bool Complex::automata()
         apply_torus_drift();
     }
 
-    if (do_mix && (mix_intensity != 0.0 || mix_contour != 0.0)) {
-        color_to_line();
-        mix_global();
-        color_to_line();
-    } else {
-        color_to_line();
-    }
-
+    color_to_line();
     process();
     if (do_sederberg) {
         lawson_simple(false);

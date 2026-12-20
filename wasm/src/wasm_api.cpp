@@ -58,6 +58,8 @@ static double g_color_dist_th = 3.0;
 static double g_ev_quant_scale = 1.0;
 static double g_color_z_q = 5.0; // multiples of ev_quant for 3-channel normal zscale
 static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
+static bool g_refract_normal = false;
+static double g_refract_cos_thresh = 0.90;
 static double g_min_edge_q = 0.5; // multiples of ev_quant
 static double g_mix_q = 30.0;     // multiples of ev_quant for mix_guard length split (bit 0)
 static int g_mix_guard = 1;       // bitmask: 1=length split, 2=merge_delta_E clamp (0=none, 3=both)
@@ -81,9 +83,9 @@ static bool g_reverse_flow = false;
 static int g_color_render_mode = 1; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
 static bool g_do_decimate = true;
-static bool g_do_delaunay = true;
+static int g_delaunay_mode = 1; // 0=unconstrained, 1=constrained, 2=none
 static bool g_do_sederberg = false;
-static bool g_do_mix = false;
+static bool g_do_color_mix = true;
 static int g_tip_mode = 0;      // 0=Free, 1=Pin, 2=Grow, 3=Retract
 static int g_automata_line_pred = 0; // 0=Directed(line), 1=Quasi, 2=Full
 static bool g_boids_mode = false;
@@ -93,14 +95,8 @@ static double g_boids_align = 1.0;
 static double g_boids_cohesion = 0.8;
 static double g_boids_separation = 1.5;
 static double g_boids_sep_r = 0.7;
-static int g_boids_delaunay = 1; // 0=unconstrained, 1=constrained, 2=off
 static int g_boids_nbr_mode = 2; // 0=all, 1=directed e->line(), 2=directed !e->line()
 static int g_boids_tie_mode = 0; // 0=velocity (n->v), 1=consensus (avg e->v), 2=shortest Euclidean
-static bool g_boids_refract = true;
-static bool g_boids_decimate = true;
-static bool g_boids_sederberg = false;
-static bool g_boids_color_mix = true;
-static bool g_boids_bfs_kinetic = true;
 static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
@@ -110,7 +106,6 @@ static double g_nonline_blend_2 = 0.0;
 static double g_nonline_blend_3 = 0.0;
 static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
-static int g_color_mix_rule = 0; // 0=Line splits, 1=Harmonic star
 static double g_harmonic_contrast = -0.05;
 static double g_harmonic_star_weld = 0.20;
 static double g_harmonic_laplace = 0.15;
@@ -130,6 +125,8 @@ static void apply_complex_params(Complex* c) {
     c->ev_quant_scale = g_ev_quant_scale;
     c->color_z_q = g_color_z_q;
     c->refract_q = g_refract_q;
+    c->refract_normal = g_refract_normal;
+    c->refract_cos_thresh = g_refract_cos_thresh;
     c->min_edge_q = g_min_edge_q;
     c->mix_q = g_mix_q;
     c->mix_guard = g_mix_guard;
@@ -153,9 +150,9 @@ static void apply_complex_params(Complex* c) {
     c->reverse_flow = g_reverse_flow;
     c->do_refracture = g_do_refracture;
     c->do_decimate = g_do_decimate;
-    c->do_delaunay = g_do_delaunay;
+    c->delaunay_mode = g_delaunay_mode;
     c->do_sederberg = g_do_sederberg;
-    c->do_mix = g_do_mix;
+    c->do_color_mix = g_do_color_mix;
     c->mix_intensity = brush.mix_intensity;
     c->mix_contour = brush.mix_contour;
     c->smooth_scale = brush.smooth_scale;
@@ -167,7 +164,6 @@ static void apply_complex_params(Complex* c) {
     c->nonline_blend_3 = g_nonline_blend_3;
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
-    c->color_mix_rule = g_color_mix_rule;
     c->harmonic_contrast = g_harmonic_contrast;
     c->harmonic_star_weld = g_harmonic_star_weld;
     c->harmonic_laplace = g_harmonic_laplace;
@@ -186,14 +182,8 @@ static void apply_complex_params(Complex* c) {
     c->boids_cohesion = g_boids_cohesion;
     c->boids_separation = g_boids_separation;
     c->boids_sep_r = g_boids_sep_r;
-    c->boids_delaunay = g_boids_delaunay;
     c->boids_nbr_mode = g_boids_nbr_mode;
     c->boids_tie_mode = g_boids_tie_mode;
-    c->boids_refract = g_boids_refract;
-    c->boids_decimate = g_boids_decimate;
-    c->boids_sederberg = g_boids_sederberg;
-    c->boids_color_mix = g_boids_color_mix;
-    c->boids_bfs_kinetic = g_boids_bfs_kinetic;
     c->boids_zero_mean = g_boids_zero_mean;
 }
 
@@ -653,8 +643,8 @@ EMSCRIPTEN_KEEPALIVE
 void femton_process() {
     if (!com) return;
     com->color_to_line();
-    if (com->do_mix) {
-        com->mix_global();
+    if (com->do_color_mix) {
+        com->apply_line_color_rule();
         com->color_to_line();
     }
     com->process();
@@ -678,19 +668,29 @@ int femton_sederberg(int converged) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_process_flags(int refracture, int decimate, int delaunay, int sederberg, int mix) {
+void femton_set_process_flags(int refracture, int decimate, int sederberg, int color_mix) {
     g_do_refracture = (refracture != 0);
     g_do_decimate = (decimate != 0);
-    g_do_delaunay = (delaunay != 0);
     g_do_sederberg = (sederberg != 0);
-    g_do_mix = (mix != 0);
+    g_do_color_mix = (color_mix != 0);
     if (com) {
         com->do_refracture = g_do_refracture;
         com->do_decimate = g_do_decimate;
-        com->do_delaunay = g_do_delaunay;
         com->do_sederberg = g_do_sederberg;
-        com->do_mix = g_do_mix;
+        com->do_color_mix = g_do_color_mix;
     }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_delaunay_mode(int mode) {
+    if (mode < 0 || mode > 2) mode = 1;
+    g_delaunay_mode = mode;
+    if (com) com->delaunay_mode = g_delaunay_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_delaunay_mode() {
+    return com ? com->delaunay_mode : g_delaunay_mode;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -787,18 +787,6 @@ void femton_set_nonline_blend_3(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_nonline_blend_3() {
     return com ? com->nonline_blend_3 : g_nonline_blend_3;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_color_mix_rule(int rule) {
-    int r = (rule == 1) ? 1 : 0;
-    g_color_mix_rule = r;
-    if (com) com->color_mix_rule = r;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_color_mix_rule() {
-    return com ? com->color_mix_rule : g_color_mix_rule;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1060,18 +1048,6 @@ double femton_get_boids_sep_r() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_delaunay(int mode) {
-    if (mode < 0 || mode > 2) mode = 1;
-    g_boids_delaunay = mode;
-    if (com) com->boids_delaunay = mode;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_delaunay() {
-    return com ? com->boids_delaunay : g_boids_delaunay;
-}
-
-EMSCRIPTEN_KEEPALIVE
 void femton_set_boids_nbr_mode(int mode) {
     if (mode < 0 || mode > 2) mode = 0;
     g_boids_nbr_mode = mode;
@@ -1093,61 +1069,6 @@ void femton_set_boids_tie_mode(int mode) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_boids_tie_mode() {
     return com ? com->boids_tie_mode : g_boids_tie_mode;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_refract(int enabled) {
-    g_boids_refract = (enabled != 0);
-    if (com) com->boids_refract = g_boids_refract;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_refract() {
-    return (com ? com->boids_refract : g_boids_refract) ? 1 : 0;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_decimate(int enabled) {
-    g_boids_decimate = (enabled != 0);
-    if (com) com->boids_decimate = g_boids_decimate;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_decimate() {
-    return (com ? com->boids_decimate : g_boids_decimate) ? 1 : 0;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_sederberg(int enabled) {
-    g_boids_sederberg = (enabled != 0);
-    if (com) com->boids_sederberg = g_boids_sederberg;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_sederberg() {
-    return (com ? com->boids_sederberg : g_boids_sederberg) ? 1 : 0;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_color_mix(int enabled) {
-    g_boids_color_mix = (enabled != 0);
-    if (com) com->boids_color_mix = g_boids_color_mix;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_color_mix() {
-    return (com ? com->boids_color_mix : g_boids_color_mix) ? 1 : 0;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void femton_set_boids_bfs_kinetic(int enabled) {
-    g_boids_bfs_kinetic = (enabled != 0);
-    if (com) com->boids_bfs_kinetic = g_boids_bfs_kinetic;
-}
-
-EMSCRIPTEN_KEEPALIVE
-int femton_get_boids_bfs_kinetic() {
-    return (com ? com->boids_bfs_kinetic : g_boids_bfs_kinetic) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1257,6 +1178,30 @@ void femton_set_refract_len(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_refract_len() {
     return com ? com->refract_q : g_refract_q;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_refract_normal(int enabled) {
+    g_refract_normal = (enabled != 0);
+    if (com) com->refract_normal = g_refract_normal;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_refract_normal() {
+    return (com ? com->refract_normal : g_refract_normal) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_refract_cos_thresh(double v) {
+    if (v < -1.0) v = -1.0;
+    if (v > 1.0) v = 1.0;
+    g_refract_cos_thresh = v;
+    if (com) com->refract_cos_thresh = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_refract_cos_thresh() {
+    return com ? com->refract_cos_thresh : g_refract_cos_thresh;
 }
 
 EMSCRIPTEN_KEEPALIVE

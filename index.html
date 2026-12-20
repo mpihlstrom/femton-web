@@ -122,13 +122,17 @@
               <span>Merge cos <strong id="val-merge-cos">0.9960</strong></span>
               <input id="slider-merge-cos" type="range" min="0" max="1000" step="1" value="539" />
             </label>
-            <label class="slider-row" title="Color height z-scale in ev_quant units q (0.50–100.0 q; default 5.00 q) for 3-channel surface normals in decimate, planar Delaunay, and Sederberg DDT">
+            <label class="slider-row" title="Color height z-scale in ev_quant units q (0.50–100.0 q; default 5.00 q) for 3-channel surface normals in decimate, planar Delaunay, Sederberg DDT, and refract normal">
               <span>Color z-scale <strong id="val-color-z">5.00 q</strong></span>
               <input id="slider-color-z" type="range" min="0" max="1000" step="1" value="434" />
             </label>
             <label class="slider-row" title="refracture split length in ev_quant units q (1.0–50.0 q; default 10.0 q)">
               <span>Refract len <strong id="val-refract-len">10.0 q</strong></span>
               <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="589" />
+            </label>
+            <label id="row-refract-cos" class="slider-row" hidden title="3-channel normal cosine threshold for refract normal (0.000–1.000; splits edge when cos(θ) < threshold in any channel)">
+              <span>Refract cos <strong id="val-refract-cos">0.900 (26°)</strong></span>
+              <input id="slider-refract-cos" type="range" min="0" max="1000" step="1" value="250" />
             </label>
             <label class="slider-row" title="Minimum edge length in ev_quant units q for minlengthmerge (0.00–15.0 q; default 0.50 q)">
               <span>Min edge len <strong id="val-min-edge">0.50 q</strong></span>
@@ -144,10 +148,19 @@
             </label>
             <div class="check-grid">
               <label title="refracture: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
-              <label title="decimate: collapse vertices in planar Edge::c stars (can_merge_star)"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
+              <label title="Refract normal creases: also split non-contour edges longer than Refract len when the 3-channel normal cosine between the adjacent triangle pair falls below Refract cos (using Color z-scale)"><input id="cb-refract-normal" type="checkbox" /> refract normal</label>
+              <label title="decimate: collapse short edges (< Min edge) and planar Edge::c stars"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
               <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
-              <label title="delaunay_tri: constrained Delaunay on Edge::c quads constrained by Merge ΔE &amp; Merge cos"><input id="cb-proc-delaunay" type="checkbox" checked /> delaunay</label>
+              <label title="Apply color mixing (Harmonic star in Boids; Line splits in BFS) on every automata step"><input id="cb-proc-color-mix" type="checkbox" checked /> color mix</label>
             </div>
+            <label class="select-row" title="Delaunay pass for both BFS and Boids: Constrained preserves contour &amp; non-coplanar color edges (Merge ΔE &amp; Merge cos); Unconstrained enforces full geometric Delaunay; None skips Delaunay">
+              <span>Delaunay mode</span>
+              <select id="select-delaunay-mode">
+                <option value="1" selected>Constrained</option>
+                <option value="0">Unconstrained</option>
+                <option value="2">None</option>
+              </select>
+            </label>
           </div>
         </details>
 
@@ -163,19 +176,29 @@
               <span>Run frames</span>
               <input id="input-run-frames" class="number-input" type="number" min="0" step="100" value="12000" />
             </label>
+            <div class="check-grid">
+              <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
+            </div>
             <div class="segmented" role="group" aria-label="Automata engine">
               <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour BFS automata">BFS</button>
-              <button id="auto-mode-boids" class="seg-btn" title="Vanilla topological Boids over the full triangulation (with constrained coplanar Delaunay)">Boids</button>
+              <button id="auto-mode-boids" class="seg-btn" title="Topological Boids over the triangulation with Harmonic star color mixing">Boids</button>
             </div>
+            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
+              <span>Space</span>
+              <select id="select-color-space">
+                <option value="1" selected>Oklab Sphere</option>
+                <option value="0">CIELAB</option>
+              </select>
+            </label>
+            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale [0, 4]: when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
+              <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
+              <input id="slider-sphere-walk" type="range" min="0" max="4000" step="25" value="1000" />
+            </label>
+            <label class="select-row" title="Deterministic PRNG seed for Oklab sphere walk and Octave torus generation (0–4294967295); R reloads with the same seed">
+              <span>Walk seed</span>
+              <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
+            </label>
             <div id="boids-controls" class="sub-controls" hidden>
-              <label class="select-row" title="Delaunay pass after each Boids kinetic step: Constrained preserves contour & non-coplanar color edges; Unconstrained enforces full geometric Delaunay; Off skips Delaunay (kinetic collision flips only)">
-                <span>Delaunay</span>
-                <select id="select-boids-delaunay">
-                  <option value="1" selected>Constrained</option>
-                  <option value="0">Unconstrained</option>
-                  <option value="2">Off</option>
-                </select>
-              </label>
               <label class="select-row" title="Edges traversed by the Boids topological BFS tree: !e->line() follows non-contour half-edges (contours act as walls); e->line() follows contour half-edges; All mesh traverses all triangulation edges">
                 <span>Neighbors</span>
                 <select id="select-boids-nbr">
@@ -193,11 +216,6 @@
                 </select>
               </label>
               <div class="check-grid">
-                <label title="Subdivide long contour edges (> Refract len) after each Boids step, spawning new boids with interpolated velocity"><input id="cb-boids-refract" type="checkbox" checked /> refract</label>
-                <label title="Collapse short edges (< Min edge) and merge planar vertices after each Boids step"><input id="cb-boids-decimate" type="checkbox" checked /> decimate</label>
-                <label title="3-channel Sederberg DDT (lawson_simple) on non-contour edges after Delaunay"><input id="cb-boids-sederberg" type="checkbox" /> sederberg</label>
-                <label title="Apply the BFS 3-tier Line-split color rule (plus optional global mix) after each Boids step"><input id="cb-boids-color-mix" type="checkbox" checked /> color mix</label>
-                <label title="Compute BFS kinetic displacement (v0 smoothing + 3-tier Repulse v3) on the same Boids BFS tree (M neighbors) and add to Boids velocity"><input id="cb-boids-bfs-kinetic" type="checkbox" checked /> bfs kinetic</label>
                 <label title="Cancel the flock's mean displacement each step (camera stabilization / co-moving frame) without altering internal boid velocities"><input id="cb-boids-zero-mean" type="checkbox" /> zero drift</label>
               </div>
               <label class="slider-row" title="Number of nearest topological neighbors M via BFS on the Delaunay triangulation (StarFlag: ~6–7)">
@@ -225,45 +243,86 @@
                 <input id="slider-boids-sep-r" type="range" min="100" max="2000" step="50" value="700" />
               </label>
             </div>
-            <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS automata">
-              <span>Tips</span>
-              <select id="select-tip-mode">
-                <option value="0" selected>Free (v0 − v3)</option>
-                <option value="1">Pin (anchored)</option>
-                <option value="2">Grow (−v3 only)</option>
-                <option value="3">Retract (v0 only)</option>
-              </select>
-            </label>
-            <label class="select-row" title="Edge contour predicate for BFS automata: Directed uses e->line(); Quasi uses line() OR j->line(); Full uses line() AND j->line()">
-              <span>Line pred</span>
-              <select id="select-auto-line-pred">
-                <option value="0" selected>Directed (line)</option>
-                <option value="1">Quasi (either)</option>
-                <option value="2">Full (both)</option>
-              </select>
-            </label>
-            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
-              <span>Space</span>
-              <select id="select-color-space">
-                <option value="1" selected>Oklab Sphere</option>
-                <option value="0">CIELAB</option>
-              </select>
-            </label>
-            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale [0, 4]: when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
-              <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
-              <input id="slider-sphere-walk" type="range" min="0" max="4000" step="25" value="1000" />
-            </label>
-            <label class="select-row" title="Deterministic PRNG seed for Oklab sphere walk and Octave torus generation (0–4294967295); R reloads with the same seed">
-              <span>Walk seed</span>
-              <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
-            </label>
-            <label class="select-row" title="Color mixing rule for automata &amp; Boids (uses Contour ΔE / e->line()): Line splits (3-tier pairwise) or Harmonic star (contour contrast + angle/area star weld + 1-ring interior Laplace)">
-              <span>Color rule</span>
-              <select id="select-color-mix-rule">
-                <option value="0" selected>Line splits</option>
-                <option value="1">Harmonic star</option>
-              </select>
-            </label>
+            <div id="bfs-controls" class="sub-controls">
+              <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS automata">
+                <span>Tips</span>
+                <select id="select-tip-mode">
+                  <option value="0" selected>Free (v0 − v3)</option>
+                  <option value="1">Pin (anchored)</option>
+                  <option value="2">Grow (−v3 only)</option>
+                  <option value="3">Retract (v0 only)</option>
+                </select>
+              </label>
+              <label class="select-row" title="Edge contour predicate for BFS automata: Directed uses e->line(); Quasi uses line() OR j->line(); Full uses line() AND j->line()">
+                <span>Line pred</span>
+                <select id="select-auto-line-pred">
+                  <option value="0" selected>Directed (line)</option>
+                  <option value="1">Quasi (either)</option>
+                  <option value="2">Full (both)</option>
+                </select>
+              </label>
+              <div class="select-row" title="Breakpoints N1 &amp; N2 for Line splits color sliders and Repulse v3 sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
+                <span>Line splits</span>
+                <div class="split-pair">
+                  <input id="input-line-split" class="number-input" type="number" min="1" max="16" step="1" value="2" aria-label="First line split N1" />
+                  <input id="input-line-split2" class="number-input" type="number" min="1" max="16" step="1" value="3" aria-label="Second line split N2" />
+                </div>
+              </div>
+              <div id="color-rule-splits" class="panel-body">
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
+                  <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
+                  <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="1" value="-100" />
+                </label>
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
+                  <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
+                  <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="1" value="100" />
+                </label>
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
+                  <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
+                  <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="1" value="100" />
+                </label>
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with <N1 line() edges">
+                  <span><em id="lbl-nonline-blend1">!line &lt;2</em> <strong id="val-nonline-blend1">0.000</strong></span>
+                  <input id="slider-nonline-blend1" type="range" min="-1000" max="1000" step="1" value="0" />
+                </label>
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with N1..N2-1 line() edges">
+                  <span><em id="lbl-nonline-blend2">!line 2</em> <strong id="val-nonline-blend2">0.000</strong></span>
+                  <input id="slider-nonline-blend2" type="range" min="-1000" max="1000" step="1" value="0" />
+                </label>
+                <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with >=N2 line() edges">
+                  <span><em id="lbl-nonline-blend3">!line &ge;3</em> <strong id="val-nonline-blend3">0.000</strong></span>
+                  <input id="slider-nonline-blend3" type="range" min="-1000" max="1000" step="1" value="0" />
+                </label>
+              </div>
+              <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with <N1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+                <span><em id="lbl-auto-v3-1">Repulse &lt;2</em> <strong id="val-auto-v3-1">2.20 q</strong></span>
+                <input id="slider-auto-v3-1" type="range" min="-8000" max="8000" step="20" value="2200" />
+              </label>
+              <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with N1..N2-1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+                <span><em id="lbl-auto-v3-2">Repulse 2</em> <strong id="val-auto-v3-2">2.20 q</strong></span>
+                <input id="slider-auto-v3-2" type="range" min="-8000" max="8000" step="20" value="2200" />
+              </label>
+              <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with >=N2 contour edges (-8.00 to +8.00 q, default 2.20 q)">
+                <span><em id="lbl-auto-v3-3">Repulse &ge;3</em> <strong id="val-auto-v3-3">2.20 q</strong></span>
+                <input id="slider-auto-v3-3" type="range" min="-8000" max="8000" step="20" value="2200" />
+              </label>
+              <label class="slider-row" title="Automata near-neighborhood depth ngh (1–20, default 4) for repulsion target pn">
+                <span>Near ngh <strong id="val-auto-ngh">4</strong></span>
+                <input id="slider-auto-ngh" type="range" min="1" max="20" step="1" value="4" />
+              </label>
+              <label class="slider-row" title="Automata far-neighborhood depth ngh2 (2–120, default 40) for centroid mid (BFS budget = 2·ngh2+1)">
+                <span>Far ngh2 <strong id="val-auto-ngh2">40</strong></span>
+                <input id="slider-auto-ngh2" type="range" min="2" max="120" step="1" value="40" />
+              </label>
+              <label class="slider-row" title="Automata 1-hop smoothing weight on v0 in v_raw = v0_scale·v0 − v3 (0.00–3.00, default 1.00)">
+                <span>Smooth v0 <strong id="val-auto-v0">1.00</strong></span>
+                <input id="slider-auto-v0" type="range" min="0" max="3000" step="10" value="1000" />
+              </label>
+              <label class="slider-row" title="Automata step damping factor in v = v_raw · (damp · Rule) (0.00–2.00, default 0.60)">
+                <span>Step damp <strong id="val-auto-damp">0.60</strong></span>
+                <input id="slider-auto-damp" type="range" min="0" max="2000" step="10" value="600" />
+              </label>
+            </div>
             <div id="color-rule-harmonic" class="panel-body" hidden>
               <label class="select-row" title="How Contour contrast is distributed across each !line star sector: Sector (uniform Star-weighted sector mean, cancels on 1-line tips), cos(Δφ) (0 at 90°), or cos(Δφ/2) (0 at 180°)">
                 <span>Contrast mode</span>
@@ -307,71 +366,39 @@
                 </select>
               </label>
             </div>
-            <div class="select-row" title="Breakpoints N1 &amp; N2 for Line splits color sliders and Repulse v3 sliders: <N1 uses slider 1, N1..N2-1 uses slider 2, >=N2 uses slider 3">
-              <span>Line splits</span>
-              <div class="split-pair">
-                <input id="input-line-split" class="number-input" type="number" min="1" max="16" step="1" value="2" aria-label="First line split N1" />
-                <input id="input-line-split2" class="number-input" type="number" min="1" max="16" step="1" value="3" aria-label="Second line split N2" />
-              </div>
+          </div>
+        </details>
+
+        <details class="panel-group" data-panel="projection">
+          <summary>Projection</summary>
+          <div class="panel-body">
+            <div class="segmented" role="group" aria-label="View projection">
+              <button id="proj-planar" class="seg-btn active" title="Standard flat planar view">Planar</button>
+              <button id="proj-log-polar" class="seg-btn" title="Conformal log-polar mapping of the torus: infinite zoom tunnel">Log-polar</button>
             </div>
-            <div id="color-rule-splits" class="panel-body">
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with <N1 line() edges">
-                <span><em id="lbl-line-blend1">&lt;2 lines</em> <strong id="val-line-blend1">-0.100</strong></span>
-                <input id="slider-line-blend1" type="range" min="-1000" max="1000" step="1" value="-100" />
+            <div id="log-polar-controls" class="panel-body" style="padding: 0;" hidden>
+              <label class="slider-row" title="Conformal octave torus depth K (1.0–12.0): sets torus aspect H/W = K·ln(2)/(2π) so the zoom repeats at 2^(K/Sectors)×">
+                <span>Octaves <strong id="val-lp-octaves">2.0 (4.0×)</strong></span>
+                <input id="slider-lp-octaves" type="range" min="1" max="12" step="0.5" value="2" />
               </label>
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with N1..N2-1 line() edges">
-                <span><em id="lbl-line-blend2">2 lines</em> <strong id="val-line-blend2">0.100</strong></span>
-                <input id="slider-line-blend2" type="range" min="-1000" max="1000" step="1" value="100" />
+              <label class="slider-row" title="Initial columns around the 360° circumference when building an Octave torus (4–128, even for seamless Khalimsky topology)">
+                <span>Cols <strong id="val-lp-cols">80</strong></span>
+                <input id="slider-lp-cols" type="range" min="4" max="128" step="2" value="80" />
               </label>
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] for nodes with >=N2 line() edges">
-                <span><em id="lbl-line-blend3">&ge;3 lines</em> <strong id="val-line-blend3">0.100</strong></span>
-                <input id="slider-line-blend3" type="range" min="-1000" max="1000" step="1" value="100" />
+              <button id="btn-build-octave-torus" title="Build a fresh conformal K-octave rectangular torus mesh">Build octave torus</button>
+              <label class="slider-row" title="Rotational tile repetitions around the circle (1–16; 1 = unique 360° image, 4 = 4-fold corner tiles, higher = more rotational symmetry)">
+                <span>Sectors <strong id="val-lp-sectors">1</strong></span>
+                <input id="slider-lp-sectors" type="range" min="1" max="16" step="1" value="1" />
               </label>
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with <N1 line() edges">
-                <span><em id="lbl-nonline-blend1">!line &lt;2</em> <strong id="val-nonline-blend1">0.000</strong></span>
-                <input id="slider-nonline-blend1" type="range" min="-1000" max="1000" step="1" value="0" />
+              <label class="slider-row" title="Radial ring density multiplier (0.25–6.00; 1.00 = exact conformal mapping, lower = wider rings, higher = tighter rings)">
+                <span>Rings <strong id="val-lp-rings">1.00×</strong></span>
+                <input id="slider-lp-rings" type="range" min="25" max="600" step="5" value="100" />
               </label>
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with N1..N2-1 line() edges">
-                <span><em id="lbl-nonline-blend2">!line 2</em> <strong id="val-nonline-blend2">0.000</strong></span>
-                <input id="slider-nonline-blend2" type="range" min="-1000" max="1000" step="1" value="0" />
-              </label>
-              <label class="slider-row" title="Symmetric e->c ↔ e->sprv()->c lerp factor [-1, 1] applied to !e->line() edges on nodes with >=N2 line() edges">
-                <span><em id="lbl-nonline-blend3">!line &ge;3</em> <strong id="val-nonline-blend3">0.000</strong></span>
-                <input id="slider-nonline-blend3" type="range" min="-1000" max="1000" step="1" value="0" />
+              <label class="slider-row" title="Integer Escher-Droste spiral twist (-4 to +4 full turns per radial period, seamless on torus)">
+                <span>Twist <strong id="val-lp-twist">0</strong></span>
+                <input id="slider-lp-twist" type="range" min="-4" max="4" step="1" value="0" />
               </label>
             </div>
-            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with <N1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
-              <span><em id="lbl-auto-v3-1">Repulse &lt;2</em> <strong id="val-auto-v3-1">2.20 q</strong></span>
-              <input id="slider-auto-v3-1" type="range" min="-8000" max="8000" step="20" value="2200" />
-            </label>
-            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with N1..N2-1 contour edges (-8.00 to +8.00 q, default 2.20 q)">
-              <span><em id="lbl-auto-v3-2">Repulse 2</em> <strong id="val-auto-v3-2">2.20 q</strong></span>
-              <input id="slider-auto-v3-2" type="range" min="-8000" max="8000" step="20" value="2200" />
-            </label>
-            <label class="slider-row" title="BFS repulsion scale v3 in ev_quant units q for nodes with >=N2 contour edges (-8.00 to +8.00 q, default 2.20 q)">
-              <span><em id="lbl-auto-v3-3">Repulse &ge;3</em> <strong id="val-auto-v3-3">2.20 q</strong></span>
-              <input id="slider-auto-v3-3" type="range" min="-8000" max="8000" step="20" value="2200" />
-            </label>
-            <div class="check-grid">
-              <label title="Global Edge::c mix (same as Brush mix, controlled by Mix &amp; Mix cntr sliders)"><input id="cb-proc-mix" type="checkbox" /> mix</label>
-              <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
-            </div>
-            <label class="slider-row" title="Automata near-neighborhood depth ngh (1–20, default 4) for repulsion target pn">
-              <span>Near ngh <strong id="val-auto-ngh">4</strong></span>
-              <input id="slider-auto-ngh" type="range" min="1" max="20" step="1" value="4" />
-            </label>
-            <label class="slider-row" title="Automata far-neighborhood depth ngh2 (2–120, default 40) for centroid mid (BFS budget = 2·ngh2+1)">
-              <span>Far ngh2 <strong id="val-auto-ngh2">40</strong></span>
-              <input id="slider-auto-ngh2" type="range" min="2" max="120" step="1" value="40" />
-            </label>
-            <label class="slider-row" title="Automata 1-hop smoothing weight on v0 in v_raw = v0_scale·v0 − v3 (0.00–3.00, default 1.00)">
-              <span>Smooth v0 <strong id="val-auto-v0">1.00</strong></span>
-              <input id="slider-auto-v0" type="range" min="0" max="3000" step="10" value="1000" />
-            </label>
-            <label class="slider-row" title="Automata step damping factor in v = v_raw · (damp · Rule) (0.00–2.00, default 0.60)">
-              <span>Step damp <strong id="val-auto-damp">0.60</strong></span>
-              <input id="slider-auto-damp" type="range" min="0" max="2000" step="10" value="600" />
-            </label>
             <label class="slider-row" title="Radial push per automata step in ev_quant units q (-10.00 to +10.00 q; smoothly 0 at periodic seams)">
               <span>Radial push <strong id="val-auto-radial">0.00 q</strong></span>
               <input id="slider-auto-radial" type="range" min="-10000" max="10000" step="50" value="0" />
@@ -423,33 +450,6 @@
               <span>Line width <strong id="val-line-width">2.0 px</strong></span>
               <input id="slider-line-width" type="range" min="25" max="1500" step="25" value="100" />
             </label>
-            <div class="segmented" role="group" aria-label="View projection">
-              <button id="proj-planar" class="seg-btn active" title="Standard flat planar view">Planar</button>
-              <button id="proj-log-polar" class="seg-btn" title="Conformal log-polar mapping of the torus: infinite zoom tunnel">Log-polar</button>
-            </div>
-            <div id="log-polar-controls" class="panel-body" style="padding: 0;" hidden>
-              <label class="slider-row" title="Conformal octave torus depth K (1.0–12.0): sets torus aspect H/W = K·ln(2)/(2π) so the zoom repeats at 2^(K/Sectors)×">
-                <span>Octaves <strong id="val-lp-octaves">2.0 (4.0×)</strong></span>
-                <input id="slider-lp-octaves" type="range" min="1" max="12" step="0.5" value="2" />
-              </label>
-              <label class="slider-row" title="Initial columns around the 360° circumference when building an Octave torus (4–128, even for seamless Khalimsky topology)">
-                <span>Cols <strong id="val-lp-cols">80</strong></span>
-                <input id="slider-lp-cols" type="range" min="4" max="128" step="2" value="80" />
-              </label>
-              <button id="btn-build-octave-torus" title="Build a fresh conformal K-octave rectangular torus mesh">Build octave torus</button>
-              <label class="slider-row" title="Rotational tile repetitions around the circle (1–16; 1 = unique 360° image, 4 = 4-fold corner tiles, higher = more rotational symmetry)">
-                <span>Sectors <strong id="val-lp-sectors">1</strong></span>
-                <input id="slider-lp-sectors" type="range" min="1" max="16" step="1" value="1" />
-              </label>
-              <label class="slider-row" title="Radial ring density multiplier (0.25–6.00; 1.00 = exact conformal mapping, lower = wider rings, higher = tighter rings)">
-                <span>Rings <strong id="val-lp-rings">1.00×</strong></span>
-                <input id="slider-lp-rings" type="range" min="25" max="600" step="5" value="100" />
-              </label>
-              <label class="slider-row" title="Integer Escher-Droste spiral twist (-4 to +4 full turns per radial period, seamless on torus)">
-                <span>Twist <strong id="val-lp-twist">0</strong></span>
-                <input id="slider-lp-twist" type="range" min="-4" max="4" step="1" value="0" />
-              </label>
-            </div>
           </div>
         </details>
 

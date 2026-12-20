@@ -8,24 +8,25 @@ import {
 } from './wasm/engine';
 import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
-  boidsDelaunayToString,
   boidsNbrModeToString,
   boidsTieModeToString,
-  colorMixRuleToString,
   colorModeToString,
   colorSpaceToString,
+  delaunayModeToString,
   expBlendLen,
   expColorThreshold,
   expColorZScale,
   expEvQuantScale,
   expMergeCos,
   expMinEdge,
+  expRefractCos,
   expRefractLen,
   expSignedContrast,
   fmtColorThreshold,
   fmtColorZScale,
   fmtMergeCos,
   fmtMinEdge,
+  fmtRefractCos,
   fmtSignedContrast,
   harmonicContrastModeToString,
   harmonicLaplaceWeightToString,
@@ -36,6 +37,7 @@ import {
   invEvQuantScale,
   invMergeCos,
   invMinEdge,
+  invRefractCos,
   invRefractLen,
   invSignedContrast,
   linePredToString,
@@ -46,9 +48,9 @@ import {
   parseBoidsDelaunay,
   parseBoidsNbrMode,
   parseBoidsTieMode,
-  parseColorMixRule,
   parseColorMode,
   parseColorSpace,
+  parseDelaunayMode,
   parseHarmonicContrastMode,
   parseHarmonicLaplaceWeight,
   parseHarmonicWeight,
@@ -124,6 +126,10 @@ async function boot() {
   const valColorZ = document.getElementById('val-color-z') as HTMLElement;
   const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
+  const cbRefractNormal = document.getElementById('cb-refract-normal') as HTMLInputElement;
+  const rowRefractCos = document.getElementById('row-refract-cos') as HTMLElement;
+  const sliderRefractCos = document.getElementById('slider-refract-cos') as HTMLInputElement;
+  const valRefractCos = document.getElementById('val-refract-cos') as HTMLElement;
   const sliderMinEdge = document.getElementById('slider-min-edge') as HTMLInputElement;
   const valMinEdge = document.getElementById('val-min-edge') as HTMLElement;
   const sliderEvQuant = document.getElementById('slider-ev-quant') as HTMLInputElement;
@@ -177,8 +183,6 @@ async function boot() {
   const valNonlineBlend2 = document.getElementById('val-nonline-blend2') as HTMLElement;
   const sliderNonlineBlend3 = document.getElementById('slider-nonline-blend3') as HTMLInputElement;
   const valNonlineBlend3 = document.getElementById('val-nonline-blend3') as HTMLElement;
-  const selectColorMixRule = document.getElementById('select-color-mix-rule') as HTMLSelectElement;
-  const colorRuleSplits = document.getElementById('color-rule-splits') as HTMLElement;
   const colorRuleHarmonic = document.getElementById('color-rule-harmonic') as HTMLElement;
   const sliderHarmContrast = document.getElementById('slider-harm-contrast') as HTMLInputElement;
   const valHarmContrast = document.getElementById('val-harm-contrast') as HTMLElement;
@@ -993,6 +997,7 @@ async function boot() {
   const btnAutoBfs = document.getElementById('auto-mode-bfs') as HTMLButtonElement;
   const btnAutoBoids = document.getElementById('auto-mode-boids') as HTMLButtonElement;
   const boidsControls = document.getElementById('boids-controls') as HTMLDivElement;
+  const bfsControls = document.getElementById('bfs-controls') as HTMLDivElement;
   const sliderTorusN = document.getElementById('slider-torus-n') as HTMLInputElement;
   const valTorusN = document.getElementById('val-torus-n') as HTMLElement;
   const btnTorusLayoutRandom = document.getElementById('torus-layout-random') as HTMLButtonElement;
@@ -1010,14 +1015,8 @@ async function boot() {
   const valBoidsSeparation = document.getElementById('val-boids-separation') as HTMLElement;
   const sliderBoidsSepR = document.getElementById('slider-boids-sep-r') as HTMLInputElement;
   const valBoidsSepR = document.getElementById('val-boids-sep-r') as HTMLElement;
-  const selectBoidsDelaunay = document.getElementById('select-boids-delaunay') as HTMLSelectElement;
   const selectBoidsNbr = document.getElementById('select-boids-nbr') as HTMLSelectElement;
   const selectBoidsTie = document.getElementById('select-boids-tie') as HTMLSelectElement;
-  const cbBoidsRefract = document.getElementById('cb-boids-refract') as HTMLInputElement;
-  const cbBoidsDecimate = document.getElementById('cb-boids-decimate') as HTMLInputElement;
-  const cbBoidsSederberg = document.getElementById('cb-boids-sederberg') as HTMLInputElement;
-  const cbBoidsColorMix = document.getElementById('cb-boids-color-mix') as HTMLInputElement;
-  const cbBoidsBfsKinetic = document.getElementById('cb-boids-bfs-kinetic') as HTMLInputElement;
   const cbBoidsZeroMean = document.getElementById('cb-boids-zero-mean') as HTMLInputElement;
 
   syncTorusGenUI = () => {
@@ -1039,6 +1038,8 @@ async function boot() {
     btnAutoBfs?.classList.toggle('active', !isBoids);
     btnAutoBoids?.classList.toggle('active', isBoids);
     if (boidsControls) boidsControls.hidden = !isBoids;
+    if (bfsControls) bfsControls.hidden = isBoids;
+    if (colorRuleHarmonic) colorRuleHarmonic.hidden = !isBoids;
   };
   btnAutoBfs?.addEventListener('click', () => {
     engine.setBoidsMode(false);
@@ -1111,12 +1112,6 @@ async function boot() {
   };
   sliderBoidsSepR?.addEventListener('input', syncBoidsSepR);
   if (sliderBoidsSepR) syncBoidsSepR();
-  const syncBoidsDelaunay = () => {
-    const mode = Math.max(0, Math.min(2, Number(selectBoidsDelaunay.value) || 0)) as 0 | 1 | 2;
-    engine.setBoidsDelaunay(mode);
-  };
-  selectBoidsDelaunay?.addEventListener('change', syncBoidsDelaunay);
-  if (selectBoidsDelaunay) syncBoidsDelaunay();
   const syncBoidsNbr = () => {
     const mode = Math.max(0, Math.min(2, Number(selectBoidsNbr.value) || 0)) as 0 | 1 | 2;
     engine.setBoidsNbrMode(mode);
@@ -1129,31 +1124,6 @@ async function boot() {
   };
   selectBoidsTie?.addEventListener('change', syncBoidsTie);
   if (selectBoidsTie) syncBoidsTie();
-  const syncBoidsRefract = () => {
-    engine.setBoidsRefract(cbBoidsRefract.checked);
-  };
-  cbBoidsRefract?.addEventListener('change', syncBoidsRefract);
-  if (cbBoidsRefract) syncBoidsRefract();
-  const syncBoidsDecimate = () => {
-    engine.setBoidsDecimate(cbBoidsDecimate.checked);
-  };
-  cbBoidsDecimate?.addEventListener('change', syncBoidsDecimate);
-  if (cbBoidsDecimate) syncBoidsDecimate();
-  const syncBoidsSederberg = () => {
-    engine.setBoidsSederberg(cbBoidsSederberg.checked);
-  };
-  cbBoidsSederberg?.addEventListener('change', syncBoidsSederberg);
-  if (cbBoidsSederberg) syncBoidsSederberg();
-  const syncBoidsColorMix = () => {
-    engine.setBoidsColorMix(cbBoidsColorMix.checked);
-  };
-  cbBoidsColorMix?.addEventListener('change', syncBoidsColorMix);
-  if (cbBoidsColorMix) syncBoidsColorMix();
-  const syncBoidsBfsKinetic = () => {
-    engine.setBoidsBfsKinetic(cbBoidsBfsKinetic.checked);
-  };
-  cbBoidsBfsKinetic?.addEventListener('change', syncBoidsBfsKinetic);
-  if (cbBoidsBfsKinetic) syncBoidsBfsKinetic();
   const syncBoidsZeroMean = () => {
     engine.setBoidsZeroMean(cbBoidsZeroMean.checked);
   };
@@ -1277,15 +1247,6 @@ async function boot() {
   sliderNonlineBlend3.addEventListener('input', syncNonlineBlend3);
   syncNonlineBlend3();
 
-  const syncColorMixRule = () => {
-    const rule = (Number(selectColorMixRule.value) === 1 ? 1 : 0) as 0 | 1;
-    engine.setColorMixRule(rule);
-    if (colorRuleSplits) colorRuleSplits.hidden = rule === 1;
-    if (colorRuleHarmonic) colorRuleHarmonic.hidden = rule !== 1;
-  };
-  selectColorMixRule.addEventListener('change', syncColorMixRule);
-  syncColorMixRule();
-
   const syncHarmContrast = () => {
     const v = expSignedContrast(Number(sliderHarmContrast.value));
     valHarmContrast.textContent = fmtSignedContrast(v);
@@ -1387,24 +1348,29 @@ async function boot() {
 
   const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
-  const cbProcDelaunay = document.getElementById('cb-proc-delaunay') as HTMLInputElement;
   const cbProcSederberg = document.getElementById('cb-proc-sederberg') as HTMLInputElement;
-  const cbProcMix = document.getElementById('cb-proc-mix') as HTMLInputElement;
+  const cbProcColorMix = document.getElementById('cb-proc-color-mix') as HTMLInputElement;
+  const selectDelaunayMode = document.getElementById('select-delaunay-mode') as HTMLSelectElement;
   const syncProcessFlags = () => {
     engine.setProcessFlags(
       cbProcRefract.checked,
       cbProcDecimate.checked,
-      cbProcDelaunay.checked,
       cbProcSederberg.checked,
-      cbProcMix.checked
+      cbProcColorMix.checked
     );
   };
   cbProcRefract.addEventListener('change', syncProcessFlags);
   cbProcDecimate.addEventListener('change', syncProcessFlags);
-  cbProcDelaunay.addEventListener('change', syncProcessFlags);
   cbProcSederberg.addEventListener('change', syncProcessFlags);
-  cbProcMix.addEventListener('change', syncProcessFlags);
+  cbProcColorMix.addEventListener('change', syncProcessFlags);
   syncProcessFlags();
+  const syncDelaunayMode = () => {
+    const raw = Number(selectDelaunayMode.value);
+    const mode = (raw === 0 ? 0 : raw === 2 ? 2 : 1) as 0 | 1 | 2;
+    engine.setDelaunayMode(mode);
+  };
+  selectDelaunayMode?.addEventListener('change', syncDelaunayMode);
+  if (selectDelaunayMode) syncDelaunayMode();
   const syncContourCol = (redraw: boolean) => {
     const v = expColorThreshold(Number(sliderContourCol.value));
     valContourCol.textContent = fmtColorThreshold(v);
@@ -1445,6 +1411,22 @@ async function boot() {
   };
   sliderRefractLen.addEventListener('input', syncRefractLen);
   syncRefractLen();
+
+  const syncRefractNormal = () => {
+    const on = Boolean(cbRefractNormal?.checked);
+    engine.setRefractNormal(on);
+    if (rowRefractCos) rowRefractCos.hidden = !on;
+  };
+  cbRefractNormal?.addEventListener('change', syncRefractNormal);
+  syncRefractNormal();
+
+  const syncRefractCos = () => {
+    const v = expRefractCos(Number(sliderRefractCos.value));
+    valRefractCos.textContent = fmtRefractCos(v);
+    engine.setRefractCosThresh(v);
+  };
+  sliderRefractCos.addEventListener('input', syncRefractCos);
+  syncRefractCos();
 
   const syncMinEdge = () => {
     const v = expMinEdge(Number(sliderMinEdge.value));
@@ -1938,7 +1920,6 @@ async function boot() {
         nonline_blend_1: roundNum(engine.getNonlineBlend1(), 4),
         nonline_blend_2: roundNum(engine.getNonlineBlend2(), 4),
         nonline_blend_3: roundNum(engine.getNonlineBlend3(), 4),
-        color_mix_rule: colorMixRuleToString(engine.getColorMixRule()),
         harmonic_contrast: roundNum(engine.getHarmonicContrast(), 5),
         harmonic_star_weld: roundNum(engine.getHarmonicStarWeld(), 4),
         harmonic_laplace: roundNum(engine.getHarmonicLaplace(), 4),
@@ -1951,10 +1932,10 @@ async function boot() {
         process: {
           refract: cbProcRefract.checked,
           decimate: cbProcDecimate.checked,
-          delaunay: cbProcDelaunay.checked,
           sederberg: cbProcSederberg.checked,
-          mix: cbProcMix.checked,
+          color_mix: cbProcColorMix.checked,
         },
+        delaunay_mode: delaunayModeToString(engine.getDelaunayMode()),
         save_frames: cbSaveFrames.checked,
         run_frames: getRunFramesLimit(),
         png_size: pngSize.checkValidity() ? pngSize.valueAsNumber : 1080,
@@ -1964,6 +1945,8 @@ async function boot() {
         ev_quant_scale: roundNum(engine.getEvQuantScale(), 4),
         color_z_q: roundNum(engine.getColorZScale(), 4),
         refract_q: roundNum(engine.getRefractLen(), 4),
+        refract_normal: engine.getRefractNormal(),
+        refract_cos: roundNum(engine.getRefractCosThresh(), 6),
         min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
         mix_q: roundNum(engine.getMixLen(), 4),
         mix_guard: mixGuardToString(engine.getMixGuard()),
@@ -1988,14 +1971,8 @@ async function boot() {
         boids_cohesion: roundNum(engine.getBoidsCohesion(), 4),
         boids_separation: roundNum(engine.getBoidsSeparation(), 4),
         boids_sep_r: roundNum(engine.getBoidsSepR(), 4),
-        boids_delaunay: boidsDelaunayToString(engine.getBoidsDelaunay()),
         boids_nbr_mode: boidsNbrModeToString(engine.getBoidsNbrMode()),
         boids_tie_mode: boidsTieModeToString(engine.getBoidsTieMode()),
-        boids_refract: engine.getBoidsRefract(),
-        boids_decimate: engine.getBoidsDecimate(),
-        boids_sederberg: engine.getBoidsSederberg(),
-        boids_color_mix: engine.getBoidsColorMix(),
-        boids_bfs_kinetic: engine.getBoidsBfsKinetic(),
         boids_zero_mean: engine.getBoidsZeroMean(),
       },
       layers: {
@@ -2211,11 +2188,6 @@ async function boot() {
         valNonlineBlend3.textContent = v.toFixed(3);
         engine.setNonlineBlend3(v);
       }
-      const cmr = parseColorMixRule(t.color_mix_rule);
-      if (cmr !== undefined) {
-        selectColorMixRule.value = String(cmr);
-        syncColorMixRule();
-      }
       if (typeof t.harmonic_contrast === 'number' && Number.isFinite(t.harmonic_contrast)) {
         const v = Math.max(-1, Math.min(1, t.harmonic_contrast));
         sliderHarmContrast.value = String(invSignedContrast(v));
@@ -2262,10 +2234,19 @@ async function boot() {
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
         if (typeof t.process.decimate === 'boolean') cbProcDecimate.checked = t.process.decimate;
-        if (typeof t.process.delaunay === 'boolean') cbProcDelaunay.checked = t.process.delaunay;
         if (typeof t.process.sederberg === 'boolean') cbProcSederberg.checked = t.process.sederberg;
-        if (typeof t.process.mix === 'boolean') cbProcMix.checked = t.process.mix;
+        if (typeof t.process.color_mix === 'boolean') cbProcColorMix.checked = t.process.color_mix;
+        else if (typeof t.process.mix === 'boolean') cbProcColorMix.checked = t.process.mix;
         syncProcessFlags();
+      }
+      const dm = parseDelaunayMode(t.delaunay_mode);
+      if (dm !== undefined) {
+        selectDelaunayMode.value = String(dm);
+        engine.setDelaunayMode(dm);
+      } else if (t.process && typeof t.process.delaunay === 'boolean' && !t.boids_mode) {
+        const legacyDm = (t.process.delaunay ? 1 : 2) as 0 | 1 | 2;
+        selectDelaunayMode.value = String(legacyDm);
+        engine.setDelaunayMode(legacyDm);
       }
       if (typeof t.png_size === 'number' && Number.isInteger(t.png_size) && t.png_size > 0 && t.png_size <= Number(pngSize.max)) {
         pngSize.value = String(t.png_size);
@@ -2318,6 +2299,16 @@ async function boot() {
         sliderRefractLen.value = String(invRefractLen(v));
         valRefractLen.textContent = `${v.toFixed(1)} q`;
         engine.setRefractLen(v);
+      }
+      if (typeof t.refract_normal === 'boolean') {
+        cbRefractNormal.checked = t.refract_normal;
+        syncRefractNormal();
+      }
+      if (typeof t.refract_cos === 'number' && Number.isFinite(t.refract_cos)) {
+        const v = Math.max(-1, Math.min(1, t.refract_cos));
+        sliderRefractCos.value = String(invRefractCos(v));
+        valRefractCos.textContent = fmtRefractCos(v);
+        engine.setRefractCosThresh(v);
       }
       const minEdgeQ = typeof t.min_edge_q === 'number' && Number.isFinite(t.min_edge_q)
         ? t.min_edge_q
@@ -2473,10 +2464,20 @@ async function boot() {
         valBoidsSepR.textContent = `${v.toFixed(2)}×`;
         engine.setBoidsSepR(v);
       }
-      const bd = parseBoidsDelaunay(t.boids_delaunay);
-      if (bd !== undefined) {
-        selectBoidsDelaunay.value = String(bd);
-        engine.setBoidsDelaunay(bd);
+      // Legacy fallback: map old boids_* process flags into unified Triangulation controls if new keys are absent
+      if (t.delaunay_mode === undefined) {
+        const bd = parseBoidsDelaunay(t.boids_delaunay);
+        if (bd !== undefined) {
+          selectDelaunayMode.value = String(bd);
+          engine.setDelaunayMode(bd);
+        }
+      }
+      if (t.boids_mode && t.process?.color_mix === undefined) {
+        if (typeof t.boids_refract === 'boolean') cbProcRefract.checked = t.boids_refract;
+        if (typeof t.boids_decimate === 'boolean') cbProcDecimate.checked = t.boids_decimate;
+        if (typeof t.boids_sederberg === 'boolean') cbProcSederberg.checked = t.boids_sederberg;
+        if (typeof t.boids_color_mix === 'boolean') cbProcColorMix.checked = t.boids_color_mix;
+        syncProcessFlags();
       }
       const bn = parseBoidsNbrMode(t.boids_nbr_mode);
       if (bn !== undefined) {
@@ -2487,26 +2488,6 @@ async function boot() {
       if (bt !== undefined) {
         selectBoidsTie.value = String(bt);
         engine.setBoidsTieMode(bt);
-      }
-      if (typeof t.boids_refract === 'boolean') {
-        cbBoidsRefract.checked = t.boids_refract;
-        engine.setBoidsRefract(t.boids_refract);
-      }
-      if (typeof t.boids_decimate === 'boolean') {
-        cbBoidsDecimate.checked = t.boids_decimate;
-        engine.setBoidsDecimate(t.boids_decimate);
-      }
-      if (typeof t.boids_sederberg === 'boolean') {
-        cbBoidsSederberg.checked = t.boids_sederberg;
-        engine.setBoidsSederberg(t.boids_sederberg);
-      }
-      if (typeof t.boids_color_mix === 'boolean') {
-        cbBoidsColorMix.checked = t.boids_color_mix;
-        engine.setBoidsColorMix(t.boids_color_mix);
-      }
-      if (typeof t.boids_bfs_kinetic === 'boolean') {
-        cbBoidsBfsKinetic.checked = t.boids_bfs_kinetic;
-        engine.setBoidsBfsKinetic(t.boids_bfs_kinetic);
       }
       if (typeof t.boids_zero_mean === 'boolean') {
         cbBoidsZeroMean.checked = t.boids_zero_mean;
