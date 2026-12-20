@@ -79,9 +79,9 @@ struct Complex {
     // Resolution & automata parameters (all lengths expressed in ev_quant multiples `q`)
     double units_per_pixel;
     double ev_quant_scale;
-    double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg, refract normal)
+    double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg, line normal)
     double refract_q;
-    bool refract_normal;
+    bool line_normal;
     double refract_cos_thresh;
     double min_edge_q;
     double mix_q;

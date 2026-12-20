@@ -126,7 +126,7 @@ async function boot() {
   const valColorZ = document.getElementById('val-color-z') as HTMLElement;
   const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
-  const cbRefractNormal = document.getElementById('cb-refract-normal') as HTMLInputElement;
+  const cbLineNormal = document.getElementById('cb-line-normal') as HTMLInputElement;
   const rowRefractCos = document.getElementById('row-refract-cos') as HTMLElement;
   const sliderRefractCos = document.getElementById('slider-refract-cos') as HTMLInputElement;
   const valRefractCos = document.getElementById('val-refract-cos') as HTMLElement;
@@ -1396,13 +1396,14 @@ async function boot() {
   sliderMergeCos.addEventListener('input', syncMergeCos);
   syncMergeCos();
 
-  const syncColorZ = () => {
+  const syncColorZ = (redraw: boolean) => {
     const v = expColorZScale(Number(sliderColorZ.value));
     valColorZ.textContent = fmtColorZScale(v);
     engine.setColorZScale(v);
+    if (redraw && engine.getLineNormal()) markDirty(true);
   };
-  sliderColorZ.addEventListener('input', syncColorZ);
-  syncColorZ();
+  sliderColorZ.addEventListener('input', () => syncColorZ(true));
+  syncColorZ(false);
 
   const syncRefractLen = () => {
     const v = expRefractLen(Number(sliderRefractLen.value));
@@ -1412,21 +1413,23 @@ async function boot() {
   sliderRefractLen.addEventListener('input', syncRefractLen);
   syncRefractLen();
 
-  const syncRefractNormal = () => {
-    const on = Boolean(cbRefractNormal?.checked);
-    engine.setRefractNormal(on);
+  const syncLineNormal = (redraw: boolean) => {
+    const on = Boolean(cbLineNormal?.checked);
+    engine.setLineNormal(on);
     if (rowRefractCos) rowRefractCos.hidden = !on;
+    if (redraw) markDirty(true);
   };
-  cbRefractNormal?.addEventListener('change', syncRefractNormal);
-  syncRefractNormal();
+  cbLineNormal?.addEventListener('change', () => syncLineNormal(true));
+  syncLineNormal(false);
 
-  const syncRefractCos = () => {
+  const syncRefractCos = (redraw: boolean) => {
     const v = expRefractCos(Number(sliderRefractCos.value));
     valRefractCos.textContent = fmtRefractCos(v);
     engine.setRefractCosThresh(v);
+    if (redraw && engine.getLineNormal()) markDirty(true);
   };
-  sliderRefractCos.addEventListener('input', syncRefractCos);
-  syncRefractCos();
+  sliderRefractCos.addEventListener('input', () => syncRefractCos(true));
+  syncRefractCos(false);
 
   const syncMinEdge = () => {
     const v = expMinEdge(Number(sliderMinEdge.value));
@@ -1945,7 +1948,7 @@ async function boot() {
         ev_quant_scale: roundNum(engine.getEvQuantScale(), 4),
         color_z_q: roundNum(engine.getColorZScale(), 4),
         refract_q: roundNum(engine.getRefractLen(), 4),
-        refract_normal: engine.getRefractNormal(),
+        line_normal: engine.getLineNormal(),
         refract_cos: roundNum(engine.getRefractCosThresh(), 6),
         min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
         mix_q: roundNum(engine.getMixLen(), 4),
@@ -2300,9 +2303,9 @@ async function boot() {
         valRefractLen.textContent = `${v.toFixed(1)} q`;
         engine.setRefractLen(v);
       }
-      if (typeof t.refract_normal === 'boolean') {
-        cbRefractNormal.checked = t.refract_normal;
-        syncRefractNormal();
+      if (typeof t.line_normal === 'boolean') {
+        cbLineNormal.checked = t.line_normal;
+        syncLineNormal(false);
       }
       if (typeof t.refract_cos === 'number' && Number.isFinite(t.refract_cos)) {
         const v = Math.max(-1, Math.min(1, t.refract_cos));

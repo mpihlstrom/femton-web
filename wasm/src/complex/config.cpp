@@ -29,7 +29,7 @@ Complex::Complex(bool configure) :
     ev_quant_scale(1.0),
     color_z_q(5.0),
     refract_q(10.0),
-    refract_normal(false),
+    line_normal(false),
     refract_cos_thresh(0.90),
     min_edge_q(0.5),
     mix_q(30.0),

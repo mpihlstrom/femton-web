@@ -72,7 +72,7 @@ export interface FemtonConfig {
     ev_quant_scale?: number;
     color_z_q?: number;
     refract_q?: number;
-    refract_normal?: boolean;
+    line_normal?: boolean;
     refract_cos?: number;
     min_edge_q?: number;
     blend_q?: number;

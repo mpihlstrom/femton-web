@@ -58,7 +58,7 @@ static double g_color_dist_th = 3.0;
 static double g_ev_quant_scale = 1.0;
 static double g_color_z_q = 5.0; // multiples of ev_quant for 3-channel normal zscale
 static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
-static bool g_refract_normal = false;
+static bool g_line_normal = false;
 static double g_refract_cos_thresh = 0.90;
 static double g_min_edge_q = 0.5; // multiples of ev_quant
 static double g_mix_q = 30.0;     // multiples of ev_quant for mix_guard length split (bit 0)
@@ -125,7 +125,7 @@ static void apply_complex_params(Complex* c) {
     c->ev_quant_scale = g_ev_quant_scale;
     c->color_z_q = g_color_z_q;
     c->refract_q = g_refract_q;
-    c->refract_normal = g_refract_normal;
+    c->line_normal = g_line_normal;
     c->refract_cos_thresh = g_refract_cos_thresh;
     c->min_edge_q = g_min_edge_q;
     c->mix_q = g_mix_q;
@@ -1156,7 +1156,13 @@ void femton_set_color_z_scale(double v) {
     if (v < 0.01) v = 0.01;
     if (v > 500.0) v = 500.0;
     g_color_z_q = v;
-    if (com) com->color_z_q = v;
+    if (com) {
+        com->color_z_q = v;
+        if (com->line_normal) {
+            com->color_to_line();
+            request_redraw();
+        }
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1181,14 +1187,18 @@ double femton_get_refract_len() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void femton_set_refract_normal(int enabled) {
-    g_refract_normal = (enabled != 0);
-    if (com) com->refract_normal = g_refract_normal;
+void femton_set_line_normal(int enabled) {
+    g_line_normal = (enabled != 0);
+    if (com) {
+        com->line_normal = g_line_normal;
+        com->color_to_line();
+        request_redraw();
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE
-int femton_get_refract_normal() {
-    return (com ? com->refract_normal : g_refract_normal) ? 1 : 0;
+int femton_get_line_normal() {
+    return (com ? com->line_normal : g_line_normal) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1196,7 +1206,13 @@ void femton_set_refract_cos_thresh(double v) {
     if (v < -1.0) v = -1.0;
     if (v > 1.0) v = 1.0;
     g_refract_cos_thresh = v;
-    if (com) com->refract_cos_thresh = v;
+    if (com) {
+        com->refract_cos_thresh = v;
+        if (com->line_normal) {
+            com->color_to_line();
+            request_redraw();
+        }
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE

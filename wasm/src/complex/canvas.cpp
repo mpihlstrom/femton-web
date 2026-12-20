@@ -87,6 +87,19 @@ void Complex::color_to_line() {
             e->w = (d_sq > th_sq) ? (std::sqrt(d_sq) * space_scale) : 0.0;
         }
     }
+
+    if (line_normal) {
+        for (auto t : ts) {
+            for (auto e : *t) {
+                if (!e->j || !e->first_half() || epadding(e) || jpadding(e)) continue;
+                if (e->w > 0.0 && e->j->w > 0.0) continue;
+                if (edge_normal_crease(e)) {
+                    if (e->w <= 0.0) e->w = 1.0;
+                    if (e->j->w <= 0.0) e->j->w = 1.0;
+                }
+            }
+        }
+    }
 }
 
 bool Complex::can_merge_star(Node* n) const
@@ -379,8 +392,8 @@ void Complex::refract(int iters)
     for(auto i = 0; i < iters; ++i)
         for(auto t : ts)
             for(auto e : *t)
-                if(e->v().l2() > max_len)
-                    if(e->line() || (refract_normal && !epadding(e) && !jpadding(e) && edge_normal_crease(e)))
+                if(e->line())
+                    if(e->v().l2() > max_len)
                         split_edge(e, 0.5);
 
 }
@@ -428,7 +441,7 @@ void Complex::refract_to_saturation() {
                 Vec2i dv = edge_vec_i(e);
                 double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
                 if (d2 <= max_len_sq) continue;
-                if (e->quasi_line() || (refract_normal && !jpadding(e) && edge_normal_crease(e))) {
+                if (e->quasi_line()) {
                     to_split.push_back(e);
                 }
             }
@@ -459,8 +472,14 @@ void color_to_line(Node* n) {
         }
         double d_ae = half_edge_color_dist(e);
         double d_bd = half_edge_color_dist(e->j);
-        e->w = (d_ae > com->color_dist_th) ? d_ae : 0.0;
-        e->j->w = (d_bd > com->color_dist_th) ? d_bd : 0.0;
+        double w_e = (d_ae > com->color_dist_th) ? d_ae : 0.0;
+        double w_j = (d_bd > com->color_dist_th) ? d_bd : 0.0;
+        if (com->line_normal && (w_e <= 0.0 || w_j <= 0.0) && com->edge_normal_crease(e)) {
+            if (w_e <= 0.0) w_e = 1.0;
+            if (w_j <= 0.0) w_j = 1.0;
+        }
+        e->w = w_e;
+        e->j->w = w_j;
     }
 }
 
@@ -490,7 +509,8 @@ int automata_counter = 0;
 
 bool Complex::half_edge_line(Edge const* e) const {
     if (!e || !e->j || epadding(e) || jpadding(e)) return false;
-    return half_edge_color_dist(e) > color_dist_th;
+    if (half_edge_color_dist(e) > color_dist_th) return true;
+    return line_normal && edge_normal_crease(e);
 }
 
 bool Complex::half_line(Edge const* e) const {
@@ -696,7 +716,7 @@ void Complex::refracture(Node& n) {
         bool is_contour = jpadding(e)
             ? (e->c.dist(e->nxt->c) > color_dist_th)
             : e->quasi_line();
-        if (is_contour || (refract_normal && !jpadding(e) && edge_normal_crease(e))) {
+        if (is_contour) {
             if (Node* nn = split_edge(e, 0.5, refract_split_area_min)) {
                 ::color_to_line(nn);
             }

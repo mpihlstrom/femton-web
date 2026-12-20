@@ -130,8 +130,8 @@
               <span>Refract len <strong id="val-refract-len">10.0 q</strong></span>
               <input id="slider-refract-len" type="range" min="0" max="1000" step="1" value="589" />
             </label>
-            <label id="row-refract-cos" class="slider-row" hidden title="3-channel normal cosine threshold for refract normal (0.000–1.000; splits edge when cos(θ) < threshold in any channel)">
-              <span>Refract cos <strong id="val-refract-cos">0.900 (26°)</strong></span>
+            <label id="row-refract-cos" class="slider-row" hidden title="3-channel normal cosine threshold for line normal (0.000–1.000; marks an edge as line() when cos(θ) < threshold in any channel using Color z-scale)">
+              <span>Normal cos <strong id="val-refract-cos">0.900 (26°)</strong></span>
               <input id="slider-refract-cos" type="range" min="0" max="1000" step="1" value="250" />
             </label>
             <label class="slider-row" title="Minimum edge length in ev_quant units q for minlengthmerge (0.00–15.0 q; default 0.50 q)">
@@ -147,8 +147,8 @@
               <input id="slider-mix-len" type="range" min="0" max="1000" step="1" value="692" />
             </label>
             <div class="check-grid">
-              <label title="refracture: split Edge::c contour edges longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
-              <label title="Refract normal creases: also split non-contour edges longer than Refract len when the 3-channel normal cosine between the adjacent triangle pair falls below Refract cos (using Color z-scale)"><input id="cb-refract-normal" type="checkbox" /> refract normal</label>
+              <label title="refracture: split Edge::c contour edges (including line normal creases) longer than Refract len"><input id="cb-proc-refract" type="checkbox" checked /> refract</label>
+              <label title="Combine normal-crease criterion with Contour ΔE for e->line(): an edge is line() if ΔE > Contour ΔE OR its 3-channel normal cosine falls below Normal cos"><input id="cb-line-normal" type="checkbox" /> line normal</label>
               <label title="decimate: collapse short edges (< Min edge) and planar Edge::c stars"><input id="cb-proc-decimate" type="checkbox" checked /> decimate</label>
               <label title="2015 Sederberg DDT (lawson_simple): 5-edge Yu-Morse-Sederberg LOP on C0 Edge::c edges"><input id="cb-proc-sederberg" type="checkbox" /> sederberg</label>
               <label title="Apply color mixing (Harmonic star in Boids; Line splits in BFS) on every automata step"><input id="cb-proc-color-mix" type="checkbox" checked /> color mix</label>

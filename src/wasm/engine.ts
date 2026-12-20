@@ -193,8 +193,8 @@ interface FemtonWasmModule {
   _femton_get_color_z_scale(): number;
   _femton_set_refract_len(v: number): void;
   _femton_get_refract_len(): number;
-  _femton_set_refract_normal(enabled: number): void;
-  _femton_get_refract_normal(): number;
+  _femton_set_line_normal(enabled: number): void;
+  _femton_get_line_normal(): number;
   _femton_set_refract_cos_thresh(v: number): void;
   _femton_get_refract_cos_thresh(): number;
   _femton_set_min_edge_len(v: number): void;
@@ -817,12 +817,12 @@ export class FemtonEngine {
     return this.mod._femton_get_refract_len();
   }
 
-  setRefractNormal(enabled: boolean): void {
-    this.mod._femton_set_refract_normal(enabled ? 1 : 0);
+  setLineNormal(enabled: boolean): void {
+    this.mod._femton_set_line_normal(enabled ? 1 : 0);
   }
 
-  getRefractNormal(): boolean {
-    return this.mod._femton_get_refract_normal() !== 0;
+  getLineNormal(): boolean {
+    return this.mod._femton_get_line_normal() !== 0;
   }
 
   setRefractCosThresh(v: number): void {
