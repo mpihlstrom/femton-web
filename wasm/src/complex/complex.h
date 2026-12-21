@@ -106,6 +106,7 @@ struct Complex {
     int delaunay_mode; // 0 = unconstrained, 1 = constrained (coplanar), 2 = none
     bool do_sederberg;
     bool do_color_mix;
+    bool do_harmonic_color;
     double mix_intensity;
     double mix_contour;
     double smooth_scale;
@@ -124,14 +125,10 @@ struct Complex {
     int harmonic_laplace_weight; // 0 = Mean Value (Floater), 1 = Cotangent (2D), 2 = Beltrami 5D, 3 = Area
     int harmonic_weight_mode; // 0 = Angle, 1 = Area
     int harmonic_contrast_mode; // 0 = Sector (uniform), 1 = cos(Δφ) (90° cutoff), 2 = cos(Δφ/2) (180° cutoff)
-    double harmonic_kin_contrast; // [-4, 4] scale factor on -(e1->v() + e2->v())/2 per sector in Harmonic automata
-    double harmonic_kin_laplace;  // [0, 1] 1-ring positional Laplace diffusion within same !line sector
-    int harmonic_kin_laplace_mask;// bitmask: 1=along contour, 2=contour->inner, 4=free nodes (default 5)
-    int harmonic_kin_laplace_weight; // 0 = Mean Value, 1 = Cotangent, 2 = Beltrami 5D, 3 = Area
     SphereWalk sphere_walk;
     TipMode tip_mode;
     int automata_line_pred; // 0 = directed line(), 1 = quasi_line, 2 = full_line
-    int automata_mode;      // 0 = BFS, 1 = Boids, 2 = Harmonic
+    bool boids_mode;
     int boids_m;
     double boids_speed;
     double boids_align;
@@ -224,7 +221,6 @@ struct Complex {
     void automata_contour_bfs();
     void init_boids_velocities();
     void automata_boids();
-    void automata_harmonic_kinetic();
     void apply_line_color_rule();
     void apply_harmonic_star_color_rule();
     void apply_radial_push();

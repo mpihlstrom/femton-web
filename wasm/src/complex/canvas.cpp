@@ -1731,10 +1731,6 @@ void Complex::automata_boids() {
 }
 
 void Complex::apply_line_color_rule() {
-    if (automata_mode != 0) {
-        apply_harmonic_star_color_rule();
-        return;
-    }
     double f1 = std::max(-1.0, std::min(1.0, line_blend_1));
     double f2 = std::max(-1.0, std::min(1.0, line_blend_2));
     double f3 = std::max(-1.0, std::min(1.0, line_blend_3));
@@ -2797,320 +2793,6 @@ void Complex::apply_harmonic_star_color_rule() {
         }
     }
 }
-
-void Complex::automata_harmonic_kinetic() {
-    const double k_contrast = std::max(-4.0, std::min(4.0, harmonic_kin_contrast));
-    const double k_lap = std::max(0.0, std::min(1.0, harmonic_kin_laplace));
-    const int lap_mask = harmonic_kin_laplace_mask & 7;
-    const bool lap_along = (lap_mask & 1) != 0;
-    const bool lap_inner = (lap_mask & 2) != 0;
-    const bool lap_free  = (lap_mask & 4) != 0;
-    const bool do_lap = (k_lap > 0.0 && lap_mask != 0);
-    const bool do_contrast = (k_contrast != 0.0);
-    if (!do_contrast && !do_lap) return;
-
-    const int w_mode = harmonic_kin_laplace_weight;
-    const double pi = 3.14159265358979323846;
-    const double zscale = std::max(0.01, color_z_q) * ev_quant;
-    const double beltrami_cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
-
-    static std::vector<std::pair<Node*, Vec2i>> moves;
-    moves.clear();
-    moves.reserve(nodes.size());
-
-    static std::vector<Edge*> heap_star;
-    static std::vector<uint8_t> heap_valid;
-    static std::vector<uint8_t> heap_isline;
-    static std::vector<double> heap_cot_ab;
-    static std::vector<double> heap_cot_ca;
-    static std::vector<Vec2> heap_ev;
-    static std::vector<int> heap_run;
-
-    for (auto n : ns) {
-        if (n->invalid() || n->type != Node::Floating) continue;
-
-        Edge* stack_star[32];
-        int deg = 0;
-        heap_star.clear();
-        for (auto e : *n) {
-            if (deg < 32) {
-                stack_star[deg++] = e;
-            } else {
-                if (heap_star.empty()) heap_star.assign(stack_star, stack_star + 32);
-                heap_star.push_back(e);
-                ++deg;
-            }
-        }
-        if (deg == 0) continue;
-        Edge** star = heap_star.empty() ? stack_star : heap_star.data();
-
-        uint8_t stack_valid[32];
-        uint8_t stack_isline[32];
-        double stack_cot_ab[32];
-        double stack_cot_ca[32];
-        Vec2 stack_ev[32];
-        uint8_t* valid = stack_valid;
-        uint8_t* is_line = stack_isline;
-        double* cot_ab = stack_cot_ab;
-        double* cot_ca = stack_cot_ca;
-        Vec2* ev = stack_ev;
-        if (deg > 32) {
-            heap_valid.resize(deg); valid = heap_valid.data();
-            heap_isline.resize(deg); is_line = heap_isline.data();
-            heap_cot_ab.resize(deg); cot_ab = heap_cot_ab.data();
-            heap_cot_ca.resize(deg); cot_ca = heap_cot_ca.data();
-            heap_ev.resize(deg); ev = heap_ev.data();
-        }
-
-        for (int i = 0; i < deg; ++i) {
-            Edge* e = star[i];
-            if (!e || !e->t || e->t->invalid() || epadding(e)) {
-                valid[i] = 0;
-                is_line[i] = 0;
-                cot_ab[i] = 0.0;
-                cot_ca[i] = 0.0;
-                ev[i] = Vec2(0.0, 0.0);
-                continue;
-            }
-            valid[i] = 1;
-            is_line[i] = (!jpadding(e) && e->line()) ? 1 : 0;
-            Vec2 ab = Vec2(edge_vec_i(e));
-            ev[i] = ab;
-
-            if (do_lap) {
-                Vec2 ca = Vec2(edge_vec_i(e->prv));
-                double abs_area2 = std::fabs(ab.x * (-ca.y) - ab.y * (-ca.x));
-                if (w_mode == 3) {
-                    double a = 0.5 * abs_area2;
-                    cot_ab[i] = a;
-                    cot_ca[i] = a;
-                } else if (w_mode == 0) {
-                    // Mean Value Coordinates (Floater 2003): tan(theta / 2) / |e|
-                    double lab = ab.l2();
-                    double lac = ca.l2();
-                    if (lab > 1e-12 && lac > 1e-12) {
-                        double c_ang = std::max(-1.0, std::min(1.0, -(ab.x * ca.x + ab.y * ca.y) / (lab * lac)));
-                        double th = std::acos(c_ang);
-                        double t2 = std::tan(0.5 * std::min(th, pi - 1e-4));
-                        cot_ab[i] = t2 / lab;
-                        cot_ca[i] = t2 / lac;
-                    } else {
-                        cot_ab[i] = 0.0;
-                        cot_ca[i] = 0.0;
-                    }
-                } else if (w_mode == 2) {
-                    // 5D Beltrami cotangent weights in (x, y, cs*c0, cs*c1, cs*c2)
-                    Vec2 bc = Vec2(edge_vec_i(e->nxt));
-                    double a0, a1, a2, b0, b1, b2, c0, c1, c2;
-                    e->c.to_space(a0, a1, a2);
-                    e->nxt->c.to_space(b0, b1, b2);
-                    e->prv->c.to_space(c0, c1, c2);
-                    auto cot5 = [](double const u[5], double const v[5]) -> double {
-                        double uu = 0.0, vv = 0.0, uv = 0.0;
-                        for (int d = 0; d < 5; ++d) {
-                            uu += u[d] * u[d];
-                            vv += v[d] * v[d];
-                            uv += u[d] * v[d];
-                        }
-                        double det2 = uu * vv - uv * uv;
-                        if (det2 <= 1e-24) return 0.0;
-                        return uv / std::sqrt(det2);
-                    };
-                    double uCA[5] = { ca.x, ca.y, beltrami_cs * (a0 - c0), beltrami_cs * (a1 - c1), beltrami_cs * (a2 - c2) };
-                    double uCB[5] = { -bc.x, -bc.y, beltrami_cs * (b0 - c0), beltrami_cs * (b1 - c1), beltrami_cs * (b2 - c2) };
-                    double uBC[5] = { bc.x, bc.y, beltrami_cs * (c0 - b0), beltrami_cs * (c1 - b1), beltrami_cs * (c2 - b2) };
-                    double uBA[5] = { -ab.x, -ab.y, beltrami_cs * (a0 - b0), beltrami_cs * (a1 - b1), beltrami_cs * (a2 - b2) };
-                    cot_ab[i] = 0.5 * cot5(uCA, uCB);
-                    cot_ca[i] = 0.5 * cot5(uBC, uBA);
-                } else {
-                    // 2D Cotangent Laplacian (Meyer et al. 2002)
-                    if (abs_area2 > 1e-12) {
-                        Vec2 bc = Vec2(edge_vec_i(e->nxt));
-                        double inv_a2 = 0.5 / abs_area2;
-                        cot_ab[i] = -(ca.x * bc.x + ca.y * bc.y) * inv_a2;
-                        cot_ca[i] = -(bc.x * ab.x + bc.y * ab.y) * inv_a2;
-                    } else {
-                        cot_ab[i] = 0.0;
-                        cot_ca[i] = 0.0;
-                    }
-                }
-            } else {
-                cot_ab[i] = 0.0;
-                cot_ca[i] = 0.0;
-            }
-        }
-
-        // Partition star into contiguous !line sectors (same topology as Harmonic star color rule)
-        int first_break = -1;
-        int break_count = 0;
-        for (int i = 0; i < deg; ++i) {
-            int pm = (i - 1 + deg) % deg;
-            bool brk = !valid[i] || !valid[pm] || is_line[i];
-            if (brk) {
-                ++break_count;
-                if (first_break < 0 && valid[i]) first_break = i;
-            }
-        }
-
-        Vec2 dp_contrast(0.0, 0.0);
-        Vec2 dp_lap(0.0, 0.0);
-
-        if (break_count == 0) {
-            // Free-floating interior node (0 line edges): no contour contrast, optional 1-ring Laplace
-            if (do_lap && lap_free) {
-                Vec2 num(0.0, 0.0);
-                double den = 0.0;
-                for (int k = 0; k < deg; ++k) {
-                    if (!valid[k]) continue;
-                    int km = (k - 1 + deg) % deg;
-                    double w_e = std::max(0.0, cot_ab[k] + cot_ca[km]);
-                    if (w_e <= 1e-12) continue;
-                    num += ev[k] * w_e;
-                    den += w_e;
-                }
-                if (den <= 1e-12) {
-                    for (int k = 0; k < deg; ++k) {
-                        if (!valid[k]) continue;
-                        double w_e = 1.0 / std::max(1.0, ev[k].l2());
-                        num += ev[k] * w_e;
-                        den += w_e;
-                    }
-                }
-                if (den > 1e-12) {
-                    dp_lap = num * ((0.5 * k_lap) / den);
-                }
-            }
-        } else if (first_break >= 0) {
-            Vec2 contrast_sum(0.0, 0.0);
-            int contrast_cnt = 0;
-            Vec2 lap_sum(0.0, 0.0);
-            int lap_cnt = 0;
-
-            int pos = 0;
-            while (pos < deg) {
-                int idx0 = (first_break + pos) % deg;
-                if (!valid[idx0]) { ++pos; continue; }
-                heap_run.clear();
-                heap_run.push_back(idx0);
-                ++pos;
-                while (pos < deg) {
-                    int idx = (first_break + pos) % deg;
-                    if (!valid[idx] || is_line[idx]) break;
-                    heap_run.push_back(idx);
-                    ++pos;
-                }
-                int L = (int)heap_run.size();
-                if (L <= 0) continue;
-
-                int k0 = heap_run[0];
-                int kL = heap_run[L - 1];
-                int next_ray = (kL + 1) % deg;
-                bool start_is_line = (is_line[k0] != 0);
-                bool end_is_line   = (is_line[next_ray] != 0);
-
-                // --- Kinetic Contour contrast: -(e1->v() + e2->v()) / 2 * k_contrast per sector ---
-                if (do_contrast && start_is_line && end_is_line) {
-                    Vec2 v1 = ev[k0];
-                    Vec2 v2 = Vec2(edge_vec_i(star[kL]->prv)) * -1.0;
-                    contrast_sum += (v1 + v2) * (-0.5 * k_contrast);
-                    ++contrast_cnt;
-                }
-
-                // --- Kinetic 1-ring Laplace constrained within this !line sector ---
-                if (do_lap && (lap_along || lap_inner)) {
-                    Vec2 num(0.0, 0.0);
-                    double den = 0.0;
-
-                    // Start boundary ray r[0]
-                    if (start_is_line ? lap_along : lap_inner) {
-                        double w0;
-                        if (start_is_line && !lap_inner) {
-                            double l2 = ev[k0].dot();
-                            if (w_mode == 2 && star[k0]->nxt) {
-                                double a0, a1, a2, b0, b1, b2;
-                                star[k0]->c.to_space(a0, a1, a2);
-                                star[k0]->nxt->c.to_space(b0, b1, b2);
-                                double dc0 = b0 - a0, dc1 = b1 - a1, dc2 = b2 - a2;
-                                l2 += beltrami_cs * beltrami_cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
-                            }
-                            w0 = 1.0 / std::max(1.0, std::sqrt(l2));
-                        } else {
-                            w0 = std::max(0.0, cot_ab[k0]);
-                        }
-                        if (w0 > 1e-12) {
-                            num += ev[k0] * w0;
-                            den += w0;
-                        }
-                    }
-
-                    // Interior !line rays between adjacent wedges r[m-1] and r[m]
-                    if (lap_inner) {
-                        for (int m = 1; m < L; ++m) {
-                            int km = heap_run[m - 1];
-                            int k  = heap_run[m];
-                            double wm = std::max(0.0, cot_ab[k] + cot_ca[km]);
-                            if (wm <= 1e-12) continue;
-                            num += ev[k] * wm;
-                            den += wm;
-                        }
-                    }
-
-                    // End boundary ray (A -> C = -edge_vec_i(star[kL]->prv))
-                    if (end_is_line ? lap_along : lap_inner) {
-                        Edge* e_prv = star[kL]->prv;
-                        if (e_prv && e_prv->t && !e_prv->t->invalid()) {
-                            Vec2 v_end = Vec2(edge_vec_i(e_prv)) * -1.0;
-                            double wL;
-                            if (end_is_line && !lap_inner) {
-                                double l2 = v_end.dot();
-                                if (w_mode == 2) {
-                                    double a0, a1, a2, b0, b1, b2;
-                                    star[kL]->c.to_space(a0, a1, a2);
-                                    e_prv->c.to_space(b0, b1, b2);
-                                    double dc0 = b0 - a0, dc1 = b1 - a1, dc2 = b2 - a2;
-                                    l2 += beltrami_cs * beltrami_cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
-                                }
-                                wL = 1.0 / std::max(1.0, std::sqrt(l2));
-                            } else {
-                                wL = std::max(0.0, cot_ca[kL]);
-                            }
-                            if (wL > 1e-12) {
-                                num += v_end * wL;
-                                den += wL;
-                            }
-                        }
-                    }
-
-                    if (den > 1e-12) {
-                        lap_sum += num * ((0.5 * k_lap) / den);
-                        ++lap_cnt;
-                    }
-                }
-            }
-
-            if (contrast_cnt > 0) dp_contrast = contrast_sum / (double)contrast_cnt;
-            if (lap_cnt > 0)      dp_lap      = lap_sum / (double)lap_cnt;
-        }
-
-        Vec2 dp = dp_contrast + dp_lap;
-        Vec2i target = (Vec2(n->cp) + dp).round();
-        if (target != n->cp) {
-            moves.emplace_back(n, target);
-        }
-    }
-
-    for (auto const& mv : moves) {
-        if (mv.first->invalid()) continue;
-        if (move_mode == Consec) {
-            move_consec(*mv.first, mv.second);
-        } else {
-            move(*mv.first, mv.second);
-        }
-    }
-    if (move_mode != Consec) {
-        move_nodes();
-    }
-}
 void Complex::apply_radial_push() {
     if (automata_radial_push == 0.0) return;
     const double cx = (double)_canvas.x;
@@ -3218,12 +2900,8 @@ bool Complex::automata()
     // can never alter the outcome of the next automata step.
     color_to_line();
 
-    if (automata_mode == 1 || automata_mode == 2) {
-        if (automata_mode == 1) {
-            automata_boids();
-        } else {
-            automata_harmonic_kinetic();
-        }
+    if (boids_mode) {
+        automata_boids();
         if (automata_radial_push != 0.0) {
             apply_radial_push();
         }
@@ -3231,7 +2909,7 @@ bool Complex::automata()
             apply_torus_drift();
         }
         color_to_line();
-        if (do_color_mix) {
+        if (do_color_mix && do_harmonic_color) {
             apply_harmonic_star_color_rule();
             color_to_line();
         }
@@ -3272,6 +2950,10 @@ bool Complex::automata()
     }
     if (do_color_mix) {
         apply_line_color_rule();
+        if (do_harmonic_color) {
+            color_to_line();
+            apply_harmonic_star_color_rule();
+        }
     }
     automata_contour_bfs();
 

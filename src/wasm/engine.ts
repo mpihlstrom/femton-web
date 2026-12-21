@@ -149,14 +149,8 @@ interface FemtonWasmModule {
   _femton_get_harmonic_weight_mode(): number;
   _femton_set_harmonic_contrast_mode(mode: number): void;
   _femton_get_harmonic_contrast_mode(): number;
-  _femton_set_harmonic_kin_contrast(v: number): void;
-  _femton_get_harmonic_kin_contrast(): number;
-  _femton_set_harmonic_kin_laplace(v: number): void;
-  _femton_get_harmonic_kin_laplace(): number;
-  _femton_set_harmonic_kin_laplace_mask(mask: number): void;
-  _femton_get_harmonic_kin_laplace_mask(): number;
-  _femton_set_harmonic_kin_laplace_weight(mode: number): void;
-  _femton_get_harmonic_kin_laplace_weight(): number;
+  _femton_set_harmonic_color(enabled: number): void;
+  _femton_get_harmonic_color(): number;
   _femton_set_color_space(space: number): void;
   _femton_get_color_space(): number;
   _femton_set_sphere_walk(v: number): void;
@@ -168,8 +162,6 @@ interface FemtonWasmModule {
   _femton_get_tip_mode(): number;
   _femton_set_automata_line_pred(pred: number): void;
   _femton_get_automata_line_pred(): number;
-  _femton_set_automata_mode(mode: number): void;
-  _femton_get_automata_mode(): number;
   _femton_set_boids_mode(enabled: number): void;
   _femton_get_boids_mode(): number;
   _femton_set_boids_m(m: number): void;
@@ -655,37 +647,12 @@ export class FemtonEngine {
     return (m === 1 ? 1 : m === 2 ? 2 : 0) as 0 | 1 | 2;
   }
 
-  setHarmonicKinContrast(v: number): void {
-    this.mod._femton_set_harmonic_kin_contrast(v);
+  setHarmonicColor(enabled: boolean): void {
+    this.mod._femton_set_harmonic_color(enabled ? 1 : 0);
   }
 
-  getHarmonicKinContrast(): number {
-    return this.mod._femton_get_harmonic_kin_contrast();
-  }
-
-  setHarmonicKinLaplace(v: number): void {
-    this.mod._femton_set_harmonic_kin_laplace(v);
-  }
-
-  getHarmonicKinLaplace(): number {
-    return this.mod._femton_get_harmonic_kin_laplace();
-  }
-
-  setHarmonicKinLaplaceMask(mask: number): void {
-    this.mod._femton_set_harmonic_kin_laplace_mask(mask);
-  }
-
-  getHarmonicKinLaplaceMask(): number {
-    return this.mod._femton_get_harmonic_kin_laplace_mask();
-  }
-
-  setHarmonicKinLaplaceWeight(mode: 0 | 1 | 2 | 3): void {
-    this.mod._femton_set_harmonic_kin_laplace_weight(mode);
-  }
-
-  getHarmonicKinLaplaceWeight(): 0 | 1 | 2 | 3 {
-    const m = this.mod._femton_get_harmonic_kin_laplace_weight();
-    return (m === 1 ? 1 : m === 2 ? 2 : m === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+  getHarmonicColor(): boolean {
+    return this.mod._femton_get_harmonic_color() !== 0;
   }
 
   setColorSpace(space: 0 | 1): void {
@@ -730,15 +697,6 @@ export class FemtonEngine {
 
   getAutomataLinePred(): 0 | 1 | 2 {
     return this.mod._femton_get_automata_line_pred() as 0 | 1 | 2;
-  }
-
-  setAutomataMode(mode: 0 | 1 | 2): void {
-    this.mod._femton_set_automata_mode(mode);
-  }
-
-  getAutomataMode(): 0 | 1 | 2 {
-    const m = this.mod._femton_get_automata_mode();
-    return (m === 1 ? 1 : m === 2 ? 2 : 0) as 0 | 1 | 2;
   }
 
   setBoidsMode(enabled: boolean): void {
