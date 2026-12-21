@@ -1179,6 +1179,7 @@ void Complex::automata_contour_bfs() {
             if (!nb || nb->invalid() || nb->type == Node::Padding) continue;
             if (nb->scratch_stamp != nstamp) continue;
             int v = nb->scratch_idx;
+            if (v == u) continue;
             bool dup = false;
             for (int k = start; k < (int)adj_nbrs.size(); ++k) {
                 if (adj_nbrs[k] == v) { dup = true; break; }
@@ -1236,8 +1237,9 @@ void Complex::automata_contour_bfs() {
         const double v3_gain = (deg < n1) ? v3_1 : (deg < n2 ? v3_2 : v3_3);
         Vec2 v3(0.0, 0.0);
         if (v3_gain != 0.0) {
-            // Bounded BFS along interior line() graph up to depth ngh2 / max_visited (2*ngh2+1)
+            // Level-by-level bounded BFS along interior line() graph up to depth ngh2 / max_visited (2*ngh2+1).
             // Accumulating lifted positions q_pos seamlessly handles contours wrapping around the torus.
+            // If the final layer has more candidates than remaining slots, pick Euclidean-nearest candidates.
             ++cur_stamp;
             q_node.clear();
             q_dist.clear();
@@ -1247,27 +1249,54 @@ void Complex::automata_contour_bfs() {
             q_dist.push_back(0);
             q_pos.push_back(p);
 
+            struct BfsCand {
+                int nb;
+                Vec2 pos;
+                double dist2;
+            };
+            static std::vector<BfsCand> layer_cands;
+
             Vec2 mid = p;
-            size_t head = 0;
-            while (head < q_node.size() && (int)q_node.size() < max_visited) {
-                int cur = q_node[head];
-                int d = q_dist[head];
-                Vec2 cur_pos = q_pos[head];
-                ++head;
-                if (d >= ngh2) continue;
-                int cb = adj_head[cur];
-                int ce = adj_head[cur + 1];
-                for (int k = cb; k < ce; ++k) {
-                    int nb = adj_nbrs[k];
-                    if (stamp[nb] == cur_stamp) continue;
-                    stamp[nb] = cur_stamp;
-                    Vec2 nb_pos = cur_pos + adj_vec[k];
-                    q_node.push_back(nb);
-                    q_dist.push_back(d + 1);
-                    q_pos.push_back(nb_pos);
-                    mid += nb_pos;
-                    if ((int)q_node.size() >= max_visited) break;
+            size_t layer_beg = 0;
+            int cur_d = 0;
+            while (layer_beg < q_node.size() && (int)q_node.size() < max_visited && cur_d < ngh2) {
+                size_t layer_end = q_node.size();
+                layer_cands.clear();
+                for (size_t hi = layer_beg; hi < layer_end; ++hi) {
+                    int cur = q_node[hi];
+                    Vec2 cur_pos = q_pos[hi];
+                    int cb = adj_head[cur];
+                    int ce = adj_head[cur + 1];
+                    for (int k = cb; k < ce; ++k) {
+                        int nb = adj_nbrs[k];
+                        if (stamp[nb] == cur_stamp) continue;
+                        stamp[nb] = cur_stamp;
+                        Vec2 nb_pos = cur_pos + adj_vec[k];
+                        Vec2 r = nb_pos - p;
+                        layer_cands.push_back({nb, nb_pos, r.dot()});
+                    }
                 }
+                if (layer_cands.empty()) break;
+
+                int remaining = max_visited - (int)q_node.size();
+                if ((int)layer_cands.size() > remaining) {
+                    std::sort(layer_cands.begin(), layer_cands.end(), [](BfsCand const& a, BfsCand const& b) {
+                        double ddiff = a.dist2 - b.dist2;
+                        if (ddiff < -1e-6) return true;
+                        if (ddiff > 1e-6) return false;
+                        return a.nb < b.nb;
+                    });
+                    layer_cands.resize((size_t)remaining);
+                }
+
+                ++cur_d;
+                for (auto const& c : layer_cands) {
+                    q_node.push_back(c.nb);
+                    q_dist.push_back(cur_d);
+                    q_pos.push_back(c.pos);
+                    mid += c.pos;
+                }
+                layer_beg = layer_end;
             }
             mid /= (double)q_node.size();
 
@@ -2900,77 +2929,61 @@ bool Complex::automata()
     // can never alter the outcome of the next automata step.
     color_to_line();
 
+    // Unified automata pipeline shared by both Boids and BFS:
+    //   kinetics -> radial/drift -> color mix -> decimate -> refract -> delaunay -> sederberg
     if (boids_mode) {
         automata_boids();
-        if (automata_radial_push != 0.0) {
-            apply_radial_push();
-        }
-        if (torus_mode && (automata_drift_x != 0.0 || automata_drift_y != 0.0)) {
-            apply_torus_drift();
-        }
-        color_to_line();
-        if (do_color_mix && do_harmonic_color) {
-            apply_harmonic_star_color_rule();
-            color_to_line();
-        }
-        if (do_decimate) {
-            for (auto it = nodes.begin(); it != nodes.end(); ++it) {
-                Node* n = *it;
-                if (n->invalid()) continue;
-                minlengthmerge(*n);
-                decimate(*n);
-            }
-            color_to_line();
-        }
-        if (do_refracture) {
-            for (auto it = nodes.begin(); it != nodes.end(); ++it) {
-                Node* n = *it;
-                if (!n->invalid()) refracture(*n);
-            }
-            color_to_line();
-        }
-        if (delaunay_mode != 2) {
-            delaunify(delaunay_mode == 1);
-            color_to_line();
-        }
-        if (do_sederberg) {
-            lawson_simple(false);
-            color_to_line();
-        }
-        waste();
-        return true;
+    } else {
+        automata_contour_bfs();
     }
-
-    // Edge::c BFS contour automata (C:\femton rule generalized to arbitrary planar/torus Edge::c line() graphs)
-    if (do_refracture) {
-        for (auto it = nodes.begin(); it != nodes.end(); ++it) {
-            Node* n = *it;
-            if (!n->invalid()) refracture(*n);
-        }
-    }
-    if (do_color_mix) {
-        apply_line_color_rule();
-        if (do_harmonic_color) {
-            color_to_line();
-            apply_harmonic_star_color_rule();
-        }
-    }
-    automata_contour_bfs();
-
     if (automata_radial_push != 0.0) {
         apply_radial_push();
     }
     if (torus_mode && (automata_drift_x != 0.0 || automata_drift_y != 0.0)) {
         apply_torus_drift();
     }
-
     color_to_line();
-    process();
+
+    if (do_color_mix) {
+        if (!boids_mode) {
+            apply_line_color_rule();
+            color_to_line();
+        }
+        if (do_harmonic_color) {
+            apply_harmonic_star_color_rule();
+            color_to_line();
+        }
+    }
+
+    if (do_decimate) {
+        for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+            Node* n = *it;
+            if (n->invalid()) continue;
+            minlengthmerge(*n);
+            decimate(*n);
+        }
+        color_to_line();
+    }
+
+    if (do_refracture) {
+        for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+            Node* n = *it;
+            if (!n->invalid()) refracture(*n);
+        }
+        color_to_line();
+    }
+
+    if (delaunay_mode != 2) {
+        delaunify(delaunay_mode == 1);
+        color_to_line();
+    }
+
     if (do_sederberg) {
         lawson_simple(false);
+        color_to_line();
     }
-    waste();
 
+    waste();
     return true;
 }
 
