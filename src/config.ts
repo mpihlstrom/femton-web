@@ -86,6 +86,7 @@ export interface FemtonConfig {
     blend_len_px?: number;
     automata_ngh?: number;
     automata_ngh2?: number;
+    automata_bfs_exact_m?: boolean;
     automata_v3_1?: number;
     automata_v3_2?: number;
     automata_v3_3?: number;

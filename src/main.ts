@@ -146,8 +146,10 @@ async function boot() {
   const valMixLen = document.getElementById('val-mix-len') as HTMLElement;
   const sliderAutoNgh = document.getElementById('slider-auto-ngh') as HTMLInputElement;
   const valAutoNgh = document.getElementById('val-auto-ngh') as HTMLElement;
+  const lblAutoNgh2 = document.getElementById('lbl-auto-ngh2') as HTMLElement;
   const sliderAutoNgh2 = document.getElementById('slider-auto-ngh2') as HTMLInputElement;
   const valAutoNgh2 = document.getElementById('val-auto-ngh2') as HTMLElement;
+  const cbAutoBfsExactM = document.getElementById('cb-auto-bfs-exact-m') as HTMLInputElement;
   const sliderAutoV0 = document.getElementById('slider-auto-v0') as HTMLInputElement;
   const valAutoV0 = document.getElementById('val-auto-v0') as HTMLElement;
   const sliderAutoDamp = document.getElementById('slider-auto-damp') as HTMLInputElement;
@@ -1527,12 +1529,20 @@ async function boot() {
   syncAutoNgh();
 
   const syncAutoNgh2 = () => {
-    const v = Math.max(2, Math.min(120, Math.round(Number(sliderAutoNgh2.value)) || 40));
+    const v = Math.max(1, Math.min(120, Math.round(Number(sliderAutoNgh2.value)) || 40));
     valAutoNgh2.textContent = String(v);
     engine.setAutomataNgh2(v);
   };
   sliderAutoNgh2.addEventListener('input', syncAutoNgh2);
   syncAutoNgh2();
+
+  const syncAutoBfsExactM = () => {
+    const on = cbAutoBfsExactM.checked;
+    lblAutoNgh2.textContent = on ? 'Neighbors M' : 'Far ngh2';
+    engine.setAutomataBfsExactM(on);
+  };
+  cbAutoBfsExactM.addEventListener('change', syncAutoBfsExactM);
+  syncAutoBfsExactM();
 
   const syncAutoV0 = () => {
     const v = Number(sliderAutoV0.value) / 1000.0;
@@ -2003,6 +2013,7 @@ async function boot() {
         mix_guard: mixGuardToString(engine.getMixGuard()),
         automata_ngh: engine.getAutomataNgh(),
         automata_ngh2: engine.getAutomataNgh2(),
+        automata_bfs_exact_m: engine.getAutomataBfsExactM(),
         automata_v3_1: roundNum(engine.getAutomataV3_1(), 4),
         automata_v3_2: roundNum(engine.getAutomataV3_2(), 4),
         automata_v3_3: roundNum(engine.getAutomataV3_3(), 4),
@@ -2412,6 +2423,10 @@ async function boot() {
         sliderAutoNgh2.value = String(Math.min(120, v));
         valAutoNgh2.textContent = String(v);
         engine.setAutomataNgh2(v);
+      }
+      if (typeof t.automata_bfs_exact_m === 'boolean') {
+        cbAutoBfsExactM.checked = t.automata_bfs_exact_m;
+        syncAutoBfsExactM();
       }
       const legacyV3 =
         typeof t.automata_v3_scale === 'number' && Number.isFinite(t.automata_v3_scale)

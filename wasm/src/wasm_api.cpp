@@ -65,6 +65,7 @@ static double g_mix_q = 30.0;     // multiples of ev_quant for mix_guard length 
 static int g_mix_guard = 1;       // bitmask: 1=length split, 2=merge_delta_E clamp (0=none, 3=both)
 static int g_automata_ngh = 4;
 static int g_automata_ngh2 = 40;
+static bool g_automata_bfs_exact_m = false;
 static double g_automata_v3_1 = 2.2;
 static double g_automata_v3_2 = 2.2;
 static double g_automata_v3_3 = 2.2;
@@ -137,6 +138,7 @@ static void apply_complex_params(Complex* c) {
     c->mix_guard = g_mix_guard;
     c->automata_ngh = g_automata_ngh;
     c->automata_ngh2 = g_automata_ngh2;
+    c->automata_bfs_exact_m = g_automata_bfs_exact_m;
     c->automata_v3_1 = g_automata_v3_1;
     c->automata_v3_2 = g_automata_v3_2;
     c->automata_v3_3 = g_automata_v3_3;
@@ -1371,6 +1373,18 @@ void femton_set_automata_ngh2(int v) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_automata_ngh2() {
     return com ? com->automata_ngh2 : g_automata_ngh2;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_automata_bfs_exact_m(int enabled) {
+    bool b = (enabled != 0);
+    g_automata_bfs_exact_m = b;
+    if (com) com->automata_bfs_exact_m = b;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_automata_bfs_exact_m() {
+    return (com ? com->automata_bfs_exact_m : g_automata_bfs_exact_m) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

@@ -59,7 +59,7 @@
       "color_mix": true
     },
     "delaunay_mode": "constrained",
-    "save_frames": true,
+    "save_frames": false,
     "run_frames": 12000,
     "png_size": 1080,
     "contour_delta_e": 9.3541,
@@ -74,12 +74,13 @@
     "mix_q": 13.1291,
     "mix_guard": "none",
     "automata_ngh": 2,
-    "automata_ngh2": 7,
+    "automata_ngh2": 15,
+    "automata_bfs_exact_m": true,
     "automata_v3_1": 1.04,
     "automata_v3_2": 1.04,
     "automata_v3_3": 1.04,
     "automata_v0_scale": 1,
-    "automata_damp": 0.6,
+    "automata_damp": 0.75,
     "automata_radial_push": 0,
     "automata_radial_field": "wave_y",
     "automata_radial_mode": "exponential",
@@ -97,9 +98,9 @@
     "boids_nbr_mode": "line",
     "boids_tie_mode": "shortest",
     "boids_bfs": true,
-    "boids_bfs_weight": 1.25,
+    "boids_bfs_weight": 1,
     "boids_bfs_vel": false,
-    "boids_zero_mean": true
+    "boids_zero_mean": false
   },
   "layers": {
     "color_mode": "edge",

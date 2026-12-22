@@ -1133,16 +1133,8 @@ void Complex::automata_contour_bfs() {
     adj_nbrs.clear();
     adj_vec.clear();
 
-    auto get_idx = [&](Node* n) -> int {
-        if (n->scratch_stamp == nstamp) return n->scratch_idx;
-        int id = (int)line_nodes.size();
-        n->scratch_stamp = nstamp;
-        n->scratch_idx = id;
-        line_nodes.push_back(n);
-        return id;
-    };
-
-    // First pass: assign compact indices to all active contour nodes and their line neighbors.
+    // First pass: mark active contour nodes and their line neighbors, then index strictly in ns order
+    // so final-layer tie-breaking by node index matches automata_boids() deterministically.
     for (auto n : ns) {
         if (n->invalid()) continue;
         bool has_line = false;
@@ -1153,13 +1145,18 @@ void Complex::automata_contour_bfs() {
             }
         }
         if (!has_line) continue;
-        get_idx(n);
+        n->scratch_stamp = nstamp;
         for (auto e : *n) {
             if (!is_contour_edge(e, false)) continue;
             Node* nb = e->nxt->n;
             if (!nb || nb->invalid() || nb->type == Node::Padding) continue;
-            get_idx(nb);
+            nb->scratch_stamp = nstamp;
         }
+    }
+    for (auto n : ns) {
+        if (n->invalid() || n->scratch_stamp != nstamp) continue;
+        n->scratch_idx = (int)line_nodes.size();
+        line_nodes.push_back(n);
     }
 
     const int N = (int)line_nodes.size();
@@ -1194,7 +1191,7 @@ void Complex::automata_contour_bfs() {
 
     const int ngh = std::max(1, automata_ngh);
     const int ngh2 = std::max(ngh, automata_ngh2);
-    const int max_visited = 2 * ngh2 + 1; // Exact 1D-curve budget so dense grids stay O(N)
+    const int max_visited = automata_bfs_exact_m ? (std::max(1, automata_ngh2) + 1) : (2 * ngh2 + 1);
     const double step_unit = ev_quant;
     const int n1 = std::max(1, line_blend_split);
     const int n2 = std::max(n1, line_blend_split_2);
@@ -1259,7 +1256,7 @@ void Complex::automata_contour_bfs() {
             Vec2 mid = p;
             size_t layer_beg = 0;
             int cur_d = 0;
-            while (layer_beg < q_node.size() && (int)q_node.size() < max_visited && cur_d < ngh2) {
+            while (layer_beg < q_node.size() && (int)q_node.size() < max_visited && (automata_bfs_exact_m || cur_d < ngh2)) {
                 size_t layer_end = q_node.size();
                 layer_cands.clear();
                 for (size_t hi = layer_beg; hi < layer_end; ++hi) {

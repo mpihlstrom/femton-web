@@ -301,10 +301,13 @@
                 <span>Near ngh <strong id="val-auto-ngh">4</strong></span>
                 <input id="slider-auto-ngh" type="range" min="1" max="20" step="1" value="4" />
               </label>
-              <label class="slider-row" title="Automata far-neighborhood depth ngh2 (2–120, default 40) for centroid mid (BFS budget = 2·ngh2+1)">
-                <span>Far ngh2 <strong id="val-auto-ngh2">40</strong></span>
-                <input id="slider-auto-ngh2" type="range" min="2" max="120" step="1" value="40" />
+              <label class="slider-row" title="Automata far-neighborhood depth ngh2 (1–120, default 40) for centroid mid (BFS budget = 2·ngh2+1), or exact neighbor count M when 'boids M' is checked">
+                <span><em id="lbl-auto-ngh2">Far ngh2</em> <strong id="val-auto-ngh2">40</strong></span>
+                <input id="slider-auto-ngh2" type="range" min="1" max="120" step="1" value="40" />
               </label>
+              <div class="check-grid">
+                <label title="Match Boids neighborhood collection: expand BFS without a depth cap until M = ngh2 neighbors are collected, breaking final-layer ties by Euclidean distance"><input id="cb-auto-bfs-exact-m" type="checkbox" /> boids M (exact)</label>
+              </div>
               <label class="slider-row" title="Automata 1-hop smoothing weight on v0 in v_raw = v0_scale·v0 − v3 (0.00–3.00, default 1.00)">
                 <span>Smooth v0 <strong id="val-auto-v0">1.00</strong></span>
                 <input id="slider-auto-v0" type="range" min="0" max="3000" step="10" value="1000" />

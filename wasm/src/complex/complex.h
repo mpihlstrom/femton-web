@@ -90,6 +90,7 @@ struct Complex {
     int64_t refract_split_area_min;
     int automata_ngh;
     int automata_ngh2;
+    bool automata_bfs_exact_m; // if true: expand BFS without depth cap until M=ngh2 neighbors (matching Boids)
     double automata_v3_1;
     double automata_v3_2;
     double automata_v3_3;

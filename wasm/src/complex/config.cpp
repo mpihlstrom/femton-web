@@ -38,6 +38,7 @@ Complex::Complex(bool configure) :
     refract_split_area_min(0),
     automata_ngh(4),
     automata_ngh2(40),
+    automata_bfs_exact_m(false),
     automata_v3_1(2.2),
     automata_v3_2(2.2),
     automata_v3_3(2.2),

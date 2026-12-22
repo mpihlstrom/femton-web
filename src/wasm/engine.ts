@@ -219,6 +219,8 @@ interface FemtonWasmModule {
   _femton_get_automata_ngh(): number;
   _femton_set_automata_ngh2(v: number): void;
   _femton_get_automata_ngh2(): number;
+  _femton_set_automata_bfs_exact_m(enabled: number): void;
+  _femton_get_automata_bfs_exact_m(): number;
   _femton_set_automata_v3_1(v: number): void;
   _femton_get_automata_v3_1(): number;
   _femton_set_automata_v3_2(v: number): void;
@@ -929,6 +931,14 @@ export class FemtonEngine {
 
   getAutomataNgh2(): number {
     return this.mod._femton_get_automata_ngh2();
+  }
+
+  setAutomataBfsExactM(enabled: boolean): void {
+    this.mod._femton_set_automata_bfs_exact_m(enabled ? 1 : 0);
+  }
+
+  getAutomataBfsExactM(): boolean {
+    return this.mod._femton_get_automata_bfs_exact_m() !== 0;
   }
 
   setAutomataV3_1(v: number): void {
