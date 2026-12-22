@@ -100,6 +100,7 @@ static int g_boids_nbr_mode = 2; // 0=all, 1=directed e->line(), 2=directed !e->
 static int g_boids_tie_mode = 0; // 0=velocity (n->v), 1=consensus (avg e->v), 2=shortest Euclidean
 static bool g_boids_bfs = false;
 static double g_boids_bfs_weight = 1.0;
+static bool g_boids_bfs_vel = false;
 static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
@@ -112,7 +113,8 @@ static int g_line_blend_split_2 = 3;
 static double g_harmonic_contrast = -0.05;
 static double g_harmonic_star_weld = 0.20;
 static double g_harmonic_laplace = 0.15;
-static int g_harmonic_laplace_mask = 7; // bitmask: 1=along contour, 2=contour->inner, 4=free nodes
+static double g_harmonic_laplace_inner = 0.0;
+static int g_harmonic_laplace_mask = 5; // bitmask: 1=along contour, 4=free nodes, 8=contrast sectors
 static int g_harmonic_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
 static int g_harmonic_weight_mode = 0; // 0=Angle, 1=Area
 static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
@@ -171,6 +173,7 @@ static void apply_complex_params(Complex* c) {
     c->harmonic_contrast = g_harmonic_contrast;
     c->harmonic_star_weld = g_harmonic_star_weld;
     c->harmonic_laplace = g_harmonic_laplace;
+    c->harmonic_laplace_inner = g_harmonic_laplace_inner;
     c->harmonic_laplace_mask = g_harmonic_laplace_mask;
     c->harmonic_laplace_weight = g_harmonic_laplace_weight;
     c->harmonic_weight_mode = g_harmonic_weight_mode;
@@ -190,6 +193,7 @@ static void apply_complex_params(Complex* c) {
     c->boids_tie_mode = g_boids_tie_mode;
     c->boids_bfs = g_boids_bfs;
     c->boids_bfs_weight = g_boids_bfs_weight;
+    c->boids_bfs_vel = g_boids_bfs_vel;
     c->boids_zero_mean = g_boids_zero_mean;
 }
 
@@ -841,15 +845,28 @@ double femton_get_harmonic_laplace() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_laplace_inner(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_harmonic_laplace_inner = v;
+    if (com) com->harmonic_laplace_inner = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_laplace_inner() {
+    return com ? com->harmonic_laplace_inner : g_harmonic_laplace_inner;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_harmonic_laplace_mask(int mask) {
-    int m = mask & 7;
+    int m = mask & 15;
     g_harmonic_laplace_mask = m;
     if (com) com->harmonic_laplace_mask = m;
 }
 
 EMSCRIPTEN_KEEPALIVE
 int femton_get_harmonic_laplace_mask() {
-    return com ? (com->harmonic_laplace_mask & 7) : g_harmonic_laplace_mask;
+    return com ? (com->harmonic_laplace_mask & 15) : g_harmonic_laplace_mask;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1116,6 +1133,17 @@ void femton_set_boids_bfs_weight(double v) {
 EMSCRIPTEN_KEEPALIVE
 double femton_get_boids_bfs_weight() {
     return com ? com->boids_bfs_weight : g_boids_bfs_weight;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_bfs_vel(int enabled) {
+    g_boids_bfs_vel = (enabled != 0);
+    if (com) com->boids_bfs_vel = g_boids_bfs_vel;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_bfs_vel() {
+    return (com ? com->boids_bfs_vel : g_boids_bfs_vel) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

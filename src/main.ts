@@ -14,6 +14,7 @@ import {
   colorSpaceToString,
   delaunayModeToString,
   expBlendLen,
+  expBoidsSpeed,
   expColorThreshold,
   expColorZScale,
   expEvQuantScale,
@@ -22,6 +23,7 @@ import {
   expRefractCos,
   expRefractLen,
   expSignedContrast,
+  fmtBoidsSpeed,
   fmtColorThreshold,
   fmtColorZScale,
   fmtMergeCos,
@@ -32,6 +34,7 @@ import {
   harmonicLaplaceWeightToString,
   harmonicWeightToString,
   invBlendLen,
+  invBoidsSpeed,
   invColorThreshold,
   invColorZScale,
   invEvQuantScale,
@@ -192,8 +195,10 @@ async function boot() {
   const sliderHarmLaplace = document.getElementById('slider-harm-laplace') as HTMLInputElement;
   const valHarmLaplace = document.getElementById('val-harm-laplace') as HTMLElement;
   const cbHarmLapAlong = document.getElementById('cb-harm-lap-along') as HTMLInputElement;
-  const cbHarmLapInner = document.getElementById('cb-harm-lap-inner') as HTMLInputElement;
   const cbHarmLapFree = document.getElementById('cb-harm-lap-free') as HTMLInputElement;
+  const sliderHarmLapInner = document.getElementById('slider-harm-lap-inner') as HTMLInputElement;
+  const valHarmLapInner = document.getElementById('val-harm-lap-inner') as HTMLElement;
+  const cbHarmLapContrast = document.getElementById('cb-harm-lap-contrast') as HTMLInputElement;
   const selectHarmLapWeight = document.getElementById('select-harm-lap-weight') as HTMLSelectElement;
   const selectHarmWeight = document.getElementById('select-harm-weight') as HTMLSelectElement;
   const selectHarmContrastMode = document.getElementById('select-harm-contrast-mode') as HTMLSelectElement;
@@ -1019,6 +1024,7 @@ async function boot() {
   const selectBoidsNbr = document.getElementById('select-boids-nbr') as HTMLSelectElement;
   const selectBoidsTie = document.getElementById('select-boids-tie') as HTMLSelectElement;
   const cbBoidsBfs = document.getElementById('cb-boids-bfs') as HTMLInputElement;
+  const cbBoidsBfsVel = document.getElementById('cb-boids-bfs-vel') as HTMLInputElement;
   const rowBoidsBfsWeight = document.getElementById('row-boids-bfs-weight') as HTMLElement;
   const sliderBoidsBfsWeight = document.getElementById('slider-boids-bfs-weight') as HTMLInputElement;
   const valBoidsBfsWeight = document.getElementById('val-boids-bfs-weight') as HTMLElement;
@@ -1082,8 +1088,8 @@ async function boot() {
   sliderBoidsM?.addEventListener('input', syncBoidsM);
   if (sliderBoidsM) syncBoidsM();
   const syncBoidsSpeed = () => {
-    const v = Number(sliderBoidsSpeed.value) / 1000.0;
-    valBoidsSpeed.textContent = `${v.toFixed(1)} q`;
+    const v = expBoidsSpeed(Number(sliderBoidsSpeed.value));
+    valBoidsSpeed.textContent = fmtBoidsSpeed(v);
     engine.setBoidsSpeed(v);
   };
   sliderBoidsSpeed?.addEventListener('input', syncBoidsSpeed);
@@ -1142,6 +1148,11 @@ async function boot() {
   };
   sliderBoidsBfsWeight?.addEventListener('input', syncBoidsBfsWeight);
   if (sliderBoidsBfsWeight) syncBoidsBfsWeight();
+  const syncBoidsBfsVel = () => {
+    engine.setBoidsBfsVel(Boolean(cbBoidsBfsVel?.checked));
+  };
+  cbBoidsBfsVel?.addEventListener('change', syncBoidsBfsVel);
+  if (cbBoidsBfsVel) syncBoidsBfsVel();
   const syncBoidsZeroMean = () => {
     engine.setBoidsZeroMean(cbBoidsZeroMean.checked);
   };
@@ -1298,16 +1309,24 @@ async function boot() {
   sliderHarmLaplace.addEventListener('input', syncHarmLaplace);
   syncHarmLaplace();
 
+  const syncHarmLapInner = () => {
+    const v = Number(sliderHarmLapInner.value) / 1000.0;
+    valHarmLapInner.textContent = v.toFixed(3);
+    engine.setHarmonicLaplaceInner(v);
+  };
+  sliderHarmLapInner.addEventListener('input', syncHarmLapInner);
+  syncHarmLapInner();
+
   const syncHarmLaplaceMask = () => {
     const mask =
       (cbHarmLapAlong?.checked ? 1 : 0) |
-      (cbHarmLapInner?.checked ? 2 : 0) |
-      (cbHarmLapFree?.checked ? 4 : 0);
+      (cbHarmLapFree?.checked ? 4 : 0) |
+      (cbHarmLapContrast?.checked ? 8 : 0);
     engine.setHarmonicLaplaceMask(mask);
   };
   cbHarmLapAlong?.addEventListener('change', syncHarmLaplaceMask);
-  cbHarmLapInner?.addEventListener('change', syncHarmLaplaceMask);
   cbHarmLapFree?.addEventListener('change', syncHarmLaplaceMask);
+  cbHarmLapContrast?.addEventListener('change', syncHarmLaplaceMask);
   syncHarmLaplaceMask();
 
   const syncHarmLapWeight = () => {
@@ -1954,7 +1973,8 @@ async function boot() {
         harmonic_star_weld: roundNum(engine.getHarmonicStarWeld(), 4),
         harmonic_laplace: roundNum(engine.getHarmonicLaplace(), 4),
         harmonic_laplace_along: (engine.getHarmonicLaplaceMask() & 1) !== 0,
-        harmonic_laplace_inner: (engine.getHarmonicLaplaceMask() & 2) !== 0,
+        harmonic_laplace_inner: roundNum(engine.getHarmonicLaplaceInner(), 4),
+        harmonic_laplace_contrast: (engine.getHarmonicLaplaceMask() & 8) !== 0,
         harmonic_laplace_free: (engine.getHarmonicLaplaceMask() & 4) !== 0,
         harmonic_laplace_weight: harmonicLaplaceWeightToString(engine.getHarmonicLaplaceWeight()),
         harmonic_color: engine.getHarmonicColor(),
@@ -1997,7 +2017,7 @@ async function boot() {
         boids_mode: engine.getBoidsMode(),
         boids_n: boidsCount,
         boids_m: engine.getBoidsM(),
-        boids_speed: roundNum(engine.getBoidsSpeed(), 4),
+        boids_speed: roundNum(engine.getBoidsSpeed(), 5),
         boids_align: roundNum(engine.getBoidsAlign(), 4),
         boids_cohesion: roundNum(engine.getBoidsCohesion(), 4),
         boids_separation: roundNum(engine.getBoidsSeparation(), 4),
@@ -2006,6 +2026,7 @@ async function boot() {
         boids_tie_mode: boidsTieModeToString(engine.getBoidsTieMode()),
         boids_bfs: engine.getBoidsBfs(),
         boids_bfs_weight: roundNum(engine.getBoidsBfsWeight(), 4),
+        boids_bfs_vel: engine.getBoidsBfsVel(),
         boids_zero_mean: engine.getBoidsZeroMean(),
       },
       layers: {
@@ -2239,14 +2260,25 @@ async function boot() {
         valHarmLaplace.textContent = v.toFixed(3);
         engine.setHarmonicLaplace(v);
       }
+      if (typeof t.harmonic_laplace_inner === 'number' && Number.isFinite(t.harmonic_laplace_inner)) {
+        const v = Math.max(0, Math.min(1, t.harmonic_laplace_inner));
+        sliderHarmLapInner.value = String(Math.round(v * 1000));
+        valHarmLapInner.textContent = v.toFixed(3);
+        engine.setHarmonicLaplaceInner(v);
+      } else if (typeof t.harmonic_laplace_inner === 'boolean') {
+        const v = t.harmonic_laplace_inner ? engine.getHarmonicLaplace() : 0;
+        sliderHarmLapInner.value = String(Math.round(v * 1000));
+        valHarmLapInner.textContent = v.toFixed(3);
+        engine.setHarmonicLaplaceInner(v);
+      }
       if (
         typeof t.harmonic_laplace_along === 'boolean' ||
-        typeof t.harmonic_laplace_inner === 'boolean' ||
-        typeof t.harmonic_laplace_free === 'boolean'
+        typeof t.harmonic_laplace_free === 'boolean' ||
+        typeof t.harmonic_laplace_contrast === 'boolean'
       ) {
         if (typeof t.harmonic_laplace_along === 'boolean') cbHarmLapAlong.checked = t.harmonic_laplace_along;
-        if (typeof t.harmonic_laplace_inner === 'boolean') cbHarmLapInner.checked = t.harmonic_laplace_inner;
         if (typeof t.harmonic_laplace_free === 'boolean') cbHarmLapFree.checked = t.harmonic_laplace_free;
+        if (typeof t.harmonic_laplace_contrast === 'boolean') cbHarmLapContrast.checked = t.harmonic_laplace_contrast;
         syncHarmLaplaceMask();
       }
       const hlw = parseHarmonicLaplaceWeight(t.harmonic_laplace_weight);
@@ -2473,8 +2505,8 @@ async function boot() {
       }
       if (typeof t.boids_speed === 'number' && Number.isFinite(t.boids_speed)) {
         const v = Math.max(0, Math.min(30, t.boids_speed));
-        sliderBoidsSpeed.value = String(Math.max(0, Math.min(15000, Math.round(v * 1000))));
-        valBoidsSpeed.textContent = `${v.toFixed(1)} q`;
+        sliderBoidsSpeed.value = String(invBoidsSpeed(v));
+        valBoidsSpeed.textContent = fmtBoidsSpeed(v);
         engine.setBoidsSpeed(v);
       }
       if (typeof t.boids_align === 'number' && Number.isFinite(t.boids_align)) {
@@ -2535,6 +2567,10 @@ async function boot() {
         sliderBoidsBfsWeight.value = String(Math.round(v * 1000));
         valBoidsBfsWeight.textContent = v.toFixed(2);
         engine.setBoidsBfsWeight(v);
+      }
+      if (typeof t.boids_bfs_vel === 'boolean') {
+        cbBoidsBfsVel.checked = t.boids_bfs_vel;
+        syncBoidsBfsVel();
       }
       if (typeof t.boids_zero_mean === 'boolean') {
         cbBoidsZeroMean.checked = t.boids_zero_mean;

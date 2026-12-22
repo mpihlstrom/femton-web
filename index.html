@@ -203,6 +203,7 @@
               <div class="check-grid">
                 <label title="Cancel the flock's mean displacement each step (camera stabilization / co-moving frame) without altering internal boid velocities"><input id="cb-boids-zero-mean" type="checkbox" /> zero drift</label>
                 <label title="Add BFS kinetic displacement (inheriting BFS Repulse/Smooth/Damp/Near ngh/Tips settings, computed on the Boids BFS tree with ngh2 = Neighbors M) scaled by BFS factor"><input id="cb-boids-bfs" type="checkbox" /> bfs</label>
+                <label title="Slowly blend each node's velocity vector n->v toward its actual BFS displacement (keeps the direction field alive even when Speed = 0)"><input id="cb-boids-bfs-vel" type="checkbox" /> bfs vel</label>
               </div>
               <label id="row-boids-bfs-weight" class="slider-row" hidden title="Scaling factor (0.00–10.00) for the BFS kinetic contribution added to Boids displacement">
                 <span>BFS factor <strong id="val-boids-bfs-weight">1.00</strong></span>
@@ -212,9 +213,9 @@
                 <span>Neighbors M <strong id="val-boids-m">7</strong></span>
                 <input id="slider-boids-m" type="range" min="1" max="30" step="1" value="7" />
               </label>
-              <label class="slider-row" title="Boid cruising/max speed in ev_quant units q per step (0.0–15.0 q; 0 disables boids velocity)">
+              <label class="slider-row" title="Boid cruising/max speed in ev_quant units q per step (0, or log-scaled 0.001–15.0 q; 0 disables boids velocity)">
                 <span>Speed <strong id="val-boids-speed">4.0 q</strong></span>
-                <input id="slider-boids-speed" type="range" min="0" max="15000" step="100" value="4000" />
+                <input id="slider-boids-speed" type="range" min="0" max="1000" step="1" value="865" />
               </label>
               <label class="slider-row" title="Reynolds alignment weight (match average velocity of M nearest topological neighbors)">
                 <span>Align <strong id="val-boids-align">1.00</strong></span>
@@ -354,14 +355,20 @@
                 <span>Star weld <strong id="val-harm-weld">0.200</strong></span>
                 <input id="slider-harm-weld" type="range" min="0" max="1000" step="5" value="200" />
               </label>
-              <label class="slider-row" title="Strictly 1-ring Laplace diffusion between neighboring nodes inside the same !line sector [0, 1] (controlled by the 3 checkboxes below)">
+              <label class="slider-row" title="Strictly 1-ring Laplace diffusion for along contour &amp; free nodes [0, 1]">
                 <span>Interior Laplace <strong id="val-harm-laplace">0.150</strong></span>
                 <input id="slider-harm-laplace" type="range" min="0" max="1000" step="5" value="150" />
               </label>
               <div class="check-grid">
                 <label title="Contour nodes diffuse along their e->line() contour banks (never crossing contours)"><input id="cb-harm-lap-along" type="checkbox" checked /> along contour</label>
-                <label title="Contour nodes also diffuse along their !e->line() interior rays"><input id="cb-harm-lap-inner" type="checkbox" checked /> contour &rarr; inner</label>
                 <label title="Free-floating nodes (0 e->line() edges) diffuse toward their 1-ring star neighbors"><input id="cb-harm-lap-free" type="checkbox" checked /> free nodes</label>
+              </div>
+              <label class="slider-row" title="Inner &rarr; contour Laplace diffusion along !e->line() support edges [0, 1] (pulls contour nodes toward interior neighbors)">
+                <span>Inner &rarr; contour <strong id="val-harm-lap-inner">0.000</strong></span>
+                <input id="slider-harm-lap-inner" type="range" min="0" max="1000" step="1" value="0" />
+              </label>
+              <div class="check-grid">
+                <label title="Contrast sectors mode: Inner &rarr; contour pulls toward the area-weighted mean of all OTHER color sectors at the opposite node e->j->n (skipping opposite nodes with no e->line())"><input id="cb-harm-lap-contrast" type="checkbox" /> contrast sectors</label>
               </div>
               <label class="select-row" title="Neighbor weighting for Interior Laplace: Mean Value (Floater, strictly positive &amp; exact linear precision on non-Delaunay stars), Cotangent (2D Meyer et al.), Beltrami 5D (Desbrun et al. 2000 surface-area minimization using Color z-scale), or Area">
                 <span>Laplace weight</span>

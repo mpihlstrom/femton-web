@@ -48,7 +48,8 @@ export interface FemtonConfig {
     harmonic_star_weld?: number;
     harmonic_laplace?: number;
     harmonic_laplace_along?: boolean;
-    harmonic_laplace_inner?: boolean;
+    harmonic_laplace_inner?: number | boolean;
+    harmonic_laplace_contrast?: boolean;
     harmonic_laplace_free?: boolean;
     harmonic_laplace_weight?: 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area';
     harmonic_color?: boolean;
@@ -112,6 +113,7 @@ export interface FemtonConfig {
     boids_tie_mode?: 'velocity' | 'consensus' | 'shortest';
     boids_bfs?: boolean;
     boids_bfs_weight?: number;
+    boids_bfs_vel?: boolean;
     boids_zero_mean?: boolean;
     // Legacy Boids-specific aliases (unified into triangulation.process / delaunay_mode)
     boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
@@ -297,6 +299,27 @@ export function fmtSignedContrast(v: number): string {
   const a = Math.abs(v);
   if (a < 0.01) return v.toFixed(4);
   return v.toFixed(3);
+}
+
+// Boids cruising speed: slider 0 = 0, 1..1000 = log-spaced 0.001 q .. 15.0 q
+export function expBoidsSpeed(sliderVal: number): number {
+  if (sliderVal <= 0) return 0.0;
+  const u = (sliderVal - 1) / 999.0;
+  return 0.001 * Math.pow(15000.0, u);
+}
+
+export function invBoidsSpeed(v: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  const clamped = Math.max(0.001, Math.min(15.0, v));
+  const u = Math.log(clamped / 0.001) / Math.log(15000.0);
+  return Math.max(1, Math.min(1000, Math.round(1 + u * 999)));
+}
+
+export function fmtBoidsSpeed(v: number): string {
+  if (v <= 0) return '0 q';
+  if (v < 0.1) return `${v.toFixed(3)} q`;
+  if (v < 1.0) return `${v.toFixed(2)} q`;
+  return `${v.toFixed(1)} q`;
 }
 
 // --- Enum / string conversions ---

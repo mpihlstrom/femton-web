@@ -120,8 +120,9 @@ struct Complex {
     int line_blend_split_2;
     double harmonic_contrast; // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
     double harmonic_star_weld;// [0, 1]  angle/area-weighted convex smoothing across !e->line() star wedges
-    double harmonic_laplace;  // [0, 1]  1-ring Laplace diffusion within same !line sector
-    int harmonic_laplace_mask;// bitmask: 1=along contour, 2=contour->inner, 4=free nodes (default 7)
+    double harmonic_laplace;       // [0, 1]  1-ring Laplace diffusion (along contour & free nodes)
+    double harmonic_laplace_inner; // [0, 1]  inner -> contour Laplace diffusion along !e->line() support edges
+    int harmonic_laplace_mask;     // bitmask: 1=along contour, 4=free nodes, 8=contrast sectors (default 5)
     int harmonic_laplace_weight; // 0 = Mean Value (Floater), 1 = Cotangent (2D), 2 = Beltrami 5D, 3 = Area
     int harmonic_weight_mode; // 0 = Angle, 1 = Area
     int harmonic_contrast_mode; // 0 = Sector (uniform), 1 = cos(Δφ) (90° cutoff), 2 = cos(Δφ/2) (180° cutoff)
@@ -139,6 +140,7 @@ struct Complex {
     int boids_tie_mode; // 0 = FOV along n->v, 1 = consensus with mean candidate direction, 2 = shortest Euclidean distance
     bool boids_bfs;
     double boids_bfs_weight; // [0, 10] scaling factor for BFS kinetic contribution in Boids mode
+    bool boids_bfs_vel;      // slowly blend n->v toward the node's BFS displacement (keeps direction field alive)
     bool boids_zero_mean;
     bool boids_vel_initialized;
     int iteration_count;

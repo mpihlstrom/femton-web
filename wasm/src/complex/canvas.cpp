@@ -1719,6 +1719,17 @@ void Complex::automata_boids() {
             }
         }
 
+        if (boids_bfs_vel && v_bfs.dot() > 1e-12) {
+            const double v_ref = std::max(0.1, boids_speed) * ev_quant;
+            const double alpha = 0.08;
+            Vec2 v_target = v_bfs.unit0() * v_ref;
+            if (new_vel[u].dot() > 1e-12) {
+                new_vel[u] = new_vel[u] * (1.0 - alpha) + v_target * alpha;
+            } else {
+                new_vel[u] = v_target;
+            }
+        }
+
         raw_moves.emplace_back(n, v_boids + v_bfs);
     }
 
@@ -2000,10 +2011,17 @@ void Complex::apply_line_color_rule() {
 }
 
 void Complex::apply_harmonic_star_color_rule() {
-    const double c_contrast = std::max(-1.0, std::min(1.0, harmonic_contrast));
-    const double c_weld     = std::max(0.0,  std::min(1.0, harmonic_star_weld));
-    const double c_lap      = std::max(0.0,  std::min(1.0, harmonic_laplace));
-    if (c_contrast == 0.0 && c_weld == 0.0 && c_lap == 0.0) return;
+    const double c_contrast  = std::max(-1.0, std::min(1.0, harmonic_contrast));
+    const double c_weld      = std::max(0.0,  std::min(1.0, harmonic_star_weld));
+    const double c_lap       = std::max(0.0,  std::min(1.0, harmonic_laplace));
+    const double c_lap_inner = std::max(0.0,  std::min(1.0, harmonic_laplace_inner));
+    const int lap_mask       = harmonic_laplace_mask & 15;
+    const bool lap_along     = (c_lap > 0.0) && ((lap_mask & 1) != 0);
+    const bool lap_free      = (c_lap > 0.0) && ((lap_mask & 4) != 0);
+    const bool lap_inner     = (c_lap_inner > 0.0);
+    const bool lap_inner_contrast = lap_inner && ((lap_mask & 8) != 0);
+    const bool any_lap       = lap_along || lap_free || lap_inner;
+    if (c_contrast == 0.0 && c_weld == 0.0 && !any_lap) return;
 
     const double PI = 3.14159265358979323846;
     const double mixlen = std::max(0.1, mix_q) * ev_quant;
@@ -2067,6 +2085,8 @@ void Complex::apply_harmonic_star_color_rule() {
         double base0 = 0.0, base1 = 0.0, base2 = 0.0;
         double c0 = 0.0, c1 = 0.0, c2 = 0.0, a = 0.0;
         int sector_id = -1;
+        int opp_idx = -1;
+        bool touched = false;
         bool clamp_left = false;
         bool clamp_right = false;
     };
@@ -2075,10 +2095,25 @@ void Complex::apply_harmonic_star_color_rule() {
     delta_list.clear();
     int next_sector_id = 0;
 
+    auto ensure_base_idx = [&](Edge* e) -> int {
+        if (e->scratch_stamp == dstamp) return e->scratch_idx;
+        int id = (int)delta_list.size();
+        e->scratch_stamp = dstamp;
+        e->scratch_idx = id;
+        SpaceDelta sd;
+        sd.e = e;
+        sd.touched = false;
+        e->c.to_space(sd.base0, sd.base1, sd.base2);
+        delta_list.push_back(sd);
+        return id;
+    };
+
     auto get_delta_idx = [&](Edge* e, int sid) -> int {
         if (e->scratch_stamp == dstamp) {
-            if (delta_list[e->scratch_idx].sector_id < 0 && sid >= 0) {
-                delta_list[e->scratch_idx].sector_id = sid;
+            SpaceDelta& sd = delta_list[e->scratch_idx];
+            sd.touched = true;
+            if (sd.sector_id < 0 && sid >= 0) {
+                sd.sector_id = sid;
             }
             return e->scratch_idx;
         }
@@ -2088,6 +2123,7 @@ void Complex::apply_harmonic_star_color_rule() {
         SpaceDelta sd;
         sd.e = e;
         sd.sector_id = sid;
+        sd.touched = true;
         e->c.to_space(sd.base0, sd.base1, sd.base2);
         delta_list.push_back(sd);
         return id;
@@ -2102,6 +2138,21 @@ void Complex::apply_harmonic_star_color_rule() {
         }
     };
 
+    struct OppColor {
+        double c0 = 0.0, c1 = 0.0, c2 = 0.0, a = 0.0;
+    };
+    static std::vector<OppColor> opp_colors;
+    opp_colors.clear();
+
+    auto read_opp = [&](Edge const* h, double& o0, double& o1, double& o2, double& oa) -> bool {
+        if (!h || h->scratch_stamp != dstamp) return false;
+        int oi = delta_list[h->scratch_idx].opp_idx;
+        if (oi < 0) return false;
+        OppColor const& oc = opp_colors[oi];
+        o0 = oc.c0; o1 = oc.c1; o2 = oc.c2; oa = oc.a;
+        return true;
+    };
+
     // Per-star reusable scratch buffers (stack fast path for deg <= 32)
     static std::vector<Edge*>   heap_star;
     static std::vector<uint8_t> heap_valid;
@@ -2114,6 +2165,199 @@ void Complex::apply_harmonic_star_color_rule() {
     static std::vector<double>  sec_w, sec_c0, sec_c1, sec_c2, sec_ca;
     static std::vector<double>  sec_d0, sec_d1, sec_d2, sec_da;
     static std::vector<int>     sec_cnt;
+
+    // Optional pre-pass for contrast-sector mode on inner -> contour:
+    // For every node B that has at least one e->line() edge, partition B's star into
+    // !line sectors (splitting 1-line tips at pi into 2 banks) and store, for each wedge h at B,
+    // the area-weighted mean color of all OTHER sectors at B. Nodes without any line() are skipped.
+    if (lap_inner_contrast) {
+        static std::vector<int> sec_opp_idx;
+        for (Node* b : orig_nodes) {
+            if (b->invalid()) continue;
+
+            Edge* b_stack_star[32];
+            heap_star.clear();
+            int b_deg = 0;
+            for (auto e : *b) {
+                if (b_deg < 32) {
+                    b_stack_star[b_deg++] = e;
+                } else {
+                    if (heap_star.empty()) heap_star.assign(b_stack_star, b_stack_star + 32);
+                    heap_star.push_back(e);
+                    ++b_deg;
+                }
+            }
+            if (b_deg < 2) continue;
+            Edge** b_star = heap_star.empty() ? b_stack_star : heap_star.data();
+
+            uint8_t b_stack_valid[32], b_stack_isline[32];
+            double b_stack_area[32], b_stack_theta[32];
+            int b_stack_sec[32];
+            uint8_t* b_valid  = b_stack_valid;
+            uint8_t* b_isline = b_stack_isline;
+            double* b_area    = b_stack_area;
+            double* b_theta   = b_stack_theta;
+            int* b_sec        = b_stack_sec;
+            if (b_deg > 32) {
+                heap_valid.resize(b_deg);
+                heap_isline.resize(b_deg);
+                heap_wstar.resize(b_deg);
+                heap_theta.resize(b_deg);
+                heap_sec.resize(b_deg);
+                b_valid  = heap_valid.data();
+                b_isline = heap_isline.data();
+                b_area   = heap_wstar.data();
+                b_theta  = heap_theta.data();
+                b_sec    = heap_sec.data();
+            }
+
+            int line_cnt = 0;
+            for (int i = 0; i < b_deg; ++i) {
+                Edge* e = b_star[i];
+                if (!e || !e->t || e->t->invalid() || epadding(e)) {
+                    b_valid[i] = 0;
+                    b_isline[i] = 0;
+                    continue;
+                }
+                b_valid[i] = 1;
+                if (e->j && !jpadding(e) && e->line()) {
+                    b_isline[i] = 1;
+                    ++line_cnt;
+                } else {
+                    b_isline[i] = 0;
+                }
+            }
+            if (line_cnt == 0) continue;
+
+            int b_first_break = -1;
+            int b_break_count = 0;
+            for (int i = 0; i < b_deg; ++i) {
+                b_sec[i] = -1;
+                int pm = (i - 1 + b_deg) % b_deg;
+                bool brk = !b_valid[i] || !b_valid[pm] || b_isline[i];
+                if (brk) {
+                    ++b_break_count;
+                    if (b_first_break < 0 && b_valid[i]) b_first_break = i;
+                }
+            }
+            if (b_first_break < 0) continue;
+
+            for (int i = 0; i < b_deg; ++i) {
+                if (!b_valid[i]) {
+                    b_area[i] = 0.0;
+                    b_theta[i] = 0.0;
+                    continue;
+                }
+                Edge* e = b_star[i];
+                Vec2 ab = Vec2(edge_vec_i(e));
+                Vec2 ca = Vec2(edge_vec_i(e->prv));
+                Vec2 ac(-ca.x, -ca.y);
+                double area2 = ab.x * ac.y - ab.y * ac.x;
+                b_area[i] = std::max(1e-6, 0.5 * std::fabs(area2));
+                if (b_break_count == 1) {
+                    double lab = ab.l2();
+                    double lac = ac.l2();
+                    if (lab > 1e-12 && lac > 1e-12) {
+                        double inv = 1.0 / (lab * lac);
+                        double sin_t = std::max(0.0, area2 * inv);
+                        double cos_t = (ab.x * ac.x + ab.y * ac.y) * inv;
+                        b_theta[i] = std::atan2(sin_t, cos_t);
+                    } else {
+                        b_theta[i] = 0.0;
+                    }
+                } else {
+                    b_theta[i] = 0.0;
+                }
+            }
+
+            int num_b_sec = 0;
+            int pos = 0;
+            while (pos < b_deg) {
+                int idx0 = (b_first_break + pos) % b_deg;
+                if (!b_valid[idx0]) { ++pos; continue; }
+                heap_run.clear();
+                heap_run.push_back(idx0);
+                ++pos;
+                while (pos < b_deg) {
+                    int idx = (b_first_break + pos) % b_deg;
+                    if (!b_valid[idx] || b_isline[idx]) break;
+                    heap_run.push_back(idx);
+                    ++pos;
+                }
+                int L = (int)heap_run.size();
+                if (b_break_count == 1 && L == b_deg && L >= 2) {
+                    double acc = 0.0;
+                    int split_at = 0;
+                    while (split_at < L && (acc + 0.5 * b_theta[heap_run[split_at]]) < PI) {
+                        acc += b_theta[heap_run[split_at]];
+                        ++split_at;
+                    }
+                    if (split_at > 0 && split_at < L) {
+                        int sa = num_b_sec++;
+                        int sb = num_b_sec++;
+                        for (int m = 0; m < split_at; ++m) b_sec[heap_run[m]] = sa;
+                        for (int m = split_at; m < L; ++m) b_sec[heap_run[m]] = sb;
+                    } else {
+                        int s = num_b_sec++;
+                        for (int m = 0; m < L; ++m) b_sec[heap_run[m]] = s;
+                    }
+                } else {
+                    int s = num_b_sec++;
+                    for (int m = 0; m < L; ++m) b_sec[heap_run[m]] = s;
+                }
+            }
+            if (num_b_sec < 2) continue;
+
+            sec_w.assign(num_b_sec, 0.0);
+            sec_c0.assign(num_b_sec, 0.0);
+            sec_c1.assign(num_b_sec, 0.0);
+            sec_c2.assign(num_b_sec, 0.0);
+            sec_ca.assign(num_b_sec, 0.0);
+            double tot_w = 0.0, tot_c0 = 0.0, tot_c1 = 0.0, tot_c2 = 0.0, tot_ca = 0.0;
+
+            for (int i = 0; i < b_deg; ++i) {
+                int s = b_sec[i];
+                if (s < 0 || !b_valid[i]) continue;
+                int didx = ensure_base_idx(b_star[i]);
+                SpaceDelta const& sd = delta_list[didx];
+                double w = b_area[i];
+                sec_w[s]  += w;
+                sec_c0[s] += w * sd.base0;
+                sec_c1[s] += w * sd.base1;
+                sec_c2[s] += w * sd.base2;
+                sec_ca[s] += w * b_star[i]->c.a;
+                tot_w  += w;
+                tot_c0 += w * sd.base0;
+                tot_c1 += w * sd.base1;
+                tot_c2 += w * sd.base2;
+                tot_ca += w * b_star[i]->c.a;
+            }
+
+            sec_opp_idx.assign(num_b_sec, -1);
+            for (int s = 0; s < num_b_sec; ++s) {
+                double ow = tot_w - sec_w[s];
+                if (ow > 1e-12) {
+                    double inv = 1.0 / ow;
+                    sec_opp_idx[s] = (int)opp_colors.size();
+                    opp_colors.push_back({
+                        (tot_c0 - sec_c0[s]) * inv,
+                        (tot_c1 - sec_c1[s]) * inv,
+                        (tot_c2 - sec_c2[s]) * inv,
+                        (tot_ca - sec_ca[s]) * inv
+                    });
+                }
+            }
+
+            for (int i = 0; i < b_deg; ++i) {
+                int s = b_sec[i];
+                if (s < 0 || !b_valid[i]) continue;
+                int oi = sec_opp_idx[s];
+                if (oi >= 0) {
+                    delta_list[b_star[i]->scratch_idx].opp_idx = oi;
+                }
+            }
+        }
+    }
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
@@ -2203,7 +2447,7 @@ void Complex::apply_harmonic_star_color_rule() {
             double tri_area = 0.5 * abs_area2;
             w_star[i] = (harmonic_weight_mode == 1) ? std::max(1e-6, tri_area) : std::max(1e-6, theta[i]);
 
-            if (c_lap > 0.0 && (harmonic_laplace_mask & 7) != 0) {
+            if (any_lap) {
                 if (harmonic_laplace_weight == 0) {
                     // Mean Value Coordinates (Floater 2003): tan(theta/2) / |edge|, strictly positive & exact linear precision
                     double th_safe = std::min(theta[i], PI - 1e-6);
@@ -2510,15 +2754,13 @@ void Complex::apply_harmonic_star_color_rule() {
         }
 
         // --- Term 3: Interior Laplace (strictly 1-ring diffusion within each !line sector) ---
-        // Controlled by harmonic_laplace_mask:
-        //   bit 0 (1): along contour   — contour nodes diffuse along their e->line() contour banks
-        //   bit 1 (2): contour->inner  — contour nodes also diffuse along !e->line() interior rays
-        //   bit 2 (4): free nodes      — free-floating nodes (0 contour lines) diffuse toward 1-ring neighbors
-        const int lap_mask = harmonic_laplace_mask & 7;
-        const bool lap_along = (lap_mask & 1) != 0;
-        const bool lap_inner = (lap_mask & 2) != 0;
-        const bool lap_free  = (lap_mask & 4) != 0;
-        if (c_lap > 0.0 && lap_mask != 0) {
+        // Controlled by:
+        //   harmonic_laplace       (0..1): along contour (mask bit 0) & free nodes (mask bit 2)
+        //   harmonic_laplace_inner (0..1): inner -> contour along !e->line() support edges
+        //   mask bit 3 (8): contrast sectors mode — inner -> contour pulls toward the area-weighted
+        //                   mean of all OTHER color sectors at the opposite node e->j->n
+        //                   (skipping opposite nodes with no e->line() edges).
+        if (any_lap) {
             if (break_count == 0) {
                 if (lap_free) {
                     // Pure interior node: single closed 1-ring sector (cot_ab/cot_ca hold pre-scaled half-weights)
@@ -2585,43 +2827,60 @@ void Complex::apply_harmonic_star_color_rule() {
             } else if (first_break >= 0 && (lap_along || lap_inner)) {
                 auto apply_open_sector = [&](int const* r, int L) {
                     if (L <= 0) return;
-                    double num0 = 0.0, num1 = 0.0, num2 = 0.0, numA = 0.0, den = 0.0;
+                    double num_a0 = 0.0, num_a1 = 0.0, num_a2 = 0.0, num_aA = 0.0, den_a = 0.0;
+                    double num_i0 = 0.0, num_i1 = 0.0, num_i2 = 0.0, num_iA = 0.0, den_i = 0.0;
 
                     // Start boundary ray r[0] (strictly inside triangle T_{r[0]})
                     {
                         int k0 = r[0];
                         bool is_contour_ray = (is_line[k0] != 0);
-                        bool use_ray = is_contour_ray ? lap_along : lap_inner;
-                        if (use_ray) {
+                        if (is_contour_ray && lap_along) {
                             Edge* e_nxt = star[k0]->nxt;
                             if (e_nxt && e_nxt->t && !e_nxt->t->invalid()) {
                                 double b0, b1, b2;
                                 read_base(e_nxt, b0, b1, b2);
-                                double w0;
-                                if (is_contour_ray && !lap_inner) {
-                                    double l2 = Vec2(edge_vec_i(star[k0])).dot();
-                                    if (harmonic_laplace_weight == 2) {
-                                        const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                                        const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
-                                        double dc0 = b0 - s0[k0], dc1 = b1 - s1[k0], dc2 = b2 - s2[k0];
-                                        l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
-                                    }
-                                    w0 = 1.0 / std::max(1.0, std::sqrt(l2));
-                                } else {
-                                    w0 = std::max(0.0, cot_ab[k0]);
+                                double l2 = Vec2(edge_vec_i(star[k0])).dot();
+                                if (harmonic_laplace_weight == 2) {
+                                    const double zscale = std::max(0.01, color_z_q) * ev_quant;
+                                    const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
+                                    double dc0 = b0 - s0[k0], dc1 = b1 - s1[k0], dc2 = b2 - s2[k0];
+                                    l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
                                 }
+                                double w0 = 1.0 / std::max(1.0, std::sqrt(l2));
                                 if (w0 > 1e-12) {
-                                    num0 += w0 * (b0 - s0[k0]);
-                                    num1 += w0 * (b1 - s1[k0]);
-                                    num2 += w0 * (b2 - s2[k0]);
-                                    numA += w0 * (e_nxt->c.a - star[k0]->c.a);
-                                    den  += w0;
+                                    num_a0 += w0 * (b0 - s0[k0]);
+                                    num_a1 += w0 * (b1 - s1[k0]);
+                                    num_a2 += w0 * (b2 - s2[k0]);
+                                    num_aA += w0 * (e_nxt->c.a - star[k0]->c.a);
+                                    den_a  += w0;
+                                }
+                            }
+                        } else if (!is_contour_ray && lap_inner) {
+                            Edge* e_nxt = star[k0]->nxt;
+                            if (e_nxt && e_nxt->t && !e_nxt->t->invalid()) {
+                                double w0 = std::max(0.0, cot_ab[k0]);
+                                if (w0 > 1e-12) {
+                                    double b0, b1, b2, ba;
+                                    bool ok = true;
+                                    if (lap_inner_contrast) {
+                                        ok = read_opp(e_nxt, b0, b1, b2, ba);
+                                    } else {
+                                        read_base(e_nxt, b0, b1, b2);
+                                        ba = e_nxt->c.a;
+                                    }
+                                    if (ok) {
+                                        num_i0 += w0 * (b0 - s0[k0]);
+                                        num_i1 += w0 * (b1 - s1[k0]);
+                                        num_i2 += w0 * (b2 - s2[k0]);
+                                        num_iA += w0 * (ba - star[k0]->c.a);
+                                        den_i  += w0;
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Interior rays between adjacent sector wedges r[m-1] and r[m] (!e->line())
+                    // Interior support rays between adjacent sector wedges r[m-1] and r[m] (!e->line())
                     if (lap_inner) {
                         for (int m = 1; m < L; ++m) {
                             int km = r[m - 1];
@@ -2631,22 +2890,49 @@ void Complex::apply_harmonic_star_color_rule() {
                             Edge* e_nxt = star[k]->nxt;
                             Edge* e_j   = star[k]->j;
                             if (!e_nxt || !e_nxt->t || e_nxt->t->invalid()) continue;
-                            double b0, b1, b2;
-                            read_base(e_nxt, b0, b1, b2);
-                            if (e_j && e_j->t && !e_j->t->invalid() && !epadding(e_j)) {
-                                double j0, j1, j2;
-                                read_base(e_j, j0, j1, j2);
-                                num0 += 0.5 * wm * ((b0 - s0[k]) + (j0 - s0[km]));
-                                num1 += 0.5 * wm * ((b1 - s1[k]) + (j1 - s1[km]));
-                                num2 += 0.5 * wm * ((b2 - s2[k]) + (j2 - s2[km]));
-                                numA += 0.5 * wm * ((e_nxt->c.a - star[k]->c.a) + (e_j->c.a - star[km]->c.a));
+                            bool j_ok = (e_j && e_j->t && !e_j->t->invalid() && !epadding(e_j));
+                            if (lap_inner_contrast) {
+                                double b0, b1, b2, ba;
+                                double j0, j1, j2, ja;
+                                bool has_b = read_opp(e_nxt, b0, b1, b2, ba);
+                                bool has_j = j_ok && read_opp(e_j, j0, j1, j2, ja);
+                                if (has_b && has_j) {
+                                    num_i0 += 0.5 * wm * ((b0 - s0[k]) + (j0 - s0[km]));
+                                    num_i1 += 0.5 * wm * ((b1 - s1[k]) + (j1 - s1[km]));
+                                    num_i2 += 0.5 * wm * ((b2 - s2[k]) + (j2 - s2[km]));
+                                    num_iA += 0.5 * wm * ((ba - star[k]->c.a) + (ja - star[km]->c.a));
+                                    den_i  += wm;
+                                } else if (has_j) {
+                                    num_i0 += wm * (j0 - s0[km]);
+                                    num_i1 += wm * (j1 - s1[km]);
+                                    num_i2 += wm * (j2 - s2[km]);
+                                    num_iA += wm * (ja - star[km]->c.a);
+                                    den_i  += wm;
+                                } else if (has_b) {
+                                    num_i0 += wm * (b0 - s0[k]);
+                                    num_i1 += wm * (b1 - s1[k]);
+                                    num_i2 += wm * (b2 - s2[k]);
+                                    num_iA += wm * (ba - star[k]->c.a);
+                                    den_i  += wm;
+                                }
                             } else {
-                                num0 += wm * (b0 - s0[k]);
-                                num1 += wm * (b1 - s1[k]);
-                                num2 += wm * (b2 - s2[k]);
-                                numA += wm * (e_nxt->c.a - star[k]->c.a);
+                                double b0, b1, b2;
+                                read_base(e_nxt, b0, b1, b2);
+                                if (j_ok) {
+                                    double j0, j1, j2;
+                                    read_base(e_j, j0, j1, j2);
+                                    num_i0 += 0.5 * wm * ((b0 - s0[k]) + (j0 - s0[km]));
+                                    num_i1 += 0.5 * wm * ((b1 - s1[k]) + (j1 - s1[km]));
+                                    num_i2 += 0.5 * wm * ((b2 - s2[k]) + (j2 - s2[km]));
+                                    num_iA += 0.5 * wm * ((e_nxt->c.a - star[k]->c.a) + (e_j->c.a - star[km]->c.a));
+                                } else {
+                                    num_i0 += wm * (b0 - s0[k]);
+                                    num_i1 += wm * (b1 - s1[k]);
+                                    num_i2 += wm * (b2 - s2[k]);
+                                    num_iA += wm * (e_nxt->c.a - star[k]->c.a);
+                                }
+                                den_i += wm;
                             }
-                            den += wm;
                         }
                     }
 
@@ -2655,42 +2941,66 @@ void Complex::apply_harmonic_star_color_rule() {
                         int kL = r[L - 1];
                         int next_ray = (kL + 1) % deg;
                         bool is_contour_ray = (is_line[next_ray] != 0);
-                        bool use_ray = is_contour_ray ? lap_along : lap_inner;
-                        if (use_ray) {
+                        if (is_contour_ray && lap_along) {
                             Edge* e_prv = star[kL]->prv;
                             if (e_prv && e_prv->t && !e_prv->t->invalid()) {
                                 double b0, b1, b2;
                                 read_base(e_prv, b0, b1, b2);
-                                double wL;
-                                if (is_contour_ray && !lap_inner) {
-                                    double l2 = Vec2(edge_vec_i(e_prv)).dot();
-                                    if (harmonic_laplace_weight == 2) {
-                                        const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                                        const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
-                                        double dc0 = b0 - s0[kL], dc1 = b1 - s1[kL], dc2 = b2 - s2[kL];
-                                        l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
-                                    }
-                                    wL = 1.0 / std::max(1.0, std::sqrt(l2));
-                                } else {
-                                    wL = std::max(0.0, cot_ca[kL]);
+                                double l2 = Vec2(edge_vec_i(e_prv)).dot();
+                                if (harmonic_laplace_weight == 2) {
+                                    const double zscale = std::max(0.01, color_z_q) * ev_quant;
+                                    const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
+                                    double dc0 = b0 - s0[kL], dc1 = b1 - s1[kL], dc2 = b2 - s2[kL];
+                                    l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
                                 }
+                                double wL = 1.0 / std::max(1.0, std::sqrt(l2));
                                 if (wL > 1e-12) {
-                                    num0 += wL * (b0 - s0[kL]);
-                                    num1 += wL * (b1 - s1[kL]);
-                                    num2 += wL * (b2 - s2[kL]);
-                                    numA += wL * (e_prv->c.a - star[kL]->c.a);
-                                    den  += wL;
+                                    num_a0 += wL * (b0 - s0[kL]);
+                                    num_a1 += wL * (b1 - s1[kL]);
+                                    num_a2 += wL * (b2 - s2[kL]);
+                                    num_aA += wL * (e_prv->c.a - star[kL]->c.a);
+                                    den_a  += wL;
+                                }
+                            }
+                        } else if (!is_contour_ray && lap_inner) {
+                            Edge* e_prv = star[kL]->prv;
+                            if (e_prv && e_prv->t && !e_prv->t->invalid()) {
+                                double wL = std::max(0.0, cot_ca[kL]);
+                                if (wL > 1e-12) {
+                                    double b0, b1, b2, ba;
+                                    bool ok = true;
+                                    if (lap_inner_contrast) {
+                                        ok = read_opp(e_prv, b0, b1, b2, ba);
+                                    } else {
+                                        read_base(e_prv, b0, b1, b2);
+                                        ba = e_prv->c.a;
+                                    }
+                                    if (ok) {
+                                        num_i0 += wL * (b0 - s0[kL]);
+                                        num_i1 += wL * (b1 - s1[kL]);
+                                        num_i2 += wL * (b2 - s2[kL]);
+                                        num_iA += wL * (ba - star[kL]->c.a);
+                                        den_i  += wL;
+                                    }
                                 }
                             }
                         }
                     }
 
-                    if (den > 1e-12) {
-                        double sc = (0.5 * c_lap) / den;
+                    if (den_a > 1e-12 || den_i > 1e-12) {
+                        double d0 = 0.0, d1 = 0.0, d2 = 0.0, dA = 0.0;
+                        if (den_a > 1e-12) {
+                            double sc_a = (0.5 * c_lap) / den_a;
+                            d0 += num_a0 * sc_a; d1 += num_a1 * sc_a; d2 += num_a2 * sc_a; dA += num_aA * sc_a;
+                        }
+                        if (den_i > 1e-12) {
+                            double sc_i = (0.5 * c_lap_inner) / den_i;
+                            d0 += num_i0 * sc_i; d1 += num_i1 * sc_i; d2 += num_i2 * sc_i; dA += num_iA * sc_i;
+                        }
                         for (int m = 0; m < L; ++m) {
                             int idx = get_delta_idx(star[r[m]], wedge_sec[r[m]]);
                             SpaceDelta& dk = delta_list[idx];
-                            dk.c0 += num0 * sc; dk.c1 += num1 * sc; dk.c2 += num2 * sc; dk.a += numA * sc;
+                            dk.c0 += d0; dk.c1 += d1; dk.c2 += d2; dk.a += dA;
                         }
                     }
                 };
@@ -2768,6 +3078,7 @@ void Complex::apply_harmonic_star_color_rule() {
         };
 
         for (auto& sd : delta_list) {
+            if (!sd.touched) continue;
             Edge* e = sd.e;
             if (!e || !e->t || e->t->invalid()) continue;
             double t_max = 1.0;
@@ -2796,6 +3107,7 @@ void Complex::apply_harmonic_star_color_rule() {
     }
 
     for (auto const& sd : delta_list) {
+        if (!sd.touched) continue;
         Edge* e = sd.e;
         if (!e || !e->t || e->t->invalid()) continue;
         double nx = sd.base0 + sd.c0;

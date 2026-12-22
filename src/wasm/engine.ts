@@ -141,6 +141,8 @@ interface FemtonWasmModule {
   _femton_get_harmonic_star_weld(): number;
   _femton_set_harmonic_laplace(v: number): void;
   _femton_get_harmonic_laplace(): number;
+  _femton_set_harmonic_laplace_inner(v: number): void;
+  _femton_get_harmonic_laplace_inner(): number;
   _femton_set_harmonic_laplace_mask(mask: number): void;
   _femton_get_harmonic_laplace_mask(): number;
   _femton_set_harmonic_laplace_weight(mode: number): void;
@@ -184,6 +186,8 @@ interface FemtonWasmModule {
   _femton_get_boids_bfs(): number;
   _femton_set_boids_bfs_weight(v: number): void;
   _femton_get_boids_bfs_weight(): number;
+  _femton_set_boids_bfs_vel(enabled: number): void;
+  _femton_get_boids_bfs_vel(): number;
   _femton_set_boids_zero_mean(enabled: number): void;
   _femton_get_boids_zero_mean(): number;
   _femton_purge(): void;
@@ -613,12 +617,20 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_laplace();
   }
 
+  setHarmonicLaplaceInner(v: number): void {
+    this.mod._femton_set_harmonic_laplace_inner(v);
+  }
+
+  getHarmonicLaplaceInner(): number {
+    return this.mod._femton_get_harmonic_laplace_inner();
+  }
+
   setHarmonicLaplaceMask(mask: number): void {
-    this.mod._femton_set_harmonic_laplace_mask(mask & 7);
+    this.mod._femton_set_harmonic_laplace_mask(mask & 15);
   }
 
   getHarmonicLaplaceMask(): number {
-    return this.mod._femton_get_harmonic_laplace_mask() & 7;
+    return this.mod._femton_get_harmonic_laplace_mask() & 15;
   }
 
   setHarmonicLaplaceWeight(mode: 0 | 1 | 2 | 3): void {
@@ -785,6 +797,14 @@ export class FemtonEngine {
 
   getBoidsBfsWeight(): number {
     return this.mod._femton_get_boids_bfs_weight();
+  }
+
+  setBoidsBfsVel(enabled: boolean): void {
+    this.mod._femton_set_boids_bfs_vel(enabled ? 1 : 0);
+  }
+
+  getBoidsBfsVel(): boolean {
+    return this.mod._femton_get_boids_bfs_vel() !== 0;
   }
 
   setBoidsZeroMean(enabled: boolean): void {
