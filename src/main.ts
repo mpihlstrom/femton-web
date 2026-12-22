@@ -30,6 +30,7 @@ import {
   fmtMinEdge,
   fmtRefractCos,
   fmtSignedContrast,
+  harmonicContrastLenModeToString,
   harmonicContrastModeToString,
   harmonicLaplaceWeightToString,
   harmonicWeightToString,
@@ -54,6 +55,7 @@ import {
   parseColorMode,
   parseColorSpace,
   parseDelaunayMode,
+  parseHarmonicContrastLenMode,
   parseHarmonicContrastMode,
   parseHarmonicLaplaceWeight,
   parseHarmonicWeight,
@@ -130,6 +132,7 @@ async function boot() {
   const sliderRefractLen = document.getElementById('slider-refract-len') as HTMLInputElement;
   const valRefractLen = document.getElementById('val-refract-len') as HTMLElement;
   const cbLineNormal = document.getElementById('cb-line-normal') as HTMLInputElement;
+  const cbNormSplit = document.getElementById('cb-norm-split') as HTMLInputElement;
   const rowRefractCos = document.getElementById('row-refract-cos') as HTMLElement;
   const sliderRefractCos = document.getElementById('slider-refract-cos') as HTMLInputElement;
   const valRefractCos = document.getElementById('val-refract-cos') as HTMLElement;
@@ -192,6 +195,9 @@ async function boot() {
   const colorRuleHarmonic = document.getElementById('color-rule-harmonic') as HTMLElement;
   const sliderHarmContrast = document.getElementById('slider-harm-contrast') as HTMLInputElement;
   const valHarmContrast = document.getElementById('val-harm-contrast') as HTMLElement;
+  const sliderHarmContrastLen = document.getElementById('slider-harm-contrast-len') as HTMLInputElement;
+  const valHarmContrastLen = document.getElementById('val-harm-contrast-len') as HTMLElement;
+  const selectHarmContrastLenMode = document.getElementById('select-harm-contrast-len-mode') as HTMLSelectElement;
   const sliderHarmWeld = document.getElementById('slider-harm-weld') as HTMLInputElement;
   const valHarmWeld = document.getElementById('val-harm-weld') as HTMLElement;
   const sliderHarmLaplace = document.getElementById('slider-harm-laplace') as HTMLInputElement;
@@ -262,6 +268,9 @@ async function boot() {
     logPolarSectors: 1,
     logPolarRings: 1.0,
     logPolarTwist: 0,
+    tileTorus: false,
+    tileN: 2,
+    tileRhombus: false,
   };
 
   let autoIterate = false;
@@ -470,7 +479,7 @@ async function boot() {
     const availW = Math.max(200, rect.width - 24);
     const availH = Math.max(200, rect.height - 24);
     const cam = engine.getCamera();
-    const aspect = settings.projection === 'log_polar'
+    const aspect = (settings.projection === 'log_polar' || (settings.tileTorus && engine.isTorus()))
       ? 1.0
       : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0);
 
@@ -1354,6 +1363,22 @@ async function boot() {
   selectHarmContrastMode.addEventListener('change', syncHarmContrastMode);
   syncHarmContrastMode();
 
+  const syncHarmContrastLen = () => {
+    const v = Number(sliderHarmContrastLen.value) / 1000.0;
+    valHarmContrastLen.textContent = v.toFixed(3);
+    engine.setHarmonicContrastLen(v);
+  };
+  sliderHarmContrastLen.addEventListener('input', syncHarmContrastLen);
+  syncHarmContrastLen();
+
+  const syncHarmContrastLenMode = () => {
+    const raw = Number(selectHarmContrastLenMode.value);
+    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : raw === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+    engine.setHarmonicContrastLenMode(mode);
+  };
+  selectHarmContrastLenMode.addEventListener('change', syncHarmContrastLenMode);
+  syncHarmContrastLenMode();
+
   const syncAutoV3_1 = () => {
     const v = Number(sliderAutoV3_1.value) / 1000.0;
     valAutoV3_1.textContent = `${v.toFixed(2)} q`;
@@ -1463,11 +1488,14 @@ async function boot() {
 
   const syncLineNormal = (redraw: boolean) => {
     const on = Boolean(cbLineNormal?.checked);
+    const ns = Boolean(cbNormSplit?.checked);
     engine.setLineNormal(on);
-    if (rowRefractCos) rowRefractCos.hidden = !on;
+    engine.setNormSplit(ns);
+    if (rowRefractCos) rowRefractCos.hidden = !(on || ns);
     if (redraw) markDirty(true);
   };
   cbLineNormal?.addEventListener('change', () => syncLineNormal(true));
+  cbNormSplit?.addEventListener('change', () => syncLineNormal(true));
   syncLineNormal(false);
 
   const syncRefractCos = (redraw: boolean) => {
@@ -1659,6 +1687,13 @@ async function boot() {
 
   const btnProjPlanar = document.getElementById('proj-planar') as HTMLButtonElement;
   const btnProjLogPolar = document.getElementById('proj-log-polar') as HTMLButtonElement;
+  const planarTileControls = document.getElementById('planar-tile-controls') as HTMLDivElement;
+  const cbTileTorus = document.getElementById('cb-tile-torus') as HTMLInputElement;
+  const lblTileRhombus = document.getElementById('lbl-tile-rhombus') as HTMLLabelElement;
+  const cbTileRhombus = document.getElementById('cb-tile-rhombus') as HTMLInputElement;
+  const tileOptions = document.getElementById('tile-options') as HTMLDivElement;
+  const sliderTileN = document.getElementById('slider-tile-n') as HTMLInputElement;
+  const valTileN = document.getElementById('val-tile-n') as HTMLElement;
   const logPolarControls = document.getElementById('log-polar-controls') as HTMLDivElement;
   const sliderLpOctaves = document.getElementById('slider-lp-octaves') as HTMLInputElement;
   const valLpOctaves = document.getElementById('val-lp-octaves') as HTMLElement;
@@ -1681,6 +1716,13 @@ async function boot() {
     const isLp = settings.projection === 'log_polar';
     btnProjPlanar.classList.toggle('active', !isLp);
     btnProjLogPolar.classList.toggle('active', isLp);
+    planarTileControls.hidden = isLp;
+    cbTileTorus.checked = settings.tileTorus;
+    lblTileRhombus.hidden = !settings.tileTorus;
+    cbTileRhombus.checked = settings.tileRhombus;
+    tileOptions.hidden = !settings.tileTorus;
+    sliderTileN.value = String(settings.tileN);
+    valTileN.textContent = `${settings.tileN}×${settings.tileN}`;
     logPolarControls.hidden = !isLp;
     sliderLpOctaves.value = String(octaveTorusOctaves);
     valLpOctaves.textContent = fmtOctaves(octaveTorusOctaves);
@@ -1703,6 +1745,21 @@ async function boot() {
     settings.projection = 'log_polar';
     syncProjectionUI();
     resizeCanvas();
+    markDirty(false);
+  });
+  cbTileTorus.addEventListener('change', () => {
+    settings.tileTorus = cbTileTorus.checked;
+    syncProjectionUI();
+    resizeCanvas();
+    markDirty(false);
+  });
+  cbTileRhombus.addEventListener('change', () => {
+    settings.tileRhombus = cbTileRhombus.checked;
+    markDirty(false);
+  });
+  sliderTileN.addEventListener('input', () => {
+    settings.tileN = Math.max(1, Math.min(16, Math.round(Number(sliderTileN.value)) || 1));
+    valTileN.textContent = `${settings.tileN}×${settings.tileN}`;
     markDirty(false);
   });
   sliderLpOctaves.addEventListener('input', () => {
@@ -1990,6 +2047,8 @@ async function boot() {
         harmonic_color: engine.getHarmonicColor(),
         harmonic_weight: harmonicWeightToString(engine.getHarmonicWeightMode()),
         harmonic_contrast_mode: harmonicContrastModeToString(engine.getHarmonicContrastMode()),
+        harmonic_contrast_len: roundNum(engine.getHarmonicContrastLen(), 4),
+        harmonic_contrast_len_mode: harmonicContrastLenModeToString(engine.getHarmonicContrastLenMode()),
         process: {
           refract: cbProcRefract.checked,
           decimate: cbProcDecimate.checked,
@@ -2007,6 +2066,7 @@ async function boot() {
         color_z_q: roundNum(engine.getColorZScale(), 4),
         refract_q: roundNum(engine.getRefractLen(), 4),
         line_normal: engine.getLineNormal(),
+        norm_split: engine.getNormSplit(),
         refract_cos: roundNum(engine.getRefractCosThresh(), 6),
         min_edge_q: roundNum(engine.getMinEdgeLen(), 4),
         mix_q: roundNum(engine.getMixLen(), 4),
@@ -2043,6 +2103,9 @@ async function boot() {
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
         projection: settings.projection,
+        tile_torus: settings.tileTorus,
+        tile_n: settings.tileN,
+        tile_rhombus: settings.tileRhombus,
         log_polar_sectors: settings.logPolarSectors,
         log_polar_rings: roundNum(settings.logPolarRings, 4),
         log_polar_twist: settings.logPolarTwist,
@@ -2311,6 +2374,17 @@ async function boot() {
         selectHarmContrastMode.value = String(hcm);
         engine.setHarmonicContrastMode(hcm);
       }
+      if (typeof t.harmonic_contrast_len === 'number' && Number.isFinite(t.harmonic_contrast_len)) {
+        const v = Math.max(0, Math.min(2, t.harmonic_contrast_len));
+        sliderHarmContrastLen.value = String(Math.round(v * 1000));
+        valHarmContrastLen.textContent = v.toFixed(3);
+        engine.setHarmonicContrastLen(v);
+      }
+      const hclm = parseHarmonicContrastLenMode(t.harmonic_contrast_len_mode);
+      if (hclm !== undefined) {
+        selectHarmContrastLenMode.value = String(hclm);
+        engine.setHarmonicContrastLenMode(hclm);
+      }
       if (t.process && typeof t.process === 'object') {
         if (typeof t.process.refract === 'boolean') cbProcRefract.checked = t.process.refract;
         if (typeof t.process.decimate === 'boolean') cbProcDecimate.checked = t.process.decimate;
@@ -2382,6 +2456,11 @@ async function boot() {
       }
       if (typeof t.line_normal === 'boolean') {
         cbLineNormal.checked = t.line_normal;
+      }
+      if (typeof t.norm_split === 'boolean') {
+        cbNormSplit.checked = t.norm_split;
+      }
+      if (typeof t.line_normal === 'boolean' || typeof t.norm_split === 'boolean') {
         syncLineNormal(false);
       }
       if (typeof t.refract_cos === 'number' && Number.isFinite(t.refract_cos)) {
@@ -2612,6 +2691,15 @@ async function boot() {
       const proj = parseProjection(l.projection);
       if (proj !== undefined) {
         settings.projection = proj;
+      }
+      if (typeof l.tile_torus === 'boolean') {
+        settings.tileTorus = l.tile_torus;
+      }
+      if (typeof l.tile_n === 'number' && Number.isFinite(l.tile_n)) {
+        settings.tileN = Math.max(1, Math.min(16, Math.round(l.tile_n)));
+      }
+      if (typeof l.tile_rhombus === 'boolean') {
+        settings.tileRhombus = l.tile_rhombus;
       }
       if (typeof l.log_polar_sectors === 'number' && Number.isFinite(l.log_polar_sectors)) {
         settings.logPolarSectors = Math.max(1, Math.min(16, Math.round(l.log_polar_sectors)));

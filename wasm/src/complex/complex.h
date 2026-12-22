@@ -81,7 +81,8 @@ struct Complex {
     double ev_quant_scale;
     double color_z_q; // color height scale in ev_quant units q for 3-channel normals (collapse, planar Delaunay, Sederberg, line normal)
     double refract_q;
-    bool line_normal;
+    bool line_normal; // combine edge_normal_crease(e) into e->line()
+    bool norm_split;  // split normal-creased support edges at Mix len with sector area-mean color
     double refract_cos_thresh;
     double min_edge_q;
     double mix_q;
@@ -119,7 +120,9 @@ struct Complex {
     double nonline_blend_3;
     int line_blend_split;
     int line_blend_split_2;
-    double harmonic_contrast; // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
+    double harmonic_contrast;     // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
+    double harmonic_contrast_len; // [0, 2]  sector interior-edge length scaling for Contour contrast (0 = off)
+    int harmonic_contrast_len_mode; // 0 = Linear (per sector), 1 = Linear (sym), 2 = Power (per sector), 3 = Power (sym)
     double harmonic_star_weld;// [0, 1]  angle/area-weighted convex smoothing across !e->line() star wedges
     double harmonic_laplace;       // [0, 1]  1-ring Laplace diffusion (along contour & free nodes)
     double harmonic_laplace_inner; // [0, 1]  inner -> contour Laplace diffusion along !e->line() support edges
@@ -203,6 +206,7 @@ struct Complex {
     void blend(Node& n, double blend_q);
     void mix_global();
     void refracture(Node& n);
+    void split_normal_creases();
     void minlengthmerge(Node& n);
     void decimate(Node& n);
     bool redelaunay_tri(Edge* e, int depth = 0);

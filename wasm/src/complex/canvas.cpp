@@ -724,6 +724,225 @@ void Complex::refracture(Node& n) {
     }
 }
 
+void Complex::split_normal_creases() {
+    const double mixlen = std::max(0.1, mix_q) * ev_quant;
+    const double mixlen_sq = mixlen * mixlen;
+    const double PI = 3.14159265358979323846;
+
+    // Snapshot existing nodes so each creased support edge splits at most once per endpoint per step.
+    static std::vector<Node*> orig_nodes;
+    orig_nodes.clear();
+    orig_nodes.reserve(nodes.size());
+    for (auto n : ns) {
+        if (!n->invalid()) orig_nodes.push_back(n);
+    }
+
+    static std::vector<Edge*>   heap_star;
+    static std::vector<uint8_t> heap_valid;
+    static std::vector<uint8_t> heap_isline;
+    static std::vector<double>  heap_area;
+    static std::vector<double>  heap_theta;
+    static std::vector<int>     heap_sec;
+    static std::vector<int>     heap_run;
+    static std::vector<int>     cands;
+    static std::vector<double>  sec_w, sec_c0, sec_c1, sec_c2, sec_ca;
+    static std::vector<Col>     sec_col;
+
+    for (Node* n : orig_nodes) {
+        if (n->invalid()) continue;
+
+        Edge* stack_star[32];
+        heap_star.clear();
+        int deg = 0;
+        for (auto e : *n) {
+            if (deg < 32) {
+                stack_star[deg++] = e;
+            } else {
+                if (heap_star.empty()) heap_star.assign(stack_star, stack_star + 32);
+                heap_star.push_back(e);
+                ++deg;
+            }
+        }
+        if (deg == 0) continue;
+        Edge** star = heap_star.empty() ? stack_star : heap_star.data();
+
+        cands.clear();
+        for (int i = 0; i < deg; ++i) {
+            Edge* e = star[i];
+            if (!e || !e->t || e->t->invalid() || !e->j || epadding(e) || jpadding(e)) continue;
+            if (e->nxt->n->type == Node::Padding) continue;
+            if (e->quasi_line()) continue;
+            Vec2i dv = edge_vec_i(e);
+            double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+            if (d2 <= mixlen_sq) continue;
+            if (edge_normal_crease(e)) {
+                cands.push_back(i);
+            }
+        }
+        if (cands.empty()) continue;
+
+        uint8_t stack_valid[32], stack_isline[32];
+        double stack_area[32], stack_theta[32];
+        int stack_sec[32];
+        uint8_t* valid   = stack_valid;
+        uint8_t* is_line = stack_isline;
+        double* area     = stack_area;
+        double* theta    = stack_theta;
+        int* sec         = stack_sec;
+        if (deg > 32) {
+            heap_valid.resize(deg);
+            heap_isline.resize(deg);
+            heap_area.resize(deg);
+            heap_theta.resize(deg);
+            heap_sec.resize(deg);
+            valid   = heap_valid.data();
+            is_line = heap_isline.data();
+            area    = heap_area.data();
+            theta   = heap_theta.data();
+            sec     = heap_sec.data();
+        }
+
+        for (int i = 0; i < deg; ++i) {
+            Edge* e = star[i];
+            if (!e || !e->t || e->t->invalid() || epadding(e)) {
+                valid[i] = 0;
+                is_line[i] = 0;
+                area[i] = 0.0;
+                theta[i] = 0.0;
+                continue;
+            }
+            valid[i] = 1;
+            is_line[i] = (e->j && !jpadding(e) && e->line()) ? 1 : 0;
+            Vec2 ab = Vec2(edge_vec_i(e));
+            Vec2 ca = Vec2(edge_vec_i(e->prv));
+            Vec2 ac(-ca.x, -ca.y);
+            double area2 = ab.x * ac.y - ab.y * ac.x;
+            area[i] = std::max(1e-6, 0.5 * std::fabs(area2));
+            double lab = ab.l2();
+            double lac = ac.l2();
+            if (lab > 1e-12 && lac > 1e-12) {
+                double inv = 1.0 / (lab * lac);
+                double sin_t = std::max(0.0, area2 * inv);
+                double cos_t = (ab.x * ac.x + ab.y * ac.y) * inv;
+                theta[i] = std::atan2(sin_t, cos_t);
+            } else {
+                theta[i] = 0.0;
+            }
+        }
+
+        int first_break = -1;
+        int break_count = 0;
+        for (int i = 0; i < deg; ++i) {
+            sec[i] = -1;
+            int pm = (i - 1 + deg) % deg;
+            bool brk = !valid[i] || !valid[pm] || is_line[i];
+            if (brk) {
+                ++break_count;
+                if (first_break < 0 && valid[i]) first_break = i;
+            }
+        }
+
+        int num_sec = 0;
+        if (break_count == 0) {
+            for (int i = 0; i < deg; ++i) sec[i] = 0;
+            num_sec = 1;
+        } else if (first_break >= 0) {
+            int pos = 0;
+            while (pos < deg) {
+                int idx0 = (first_break + pos) % deg;
+                if (!valid[idx0]) { ++pos; continue; }
+                heap_run.clear();
+                heap_run.push_back(idx0);
+                ++pos;
+                while (pos < deg) {
+                    int idx = (first_break + pos) % deg;
+                    if (!valid[idx] || is_line[idx]) break;
+                    heap_run.push_back(idx);
+                    ++pos;
+                }
+                int L = (int)heap_run.size();
+                if (break_count == 1 && L == deg && L >= 2) {
+                    double acc = 0.0;
+                    int split_at = 0;
+                    while (split_at < L && (acc + 0.5 * theta[heap_run[split_at]]) < PI) {
+                        acc += theta[heap_run[split_at]];
+                        ++split_at;
+                    }
+                    if (split_at > 0 && split_at < L) {
+                        int sa = num_sec++;
+                        int sb = num_sec++;
+                        for (int m = 0; m < split_at; ++m) sec[heap_run[m]] = sa;
+                        for (int m = split_at; m < L; ++m) sec[heap_run[m]] = sb;
+                    } else {
+                        int s = num_sec++;
+                        for (int m = 0; m < L; ++m) sec[heap_run[m]] = s;
+                    }
+                } else {
+                    int s = num_sec++;
+                    for (int m = 0; m < L; ++m) sec[heap_run[m]] = s;
+                }
+            }
+        }
+        if (num_sec == 0) continue;
+
+        sec_w.assign(num_sec, 0.0);
+        sec_c0.assign(num_sec, 0.0);
+        sec_c1.assign(num_sec, 0.0);
+        sec_c2.assign(num_sec, 0.0);
+        sec_ca.assign(num_sec, 0.0);
+        for (int i = 0; i < deg; ++i) {
+            int s = sec[i];
+            if (s < 0 || !valid[i]) continue;
+            double c0, c1, c2;
+            star[i]->c.to_space(c0, c1, c2);
+            double w = area[i];
+            sec_w[s]  += w;
+            sec_c0[s] += w * c0;
+            sec_c1[s] += w * c1;
+            sec_c2[s] += w * c2;
+            sec_ca[s] += w * star[i]->c.a;
+        }
+        sec_col.resize(num_sec);
+        for (int s = 0; s < num_sec; ++s) {
+            if (sec_w[s] > 1e-12) {
+                double inv = 1.0 / sec_w[s];
+                sec_col[s] = Col::from_space(
+                    sec_c0[s] * inv,
+                    sec_c1[s] * inv,
+                    sec_c2[s] * inv,
+                    sec_ca[s] * inv,
+                    nullptr
+                );
+            }
+        }
+
+        for (int ci : cands) {
+            if (n->invalid()) break;
+            int s = sec[ci];
+            if (s < 0 || sec_w[s] <= 1e-12) continue;
+            Edge* e = star[ci];
+            if (!e || !e->t || e->t->invalid() || e->n != n) continue;
+            if (!e->j || epadding(e) || jpadding(e) || e->nxt->n->type == Node::Padding) continue;
+            if (e->quasi_line()) continue;
+            Vec2i dv = edge_vec_i(e);
+            double d2 = (double)dv.x * (double)dv.x + (double)dv.y * (double)dv.y;
+            if (d2 <= mixlen_sq) continue;
+            if (!edge_normal_crease(e)) continue;
+
+            double len = std::sqrt(d2);
+            double ratio = (len < 1.5 * mixlen) ? 0.5 : (1.0 - (mixlen / len));
+            if (Node* nn = split_edge(e, ratio, refract_split_area_min)) {
+                Col const& col = sec_col[s];
+                nn->color = col;
+                for (auto h : *nn) {
+                    h->c = col;
+                }
+                ::color_to_line(nn);
+            }
+        }
+    }
+}
+
 void Complex::minlengthmerge(Node& n) {
     if (n.invalid() || n.type == Node::Corner) return;
     for (int guard = 0; guard < 64 && !n.invalid() && n.type != Node::Corner; ++guard) {
@@ -2008,8 +2227,12 @@ void Complex::apply_line_color_rule() {
 }
 
 void Complex::apply_harmonic_star_color_rule() {
-    const double c_contrast  = std::max(-1.0, std::min(1.0, harmonic_contrast));
-    const double c_weld      = std::max(0.0,  std::min(1.0, harmonic_star_weld));
+    const double c_contrast     = std::max(-1.0, std::min(1.0, harmonic_contrast));
+    const double c_contrast_len = std::max(0.0,  std::min(10.0, harmonic_contrast_len));
+    const int contrast_len_mode = (harmonic_contrast_len_mode >= 0 && harmonic_contrast_len_mode <= 3)
+                                  ? harmonic_contrast_len_mode : 0;
+    const double inv_l_ref      = 1.0 / (std::max(0.1, refract_q) * ev_quant);
+    const double c_weld         = std::max(0.0,  std::min(1.0, harmonic_star_weld));
     const double c_lap       = std::max(0.0,  std::min(1.0, harmonic_laplace));
     const double c_lap_inner = std::max(0.0,  std::min(1.0, harmonic_laplace_inner));
     const int lap_mask       = harmonic_laplace_mask & 15;
@@ -2155,13 +2378,15 @@ void Complex::apply_harmonic_star_color_rule() {
     static std::vector<uint8_t> heap_valid;
     static std::vector<uint8_t> heap_isline;
     static std::vector<double>  heap_s0, heap_s1, heap_s2;
-    static std::vector<double>  heap_theta, heap_wstar, heap_cot_ab, heap_cot_ca;
+    static std::vector<double>  heap_theta, heap_wstar, heap_elen, heap_cot_ab, heap_cot_ca;
     static std::vector<int>     heap_sec;
     static std::vector<int>     heap_topo_sec;
     static std::vector<int>     heap_run;
     static std::vector<double>  sec_w, sec_c0, sec_c1, sec_c2, sec_ca;
     static std::vector<double>  sec_d0, sec_d1, sec_d2, sec_da;
     static std::vector<int>     sec_cnt;
+    static std::vector<double>  sec_rho;
+    static std::vector<int>     sec_ilen_cnt;
 
     // Optional pre-pass for contrast-sector mode on inner -> contour:
     // For every node B that has at least one e->line() edge, partition B's star into
@@ -2376,7 +2601,7 @@ void Complex::apply_harmonic_star_color_rule() {
 
         uint8_t stack_valid[32], stack_isline[32];
         double stack_s0[32], stack_s1[32], stack_s2[32];
-        double stack_theta[32], stack_wstar[32], stack_cot_ab[32], stack_cot_ca[32];
+        double stack_theta[32], stack_wstar[32], stack_elen[32], stack_cot_ab[32], stack_cot_ca[32];
         int stack_sec[32];
         int stack_topo_sec[32];
         uint8_t* valid   = stack_valid;
@@ -2386,6 +2611,7 @@ void Complex::apply_harmonic_star_color_rule() {
         double* s2       = stack_s2;
         double* theta    = stack_theta;
         double* w_star   = stack_wstar;
+        double* edge_len = stack_elen;
         double* cot_ab   = stack_cot_ab;
         double* cot_ca   = stack_cot_ca;
         int* wedge_sec   = stack_sec;
@@ -2395,22 +2621,23 @@ void Complex::apply_harmonic_star_color_rule() {
             heap_valid.resize(deg);
             heap_isline.resize(deg);
             heap_s0.resize(deg); heap_s1.resize(deg); heap_s2.resize(deg);
-            heap_theta.resize(deg); heap_wstar.resize(deg);
+            heap_theta.resize(deg); heap_wstar.resize(deg); heap_elen.resize(deg);
             heap_cot_ab.resize(deg); heap_cot_ca.resize(deg);
             heap_sec.resize(deg);
             heap_topo_sec.resize(deg);
             valid   = heap_valid.data();
             is_line = heap_isline.data();
             s0 = heap_s0.data(); s1 = heap_s1.data(); s2 = heap_s2.data();
-            theta   = heap_theta.data();
-            w_star  = heap_wstar.data();
-            cot_ab  = heap_cot_ab.data();
-            cot_ca  = heap_cot_ca.data();
+            theta    = heap_theta.data();
+            w_star   = heap_wstar.data();
+            edge_len = heap_elen.data();
+            cot_ab   = heap_cot_ab.data();
+            cot_ca   = heap_cot_ca.data();
             wedge_sec = heap_sec.data();
             topo_sec  = heap_topo_sec.data();
         }
 
-        // Precompute per-wedge validity, base color space coords, angle, area, and half-cotangents
+        // Precompute per-wedge validity, base color space coords, angle, area, edge length, and half-cotangents
         for (int i = 0; i < deg; ++i) {
             Edge* e = star[i];
             if (!e || !e->t || e->t->invalid() || epadding(e)) {
@@ -2418,6 +2645,7 @@ void Complex::apply_harmonic_star_color_rule() {
                 is_line[i] = 0;
                 theta[i] = 0.0;
                 w_star[i] = 0.0;
+                edge_len[i] = 0.0;
                 cot_ab[i] = 0.0;
                 cot_ca[i] = 0.0;
                 continue;
@@ -2430,6 +2658,7 @@ void Complex::apply_harmonic_star_color_rule() {
             Vec2 ac(-ca.x, -ca.y);
             double lab = ab.l2();
             double lac = ac.l2();
+            edge_len[i] = lab;
             double area2 = ab.x * ac.y - ab.y * ac.x;
             double abs_area2 = std::fabs(area2);
 
@@ -2574,6 +2803,52 @@ void Complex::apply_harmonic_star_color_rule() {
         //                  (zero intra-sector color difference; cancels to 0 on 1-line tips).
         // Mode 1 (cos(Δφ)):   cosine leak around contour edge, dropping to 0 at Δφ = 90° (π/2).
         // Mode 2 (cos(Δφ/2)): half-angle cosine leak, dropping to 0 at Δφ = 180° (π).
+        // Optional length scaling (c_contrast_len > 0): scales contrast by each sector's mean
+        // interior support-edge (!is_line) length rho_s = mean(|e_inner|) / refract_len.
+        if (c_contrast != 0.0 && c_contrast_len > 0.0 && num_topo_sec > 0) {
+            sec_rho.assign(num_topo_sec, 0.0);
+            sec_ilen_cnt.assign(num_topo_sec, 0);
+            for (int k = 0; k < deg; ++k) {
+                int pm = (k - 1 + deg) % deg;
+                if (!valid[k] || !valid[pm] || is_line[k]) continue;
+                int ls = topo_sec[k];
+                if (ls < 0) continue;
+                sec_rho[ls] += edge_len[k] * inv_l_ref;
+                ++sec_ilen_cnt[ls];
+            }
+            for (int ls = 0; ls < num_topo_sec; ++ls) {
+                if (sec_ilen_cnt[ls] > 0) {
+                    sec_rho[ls] /= (double)sec_ilen_cnt[ls];
+                }
+            }
+        }
+        auto contrast_pair_gains = [&](int sl, int sr, double& c_l, double& c_r) {
+            if (c_contrast_len <= 0.0) {
+                c_l = c_contrast;
+                c_r = c_contrast;
+                return;
+            }
+            double rho_l = (sl >= 0 && sl < num_topo_sec) ? sec_rho[sl] : 0.0;
+            double rho_r = (sr >= 0 && sr < num_topo_sec) ? sec_rho[sr] : 0.0;
+            const bool is_power = (contrast_len_mode >= 2);
+            const bool is_sym   = (contrast_len_mode == 1 || contrast_len_mode == 3);
+            auto mult = [&](double rho) -> double {
+                if (rho <= 0.0) return 1.0;
+                return is_power ? std::pow(1.0 + rho, c_contrast_len) : (1.0 + c_contrast_len * rho);
+            };
+            auto clamp_c = [](double v) -> double {
+                return std::max(-1.0, std::min(1.0, v));
+            };
+            if (is_sym) {
+                double m = mult(0.5 * (rho_l + rho_r));
+                c_l = clamp_c(c_contrast * m);
+                c_r = c_l;
+            } else {
+                c_l = clamp_c(c_contrast * mult(rho_l));
+                c_r = clamp_c(c_contrast * mult(rho_r));
+            }
+        };
+
         if (c_contrast != 0.0 && harmonic_contrast_mode == 0 && num_topo_sec >= 2) {
             sec_w.assign(num_topo_sec, 0.0);
             sec_c0.assign(num_topo_sec, 0.0);
@@ -2625,13 +2900,15 @@ void Complex::apply_harmonic_star_color_rule() {
                     if (d1_sq > mixlen_guard_sq || d2_sq > mixlen_guard_sq) continue;
                 }
 
-                double d0 = (sec_c0[sr] - sec_c0[sl]) * c_contrast;
-                double d1 = (sec_c1[sr] - sec_c1[sl]) * c_contrast;
-                double d2 = (sec_c2[sr] - sec_c2[sl]) * c_contrast;
-                double da = (sec_ca[sr] - sec_ca[sl]) * c_contrast;
+                double c_l, c_r;
+                contrast_pair_gains(sl, sr, c_l, c_r);
+                double diff0 = sec_c0[sr] - sec_c0[sl];
+                double diff1 = sec_c1[sr] - sec_c1[sl];
+                double diff2 = sec_c2[sr] - sec_c2[sl];
+                double diffa = sec_ca[sr] - sec_ca[sl];
 
-                sec_d0[sl] += d0; sec_d1[sl] += d1; sec_d2[sl] += d2; sec_da[sl] += da; ++sec_cnt[sl];
-                sec_d0[sr] -= d0; sec_d1[sr] -= d1; sec_d2[sr] -= d2; sec_da[sr] -= da; ++sec_cnt[sr];
+                sec_d0[sl] += diff0 * c_l; sec_d1[sl] += diff1 * c_l; sec_d2[sl] += diff2 * c_l; sec_da[sl] += diffa * c_l; ++sec_cnt[sl];
+                sec_d0[sr] -= diff0 * c_r; sec_d1[sr] -= diff1 * c_r; sec_d2[sr] -= diff2 * c_r; sec_da[sr] -= diffa * c_r; ++sec_cnt[sr];
 
                 if (do_de_clamp) {
                     delta_list[get_delta_idx(e, wedge_sec[i])].clamp_left = true;
@@ -2673,10 +2950,14 @@ void Complex::apply_harmonic_star_color_rule() {
                 } else {
                     read_base(sp, p0, p1, p2);
                 }
-                double d0 = (p0 - s0[i]) * c_contrast;
-                double d1 = (p1 - s1[i]) * c_contrast;
-                double d2 = (p2 - s2[i]) * c_contrast;
-                double da = (sp->c.a - e->c.a) * c_contrast;
+                double c_l, c_r;
+                contrast_pair_gains(topo_sec[i], topo_sec[pm], c_l, c_r);
+                double diff0 = p0 - s0[i];
+                double diff1 = p1 - s1[i];
+                double diff2 = p2 - s2[i];
+                double diffa = sp->c.a - e->c.a;
+                double d0_l = diff0 * c_l, d1_l = diff1 * c_l, d2_l = diff2 * c_l, da_l = diffa * c_l;
+                double d0_r = diff0 * c_r, d1_r = diff1 * c_r, d2_r = diff2 * c_r, da_r = diffa * c_r;
 
                 // CCW leak into e's smooth sector (stops at next contour wall or Δφ >= phi_max)
                 double acc = 0.0;
@@ -2689,7 +2970,7 @@ void Complex::apply_harmonic_star_color_rule() {
                     double w = std::cos(phi_scale * phi);
                     int idx = get_delta_idx(star[k], wedge_sec[k]);
                     SpaceDelta& dk = delta_list[idx];
-                    dk.c0 += d0 * w; dk.c1 += d1 * w; dk.c2 += d2 * w; dk.a += da * w;
+                    dk.c0 += d0_l * w; dk.c1 += d1_l * w; dk.c2 += d2_l * w; dk.a += da_l * w;
                     if (step == 0) dk.clamp_left = true;
                     acc += theta[k];
                     if (acc >= phi_max) break;
@@ -2706,7 +2987,7 @@ void Complex::apply_harmonic_star_color_rule() {
                     double w = std::cos(phi_scale * phi);
                     int idx = get_delta_idx(star[k], wedge_sec[k]);
                     SpaceDelta& dk = delta_list[idx];
-                    dk.c0 -= d0 * w; dk.c1 -= d1 * w; dk.c2 -= d2 * w; dk.a -= da * w;
+                    dk.c0 -= d0_r * w; dk.c1 -= d1_r * w; dk.c2 -= d2_r * w; dk.a -= da_r * w;
                     if (step == 0) dk.clamp_right = true;
                     acc += theta[k];
                     if (acc >= phi_max) break;
@@ -3279,6 +3560,11 @@ bool Complex::automata()
             Node* n = *it;
             if (!n->invalid()) refracture(*n);
         }
+        color_to_line();
+    }
+
+    if (norm_split) {
+        split_normal_creases();
         color_to_line();
     }
 

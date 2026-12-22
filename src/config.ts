@@ -45,6 +45,8 @@ export interface FemtonConfig {
     nonline_blend_2?: number;
     nonline_blend_3?: number;
     harmonic_contrast?: number;
+    harmonic_contrast_len?: number;
+    harmonic_contrast_len_mode?: 'linear_sector' | 'linear_sym' | 'power_sector' | 'power_sym';
     harmonic_star_weld?: number;
     harmonic_laplace?: number;
     harmonic_laplace_along?: boolean;
@@ -75,6 +77,7 @@ export interface FemtonConfig {
     color_z_q?: number;
     refract_q?: number;
     line_normal?: boolean;
+    norm_split?: boolean;
     refract_cos?: number;
     min_edge_q?: number;
     blend_q?: number;
@@ -126,6 +129,9 @@ export interface FemtonConfig {
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
     projection?: 'planar' | 'log_polar';
+    tile_torus?: boolean;
+    tile_n?: number;
+    tile_rhombus?: boolean;
     log_polar_sectors?: number;
     log_polar_rings?: number;
     log_polar_twist?: number;
@@ -550,6 +556,28 @@ export function harmonicContrastModeToString(mode: 0 | 1 | 2): 'sector' | 'cos' 
   if (mode === 1) return 'cos';
   if (mode === 2) return 'cos_half';
   return 'sector';
+}
+
+export function harmonicContrastLenModeToString(
+  mode: 0 | 1 | 2 | 3,
+): 'linear_sector' | 'linear_sym' | 'power_sector' | 'power_sym' {
+  if (mode === 1) return 'linear_sym';
+  if (mode === 2) return 'power_sector';
+  if (mode === 3) return 'power_sym';
+  return 'linear_sector';
+}
+
+export function parseHarmonicContrastLenMode(s: unknown): 0 | 1 | 2 | 3 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'linear_sector':
+    case 'linear': return 0;
+    case 'linear_sym': return 1;
+    case 'power_sector':
+    case 'power': return 2;
+    case 'power_sym': return 3;
+    default: return undefined;
+  }
 }
 
 export function parseHarmonicContrastMode(s: unknown): 0 | 1 | 2 | undefined {

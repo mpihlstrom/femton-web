@@ -59,6 +59,7 @@ static double g_ev_quant_scale = 1.0;
 static double g_color_z_q = 5.0; // multiples of ev_quant for 3-channel normal zscale
 static double g_refract_q = 10.0; // multiples of ev_quant (C:\femton default: 10 * ev_quant)
 static bool g_line_normal = false;
+static bool g_norm_split = false;
 static double g_refract_cos_thresh = 0.90;
 static double g_min_edge_q = 0.5; // multiples of ev_quant
 static double g_mix_q = 30.0;     // multiples of ev_quant for mix_guard length split (bit 0)
@@ -112,6 +113,8 @@ static double g_nonline_blend_3 = 0.0;
 static int g_line_blend_split = 2;
 static int g_line_blend_split_2 = 3;
 static double g_harmonic_contrast = -0.05;
+static double g_harmonic_contrast_len = 0.0;
+static int g_harmonic_contrast_len_mode = 0; // 0=Linear(sector), 1=Linear(sym), 2=Power(sector), 3=Power(sym)
 static double g_harmonic_star_weld = 0.20;
 static double g_harmonic_laplace = 0.15;
 static double g_harmonic_laplace_inner = 0.0;
@@ -132,6 +135,7 @@ static void apply_complex_params(Complex* c) {
     c->color_z_q = g_color_z_q;
     c->refract_q = g_refract_q;
     c->line_normal = g_line_normal;
+    c->norm_split = g_norm_split;
     c->refract_cos_thresh = g_refract_cos_thresh;
     c->min_edge_q = g_min_edge_q;
     c->mix_q = g_mix_q;
@@ -173,6 +177,8 @@ static void apply_complex_params(Complex* c) {
     c->line_blend_split = g_line_blend_split;
     c->line_blend_split_2 = g_line_blend_split_2;
     c->harmonic_contrast = g_harmonic_contrast;
+    c->harmonic_contrast_len = g_harmonic_contrast_len;
+    c->harmonic_contrast_len_mode = g_harmonic_contrast_len_mode;
     c->harmonic_star_weld = g_harmonic_star_weld;
     c->harmonic_laplace = g_harmonic_laplace;
     c->harmonic_laplace_inner = g_harmonic_laplace_inner;
@@ -908,6 +914,31 @@ int femton_get_harmonic_contrast_mode() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_contrast_len(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 10.0) v = 10.0;
+    g_harmonic_contrast_len = v;
+    if (com) com->harmonic_contrast_len = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_harmonic_contrast_len() {
+    return com ? com->harmonic_contrast_len : g_harmonic_contrast_len;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_harmonic_contrast_len_mode(int mode) {
+    int m = (mode < 0) ? 0 : (mode > 3 ? 3 : mode);
+    g_harmonic_contrast_len_mode = m;
+    if (com) com->harmonic_contrast_len_mode = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_harmonic_contrast_len_mode() {
+    return com ? com->harmonic_contrast_len_mode : g_harmonic_contrast_len_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_harmonic_color(int enabled) {
     g_do_harmonic_color = (enabled != 0);
     if (com) com->do_harmonic_color = g_do_harmonic_color;
@@ -1276,6 +1307,19 @@ void femton_set_line_normal(int enabled) {
 EMSCRIPTEN_KEEPALIVE
 int femton_get_line_normal() {
     return (com ? com->line_normal : g_line_normal) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_norm_split(int enabled) {
+    g_norm_split = (enabled != 0);
+    if (com) {
+        com->norm_split = g_norm_split;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_norm_split() {
+    return (com ? com->norm_split : g_norm_split) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

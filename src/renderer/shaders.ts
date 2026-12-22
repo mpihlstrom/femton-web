@@ -587,6 +587,11 @@ uniform int log_polar_twist;
 uniform float log_polar_zoom;
 uniform float log_polar_rot;
 uniform float torus_aspect;
+uniform int tile_n;
+uniform int tile_rhombus;
+uniform vec2 tile_cam_pos;
+uniform float tile_cam_zoom;
+uniform float tile_cam_rot;
 
 in vec2 v_position;
 
@@ -639,6 +644,27 @@ void main() {
         vec2 gV = k_logr * g_logr;
         dUVdx = vec2(dot(gU, dpdx), dot(gV, dpdx));
         dUVdy = vec2(dot(gU, dpdy), dot(gV, dpdy));
+        use_grad = true;
+    } else if (projection_mode == 2) {
+        float min_dim = float(min(W, H));
+        vec2 aspect_p = v_position * vec2(float(W) / min_dim, float(H) / min_dim);
+        vec2 sp = aspect_p / max(tile_cam_zoom, 0.001);
+        float cr = cos(tile_cam_rot);
+        float sr = sin(tile_cam_rot);
+        vec2 q = vec2(cr * sp.x + sr * sp.y, -sr * sp.x + cr * sp.y) - tile_cam_pos;
+
+        float n = float(max(1, tile_n));
+        if (tile_rhombus == 1) {
+            float off = 0.5 * mod(n, 2.0);
+            sample_uv = vec2(
+                0.5 * n * (q.x + q.y) + off,
+                0.5 * n * (-q.x + q.y) + off
+            );
+        } else {
+            sample_uv = 0.5 * n * (q + vec2(1.0));
+        }
+        dUVdx = dFdx(sample_uv);
+        dUVdy = dFdy(sample_uv);
         use_grad = true;
     }
 

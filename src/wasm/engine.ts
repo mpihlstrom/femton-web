@@ -151,6 +151,10 @@ interface FemtonWasmModule {
   _femton_get_harmonic_weight_mode(): number;
   _femton_set_harmonic_contrast_mode(mode: number): void;
   _femton_get_harmonic_contrast_mode(): number;
+  _femton_set_harmonic_contrast_len(v: number): void;
+  _femton_get_harmonic_contrast_len(): number;
+  _femton_set_harmonic_contrast_len_mode(mode: number): void;
+  _femton_get_harmonic_contrast_len_mode(): number;
   _femton_set_harmonic_color(enabled: number): void;
   _femton_get_harmonic_color(): number;
   _femton_set_color_space(space: number): void;
@@ -205,6 +209,8 @@ interface FemtonWasmModule {
   _femton_get_refract_len(): number;
   _femton_set_line_normal(enabled: number): void;
   _femton_get_line_normal(): number;
+  _femton_set_norm_split(enabled: number): void;
+  _femton_get_norm_split(): number;
   _femton_set_refract_cos_thresh(v: number): void;
   _femton_get_refract_cos_thresh(): number;
   _femton_set_min_edge_len(v: number): void;
@@ -661,6 +667,23 @@ export class FemtonEngine {
     return (m === 1 ? 1 : m === 2 ? 2 : 0) as 0 | 1 | 2;
   }
 
+  setHarmonicContrastLen(v: number): void {
+    this.mod._femton_set_harmonic_contrast_len(v);
+  }
+
+  getHarmonicContrastLen(): number {
+    return this.mod._femton_get_harmonic_contrast_len();
+  }
+
+  setHarmonicContrastLenMode(mode: 0 | 1 | 2 | 3): void {
+    this.mod._femton_set_harmonic_contrast_len_mode(mode);
+  }
+
+  getHarmonicContrastLenMode(): 0 | 1 | 2 | 3 {
+    const m = this.mod._femton_get_harmonic_contrast_len_mode();
+    return (m === 1 ? 1 : m === 2 ? 2 : m === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
+  }
+
   setHarmonicColor(enabled: boolean): void {
     this.mod._femton_set_harmonic_color(enabled ? 1 : 0);
   }
@@ -875,6 +898,14 @@ export class FemtonEngine {
 
   getLineNormal(): boolean {
     return this.mod._femton_get_line_normal() !== 0;
+  }
+
+  setNormSplit(enabled: boolean): void {
+    this.mod._femton_set_norm_split(enabled ? 1 : 0);
+  }
+
+  getNormSplit(): boolean {
+    return this.mod._femton_get_norm_split() !== 0;
   }
 
   setRefractCosThresh(v: number): void {

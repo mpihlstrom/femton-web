@@ -43,6 +43,9 @@ export interface RenderSettings {
   logPolarSectors: number;
   logPolarRings: number;
   logPolarTwist: number;
+  tileTorus: boolean;
+  tileN: number;
+  tileRhombus: boolean;
 }
 
 interface PassFbo {
@@ -408,12 +411,14 @@ export class FemtonRenderer {
     return { fbo, color };
   }
 
-  private ensureLogPolarSize(torusAspect: number): { w: number; h: number } {
-    // At the outer edge of a square canvas of width W, the circle circumference is pi*W (~3.14*W;
-    // corners ~4.44*W). Supersample the torus FBO up to 4x along circumference (capped at 4096),
-    // and match the torus aspect ratio H/W so pixels stay square in torus space with minimal VRAM.
+  private ensureLogPolarSize(torusAspect: number, isLogPolar: boolean): { w: number; h: number } {
+    // Log-polar supersamples up to 4x along circumference (corners ~4.44*W);
+    // Planar torus tiling supersamples 2x (up to 4096) with mipmaps + aniso for crisp NxN and 45° rhombus tiles.
     const a = Math.max(0.05, Math.min(2.0, torusAspect));
-    const targetW = Math.min(this.maxTexSize, 4096, Math.max(2048, Math.ceil(Math.max(this.width, this.height) * 4)));
+    const maxDim = Math.max(this.width, this.height);
+    const targetW = isLogPolar
+      ? Math.min(this.maxTexSize, 4096, Math.max(2048, Math.ceil(maxDim * 4)))
+      : Math.min(this.maxTexSize, 4096, Math.max(1024, Math.ceil(maxDim * 2)));
     const targetH = Math.max(128, Math.min(this.maxTexSize, 4096, Math.round(targetW * a)));
     if (this.lpW !== targetW || this.lpH !== targetH) {
       this.destroyLogPolarFbos();
@@ -478,24 +483,27 @@ export class FemtonRenderer {
     const gl = this.gl;
     const cam = engine.getCamera();
     const isLogPolar = settings.projection === 'log_polar';
+    const isTiled = !isLogPolar && settings.tileTorus && engine.isTorus();
+    const useTorusFbo = isLogPolar || isTiled;
     const aspect = this.width / this.height;
-    const halfWidth = isLogPolar ? cam.canvasX : Math.max(cam.canvasX, cam.canvasY * aspect);
-    const halfHeight = isLogPolar ? cam.canvasY : halfWidth / aspect;
+    const halfWidth = useTorusFbo ? cam.canvasX : Math.max(cam.canvasX, cam.canvasY * aspect);
+    const halfHeight = useTorusFbo ? cam.canvasY : halfWidth / aspect;
     const proj = createOrthoMatrix(-halfWidth, halfWidth, -halfHeight, halfHeight, -cam.canvasX * 10, cam.canvasX * 10);
-    const mv = isLogPolar
+    const mv = useTorusFbo
       ? createModelViewMatrix(0, 0, 0, 1.0)
       : createModelViewMatrix(cam.posX, cam.posY, cam.rotzDeg, cam.zoom);
 
     const torusAspect = cam.canvasX > 0 ? cam.canvasY / cam.canvasX : 1.0;
-    const lpDim = isLogPolar ? this.ensureLogPolarSize(torusAspect) : { w: this.width, h: this.height };
+    const lpDim = useTorusFbo ? this.ensureLogPolarSize(torusAspect, isLogPolar) : { w: this.width, h: this.height };
     const passW = lpDim.w;
     const passH = lpDim.h;
+    const tileFboScale = isTiled ? passW / Math.max(1, Math.min(this.width, this.height)) : 1.0;
     gl.viewport(0, 0, passW, passH);
 
     // 1. Surface pass
     let surfTex = this.surfaceFbo.color;
     if (settings.surface) {
-      if (isLogPolar) {
+      if (useTorusFbo) {
         this.lpSurfaceFbo ??= this.createLogPolarFbo(passW, passH);
         surfTex = this.lpSurfaceFbo.color;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpSurfaceFbo.fbo);
@@ -529,7 +537,7 @@ export class FemtonRenderer {
     // 2. Edges pass (contour lines)
     let edgesTex = this.edgesFbo.color;
     if (settings.edges) {
-      if (isLogPolar) {
+      if (useTorusFbo) {
         this.lpEdgesFbo ??= this.createLogPolarFbo(passW, passH);
         edgesTex = this.lpEdgesFbo.color;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpEdgesFbo.fbo);
@@ -553,7 +561,7 @@ export class FemtonRenderer {
         gl.uniformMatrix4fv(gl.getUniformLocation(this.edgesProg, 'projection'), false, proj);
         gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'W'), passW);
         gl.uniform1i(gl.getUniformLocation(this.edgesProg, 'H'), passH);
-        gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'line_width'), settings.lineWidth);
+        gl.uniform1f(gl.getUniformLocation(this.edgesProg, 'line_width'), settings.lineWidth * tileFboScale);
         gl.bindVertexArray(this.edgesVao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.contourCount);
       }
@@ -562,7 +570,7 @@ export class FemtonRenderer {
     // 3. Control net pass (wireframe mesh)
     let controlNetTex = this.controlNetFbo.color;
     if (settings.controlNet) {
-      if (isLogPolar) {
+      if (useTorusFbo) {
         this.lpControlNetFbo ??= this.createLogPolarFbo(passW, passH);
         controlNetTex = this.lpControlNetFbo.color;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpControlNetFbo.fbo);
@@ -581,8 +589,8 @@ export class FemtonRenderer {
       gl.uniform1i(gl.getUniformLocation(this.controlNetProg, 'H'), passH);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_x'), 1.0);
       gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'screen_scale_y'), 1.0);
-      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), isLogPolar ? 1.0 : cam.zoom);
-      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'line_width'), 1.0);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'zoom'), useTorusFbo ? 1.0 : cam.zoom);
+      gl.uniform1f(gl.getUniformLocation(this.controlNetProg, 'line_width'), 1.0 * tileFboScale);
       gl.bindVertexArray(this.controlNetVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.edgesVertexCount);
     }
@@ -590,7 +598,7 @@ export class FemtonRenderer {
     // 4. Nodes pass
     let nodesTex = this.nodesFbo.color;
     if (settings.nodes) {
-      if (isLogPolar) {
+      if (useTorusFbo) {
         this.lpNodesFbo ??= this.createLogPolarFbo(passW, passH);
         nodesTex = this.lpNodesFbo.color;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.lpNodesFbo.fbo);
@@ -610,7 +618,7 @@ export class FemtonRenderer {
       gl.useProgram(this.nodesProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'modelview'), false, mv);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.nodesProg, 'projection'), false, proj);
-      const ptScale = isLogPolar ? passW / Math.max(1, Math.min(this.width, this.height)) : 1.0;
+      const ptScale = useTorusFbo ? passW / Math.max(1, Math.min(this.width, this.height)) : 1.0;
       gl.uniform1f(gl.getUniformLocation(this.nodesProg, 'point_size'), Math.max(4.0, settings.pointSize * 5.0 * ptScale));
       gl.bindVertexArray(this.nodesVao);
       gl.drawArrays(gl.POINTS, 0, this.surfaceVertexCount);
@@ -618,14 +626,14 @@ export class FemtonRenderer {
 
     gl.disable(gl.DEPTH_TEST);
 
-    // 5. Gaussian H & V passes (planar only)
-    if (!isLogPolar && settings.surface && settings.gaussian) {
+    // 5. Gaussian H & V passes (planar non-tiled only)
+    if (!useTorusFbo && settings.surface && settings.gaussian) {
       this.renderGaussian(this.surfaceFbo, this.gaussianHFbo, 0, cam.zoom, settings);
       this.renderGaussian(this.gaussianHFbo, this.gaussianVFbo, 1, cam.zoom, settings);
     }
 
-    // 6. Painting pass (planar only)
-    if (!isLogPolar && settings.surface && settings.painting) {
+    // 6. Painting pass (planar non-tiled only)
+    if (!useTorusFbo && settings.surface && settings.painting) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.paintingFbo.fbo);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
@@ -653,12 +661,12 @@ export class FemtonRenderer {
     }
 
     // 7. Composition pass to screen
-    if (settings.surface) this.configureSampling(surfTex, isLogPolar);
-    if (settings.controlNet) this.configureSampling(controlNetTex, isLogPolar);
-    if (settings.edges) this.configureSampling(edgesTex, isLogPolar);
-    if (settings.nodes) this.configureSampling(nodesTex, isLogPolar);
-    if (!isLogPolar && settings.surface && settings.gaussian) this.configureSampling(this.gaussianVFbo.color, false);
-    if (!isLogPolar && settings.surface && settings.painting) this.configureSampling(this.paintingFbo.color, false);
+    if (settings.surface) this.configureSampling(surfTex, useTorusFbo);
+    if (settings.controlNet) this.configureSampling(controlNetTex, useTorusFbo);
+    if (settings.edges) this.configureSampling(edgesTex, useTorusFbo);
+    if (settings.nodes) this.configureSampling(nodesTex, useTorusFbo);
+    if (!useTorusFbo && settings.surface && settings.gaussian) this.configureSampling(this.gaussianVFbo.color, false);
+    if (!useTorusFbo && settings.surface && settings.painting) this.configureSampling(this.paintingFbo.color, false);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
@@ -681,9 +689,9 @@ export class FemtonRenderer {
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_control_net'), settings.controlNet ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_edges'), settings.edges ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_nodes'), settings.nodes ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), !isLogPolar && settings.painting ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), !isLogPolar && settings.gaussian ? 1 : 0);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor && !isLogPolar ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_painting'), !useTorusFbo && settings.painting ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_gaussian_v'), !useTorusFbo && settings.gaussian ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'draw_cursor'), includeCursor && settings.drawCursor && !useTorusFbo ? 1 : 0);
 
     const sectors = Math.max(1, Math.min(16, Math.round(settings.logPolarSectors || 1)));
     const rings = Math.max(0.25, Math.min(8.0, settings.logPolarRings || 1.0));
@@ -692,13 +700,21 @@ export class FemtonRenderer {
     const safeAspect = Math.max(0.01, torusAspect);
     const logPolarZoom = -Math.log(Math.max(cam.zoom, 0.001)) * ((sectors * rings) / (twoPi * safeAspect));
     const logPolarRot = -((cam.rotzDeg * Math.PI) / 180) * (sectors / twoPi);
-    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'projection_mode'), isLogPolar ? 1 : 0);
+    const tileN = Math.max(1, Math.min(16, Math.round(settings.tileN || 1)));
+    const tilePosX = cam.canvasX > 0 ? cam.posX / cam.canvasX : 0;
+    const tilePosY = cam.canvasY > 0 ? cam.posY / cam.canvasY : 0;
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'projection_mode'), isLogPolar ? 1 : (isTiled ? 2 : 0));
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_sectors'), sectors);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rings'), rings);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_twist'), twist);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_zoom'), logPolarZoom);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rot'), logPolarRot);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'torus_aspect'), safeAspect);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'tile_n'), tileN);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'tile_rhombus'), settings.tileRhombus ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'tile_cam_pos'), tilePosX, tilePosY);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'tile_cam_zoom'), Math.max(cam.zoom, 0.001));
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'tile_cam_rot'), (cam.rotzDeg * Math.PI) / 180);
 
     gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'cursor'), curX, curY);
     gl.uniform3f(gl.getUniformLocation(this.compositionProg, 'bg_color'), 0.08, 0.08, 0.09);
