@@ -10,6 +10,7 @@ import { FemtonRenderer, type RenderSettings } from './renderer/pipeline';
 import {
   boidsNbrModeToString,
   boidsTieModeToString,
+  boidsVelBalModeToString,
   colorModeToString,
   colorSpaceToString,
   delaunayModeToString,
@@ -23,6 +24,8 @@ import {
   expRefractCos,
   expRefractLen,
   expSignedContrast,
+  expSphereWalk,
+  expTorusColorStd,
   fmtBoidsSpeed,
   fmtColorThreshold,
   fmtColorZScale,
@@ -30,6 +33,8 @@ import {
   fmtMinEdge,
   fmtRefractCos,
   fmtSignedContrast,
+  fmtSphereWalk,
+  fmtTorusColorStd,
   harmonicContrastLenModeToString,
   harmonicContrastModeToString,
   harmonicLaplaceWeightToString,
@@ -44,6 +49,8 @@ import {
   invRefractCos,
   invRefractLen,
   invSignedContrast,
+  invSphereWalk,
+  invTorusColorStd,
   linePredToString,
   meshModeToString,
   mixGuardToString,
@@ -52,6 +59,7 @@ import {
   parseBoidsDelaunay,
   parseBoidsNbrMode,
   parseBoidsTieMode,
+  parseBoidsVelBalMode,
   parseColorMode,
   parseColorSpace,
   parseDelaunayMode,
@@ -1019,6 +1027,11 @@ async function boot() {
   const valTorusN = document.getElementById('val-torus-n') as HTMLElement;
   const btnTorusLayoutRandom = document.getElementById('torus-layout-random') as HTMLButtonElement;
   const btnTorusLayoutKhalimsky = document.getElementById('torus-layout-khalimsky') as HTMLButtonElement;
+  const cbTorusColorUniform = document.getElementById('cb-torus-color-uniform') as HTMLInputElement;
+  const rowTorusColorStd = document.getElementById('row-torus-color-std') as HTMLElement;
+  const sliderTorusColorStd = document.getElementById('slider-torus-color-std') as HTMLInputElement;
+  const valTorusColorStd = document.getElementById('val-torus-color-std') as HTMLElement;
+  const cbTorusRefract = document.getElementById('cb-torus-refract') as HTMLInputElement;
   const btnGenerateTorus = document.getElementById('btn-generate-torus') as HTMLButtonElement;
   const sliderBoidsM = document.getElementById('slider-boids-m') as HTMLInputElement;
   const valBoidsM = document.getElementById('val-boids-m') as HTMLElement;
@@ -1036,6 +1049,9 @@ async function boot() {
   const selectBoidsTie = document.getElementById('select-boids-tie') as HTMLSelectElement;
   const cbBoidsBfs = document.getElementById('cb-boids-bfs') as HTMLInputElement;
   const cbBoidsBfsVel = document.getElementById('cb-boids-bfs-vel') as HTMLInputElement;
+  const sliderBoidsVelBal = document.getElementById('slider-boids-vel-bal') as HTMLInputElement;
+  const valBoidsVelBal = document.getElementById('val-boids-vel-bal') as HTMLElement;
+  const selectBoidsVelBalMode = document.getElementById('select-boids-vel-bal-mode') as HTMLSelectElement;
   const rowBoidsBfsWeight = document.getElementById('row-boids-bfs-weight') as HTMLElement;
   const sliderBoidsBfsWeight = document.getElementById('slider-boids-bfs-weight') as HTMLInputElement;
   const valBoidsBfsWeight = document.getElementById('val-boids-bfs-weight') as HTMLElement;
@@ -1083,6 +1099,22 @@ async function boot() {
     torusGenLayout = 'khalimsky';
     syncTorusGenUI();
   });
+  const syncTorusColorDist = () => {
+    const isUniform = Boolean(cbTorusColorUniform?.checked ?? true);
+    engine.setTorusColorUniform(isUniform);
+    if (rowTorusColorStd) rowTorusColorStd.hidden = isUniform;
+    const std = expTorusColorStd(Number(sliderTorusColorStd?.value ?? 639));
+    if (valTorusColorStd) valTorusColorStd.textContent = fmtTorusColorStd(std);
+    engine.setTorusColorStd(std);
+  };
+  cbTorusColorUniform?.addEventListener('change', syncTorusColorDist);
+  sliderTorusColorStd?.addEventListener('input', syncTorusColorDist);
+  syncTorusColorDist();
+  const syncTorusRefract = () => {
+    engine.setTorusRefract(Boolean(cbTorusRefract?.checked ?? false));
+  };
+  cbTorusRefract?.addEventListener('change', syncTorusRefract);
+  syncTorusRefract();
   btnGenerateTorus?.addEventListener('click', () => {
     const nextSeed = ((engine.getSphereSeed() + 1) >>> 0);
     inputSphereSeed.value = String(nextSeed);
@@ -1164,6 +1196,21 @@ async function boot() {
   };
   cbBoidsBfsVel?.addEventListener('change', syncBoidsBfsVel);
   if (cbBoidsBfsVel) syncBoidsBfsVel();
+
+  const syncBoidsVelBal = () => {
+    const v = Number(sliderBoidsVelBal.value) / 1000.0;
+    valBoidsVelBal.textContent = v.toFixed(3);
+    engine.setBoidsVelBalance(v);
+  };
+  sliderBoidsVelBal?.addEventListener('input', syncBoidsVelBal);
+  if (sliderBoidsVelBal) syncBoidsVelBal();
+
+  const syncBoidsVelBalMode = () => {
+    const m = (Number(selectBoidsVelBalMode?.value) === 1 ? 1 : 0) as 0 | 1;
+    engine.setBoidsVelBalMode(m);
+  };
+  selectBoidsVelBalMode?.addEventListener('change', syncBoidsVelBalMode);
+  if (selectBoidsVelBalMode) syncBoidsVelBalMode();
   const syncBoidsZeroMean = () => {
     engine.setBoidsZeroMean(cbBoidsZeroMean.checked);
   };
@@ -1189,8 +1236,8 @@ async function boot() {
   syncColorSpace(false);
 
   const syncSphereWalk = () => {
-    const v = Number(sliderSphereWalk.value) / 1000.0;
-    valSphereWalk.textContent = v.toFixed(2);
+    const v = expSphereWalk(Number(sliderSphereWalk.value));
+    valSphereWalk.textContent = fmtSphereWalk(v);
     engine.setSphereWalk(v);
   };
   sliderSphereWalk.addEventListener('input', syncSphereWalk);
@@ -2026,7 +2073,7 @@ async function boot() {
         tip_mode: tipModeToString(engine.getTipMode()),
         automata_line_pred: linePredToString(engine.getAutomataLinePred()),
         color_space: colorSpaceToString(engine.getColorSpace()),
-        sphere_walk: roundNum(engine.getSphereWalk(), 4),
+        sphere_walk: roundNum(engine.getSphereWalk(), 5),
         sphere_seed: engine.getSphereSeed(),
         line_blend_split: engine.getLineBlendSplit(),
         line_blend_split_2: engine.getLineBlendSplit2(),
@@ -2087,6 +2134,9 @@ async function boot() {
         automata_drift_y: roundNum(engine.getAutomataDriftY(), 4),
         boids_mode: engine.getBoidsMode(),
         boids_n: boidsCount,
+        torus_color_uniform: engine.getTorusColorUniform(),
+        torus_color_std: roundNum(engine.getTorusColorStd(), 5),
+        torus_refract: engine.getTorusRefract(),
         boids_m: engine.getBoidsM(),
         boids_speed: roundNum(engine.getBoidsSpeed(), 5),
         boids_align: roundNum(engine.getBoidsAlign(), 4),
@@ -2098,6 +2148,8 @@ async function boot() {
         boids_bfs: engine.getBoidsBfs(),
         boids_bfs_weight: roundNum(engine.getBoidsBfsWeight(), 4),
         boids_bfs_vel: engine.getBoidsBfsVel(),
+        boids_vel_balance: roundNum(engine.getBoidsVelBalance(), 4),
+        boids_vel_bal_mode: boidsVelBalModeToString(engine.getBoidsVelBalMode()),
         boids_zero_mean: engine.getBoidsZeroMean(),
       },
       layers: {
@@ -2256,8 +2308,8 @@ async function boot() {
       }
       if (typeof t.sphere_walk === 'number' && Number.isFinite(t.sphere_walk)) {
         const v = Math.max(0, Math.min(10, t.sphere_walk));
-        sliderSphereWalk.value = String(Math.min(4000, Math.round(v * 1000)));
-        valSphereWalk.textContent = v.toFixed(2);
+        sliderSphereWalk.value = String(invSphereWalk(v));
+        valSphereWalk.textContent = fmtSphereWalk(v);
         engine.setSphereWalk(v);
       }
       if (typeof t.sphere_seed === 'number' && Number.isFinite(t.sphere_seed)) {
@@ -2591,6 +2643,23 @@ async function boot() {
         boidsCount = Math.max(0, Math.min(1600, Math.round(t.boids_n)));
         syncTorusGenUI();
       }
+      if (typeof t.torus_color_uniform === 'boolean') {
+        cbTorusColorUniform.checked = t.torus_color_uniform;
+      }
+      if (typeof t.torus_color_std === 'number' && Number.isFinite(t.torus_color_std)) {
+        const v = Math.max(0, Math.min(4, t.torus_color_std));
+        sliderTorusColorStd.value = String(invTorusColorStd(v));
+        valTorusColorStd.textContent = fmtTorusColorStd(v);
+        engine.setTorusColorStd(v);
+      }
+      if (typeof t.torus_color_uniform === 'boolean') {
+        engine.setTorusColorUniform(t.torus_color_uniform);
+        if (rowTorusColorStd) rowTorusColorStd.hidden = t.torus_color_uniform;
+      }
+      if (typeof t.torus_refract === 'boolean') {
+        cbTorusRefract.checked = t.torus_refract;
+        engine.setTorusRefract(t.torus_refract);
+      }
       if (typeof t.boids_m === 'number' && Number.isFinite(t.boids_m)) {
         const v = Math.max(1, Math.min(30, Math.round(t.boids_m)));
         sliderBoidsM.value = String(v);
@@ -2665,6 +2734,17 @@ async function boot() {
       if (typeof t.boids_bfs_vel === 'boolean') {
         cbBoidsBfsVel.checked = t.boids_bfs_vel;
         syncBoidsBfsVel();
+      }
+      if (typeof t.boids_vel_balance === 'number' && Number.isFinite(t.boids_vel_balance)) {
+        const v = Math.max(0, Math.min(1, t.boids_vel_balance));
+        sliderBoidsVelBal.value = String(Math.round(v * 1000));
+        valBoidsVelBal.textContent = v.toFixed(3);
+        engine.setBoidsVelBalance(v);
+      }
+      const vbm = parseBoidsVelBalMode(t.boids_vel_bal_mode);
+      if (vbm !== undefined) {
+        selectBoidsVelBalMode.value = String(vbm);
+        engine.setBoidsVelBalMode(vbm);
       }
       if (typeof t.boids_zero_mean === 'boolean') {
         cbBoidsZeroMean.checked = t.boids_zero_mean;

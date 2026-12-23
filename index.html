@@ -234,6 +234,17 @@
                 <span>Sep radius <strong id="val-boids-sep-r">0.70×</strong></span>
                 <input id="slider-boids-sep-r" type="range" min="100" max="2000" step="50" value="700" />
               </label>
+              <label class="slider-row" title="Self-regulating global velocity balance [0.000–1.000]: subtracts β·mean(n->v) from active boids' n->v each step, preventing global uniform lock-in while preserving competing local streams &amp; vortices">
+                <span>Vel balance <strong id="val-boids-vel-bal">0.000</strong></span>
+                <input id="slider-boids-vel-bal" type="range" min="0" max="1000" step="5" value="0" />
+              </label>
+              <label class="select-row" title="Which nodes participate in Vel balance: Active (m &gt; 0 in selected Neighbors graph) or Moving (Floating nodes with |v| &gt; 0)">
+                <span>Vel bal scope</span>
+                <select id="select-boids-vel-bal-mode">
+                  <option value="0" selected>Active (m &gt; 0)</option>
+                  <option value="1">Moving (|v| &gt; 0)</option>
+                </select>
+              </label>
             </div>
             <div id="bfs-controls" class="sub-controls">
               <label class="select-row" title="Behavior of open degree-1 contour endpoints in BFS automata">
@@ -331,9 +342,9 @@
                 <option value="0">CIELAB</option>
               </select>
             </label>
-            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale [0, 4]: when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
+            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale (0, or log-scaled 0.001–4.00): when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
               <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
-              <input id="slider-sphere-walk" type="range" min="0" max="4000" step="25" value="1000" />
+              <input id="slider-sphere-walk" type="range" min="0" max="1000" step="1" value="834" />
             </label>
             <label class="select-row" title="Deterministic PRNG seed for Oklab sphere walk and Octave torus generation (0–4294967295); R reloads with the same seed">
               <span>Walk seed</span>
@@ -516,7 +527,17 @@
                 <button id="torus-layout-random" class="seg-btn active" title="N randomly placed Delaunay nodes on a square torus with random Edge::c colors">Random</button>
                 <button id="torus-layout-khalimsky" class="seg-btn" title="Square g×g Khalimsky grid torus (nearest even g ≈ √N) with random Edge::c colors (like rand20_torus.qua)">Khalimsky</button>
               </div>
-              <button id="btn-generate-torus" title="Generate a square torus mesh with N nodes and random Edge::c colors">Generate torus</button>
+              <div class="check-grid">
+                <label title="Uniform random RGB colors when checked; unchecked samples an isotropic Gaussian around neutral gray in Oklab Sphere with std σ"><input id="cb-torus-color-uniform" type="checkbox" checked /> uniform color</label>
+              </div>
+              <label id="row-torus-color-std" class="slider-row" hidden title="Gaussian standard deviation σ around neutral gray in Oklab Sphere (0 = pure neutral gray, log-scaled 0.001–4.00; 4.00 ≈ 99.6% saturated gamut surface)">
+                <span>Color std <strong id="val-torus-color-std">0.200</strong></span>
+                <input id="slider-torus-color-std" type="range" min="0" max="1000" step="1" value="639" />
+              </label>
+              <div class="check-grid">
+                <label title="Run idempotent refract-to-saturation (+ constrained Delaunay) immediately after generating the torus so all contour edges start at ≤ Refract len"><input id="cb-torus-refract" type="checkbox" /> refract after generate</label>
+              </div>
+              <button id="btn-generate-torus" title="Generate a square torus mesh with N nodes and Edge::c colors">Generate torus</button>
             </section>
             <button id="btn-load-qua" title="Open .qua file">Load .qua</button>
             <input id="input-file-qua" type="file" accept=".qua" hidden />

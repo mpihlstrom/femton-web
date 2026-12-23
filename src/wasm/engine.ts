@@ -192,6 +192,10 @@ interface FemtonWasmModule {
   _femton_get_boids_bfs_weight(): number;
   _femton_set_boids_bfs_vel(enabled: number): void;
   _femton_get_boids_bfs_vel(): number;
+  _femton_set_boids_vel_balance(v: number): void;
+  _femton_get_boids_vel_balance(): number;
+  _femton_set_boids_vel_bal_mode(mode: number): void;
+  _femton_get_boids_vel_bal_mode(): number;
   _femton_set_boids_zero_mean(enabled: number): void;
   _femton_get_boids_zero_mean(): number;
   _femton_purge(): void;
@@ -271,6 +275,13 @@ interface FemtonWasmModule {
   _femton_new_bw_torus(subdivide: number): number;
   _femton_new_boids_torus(count: number): number;
   _femton_new_khalimsky_torus(count: number): number;
+  _femton_set_torus_color_uniform(uniform: number): void;
+  _femton_get_torus_color_uniform(): number;
+  _femton_set_torus_color_std(v: number): void;
+  _femton_get_torus_color_std(): number;
+  _femton_set_torus_refract(enabled: number): void;
+  _femton_get_torus_refract(): number;
+  _femton_refract_to_saturation(): number;
 }
 
 export const SURFACE_VERTEX_STRIDE = 72;
@@ -832,6 +843,22 @@ export class FemtonEngine {
     return this.mod._femton_get_boids_bfs_vel() !== 0;
   }
 
+  setBoidsVelBalance(v: number): void {
+    this.mod._femton_set_boids_vel_balance(v);
+  }
+
+  getBoidsVelBalance(): number {
+    return this.mod._femton_get_boids_vel_balance();
+  }
+
+  setBoidsVelBalMode(mode: 0 | 1): void {
+    this.mod._femton_set_boids_vel_bal_mode(mode);
+  }
+
+  getBoidsVelBalMode(): 0 | 1 {
+    return this.mod._femton_get_boids_vel_bal_mode() === 1 ? 1 : 0;
+  }
+
   setBoidsZeroMean(enabled: boolean): void {
     this.mod._femton_set_boids_zero_mean(enabled ? 1 : 0);
   }
@@ -1151,5 +1178,33 @@ export class FemtonEngine {
 
   newKhalimskyTorus(count: number): boolean {
     return this.mod._femton_new_khalimsky_torus(count) !== 0;
+  }
+
+  setTorusColorUniform(uniform: boolean): void {
+    this.mod._femton_set_torus_color_uniform(uniform ? 1 : 0);
+  }
+
+  getTorusColorUniform(): boolean {
+    return this.mod._femton_get_torus_color_uniform() !== 0;
+  }
+
+  setTorusColorStd(v: number): void {
+    this.mod._femton_set_torus_color_std(v);
+  }
+
+  getTorusColorStd(): number {
+    return this.mod._femton_get_torus_color_std();
+  }
+
+  setTorusRefract(enabled: boolean): void {
+    this.mod._femton_set_torus_refract(enabled ? 1 : 0);
+  }
+
+  getTorusRefract(): boolean {
+    return this.mod._femton_get_torus_refract() !== 0;
+  }
+
+  refractToSaturation(): boolean {
+    return this.mod._femton_refract_to_saturation() !== 0;
   }
 }

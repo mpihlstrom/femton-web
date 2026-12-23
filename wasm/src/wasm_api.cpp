@@ -103,6 +103,8 @@ static int g_boids_tie_mode = 0; // 0=velocity (n->v), 1=consensus (avg e->v), 2
 static bool g_boids_bfs = false;
 static double g_boids_bfs_weight = 1.0;
 static bool g_boids_bfs_vel = false;
+static double g_boids_vel_balance = 0.0;
+static int g_boids_vel_bal_mode = 0; // 0=Active(m>0), 1=Moving(|v|>0)
 static bool g_boids_zero_mean = false;
 static double g_line_blend_1 = -0.10;
 static double g_line_blend_2 = 0.10;
@@ -125,6 +127,9 @@ static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
 static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
 static double g_sphere_walk = 1.0;
 static uint32_t g_sphere_seed = 0;
+static bool g_torus_color_uniform = true;
+static double g_torus_color_std = 0.2;
+static bool g_torus_refract = false;
 
 static void apply_complex_params(Complex* c) {
     if (!c) return;
@@ -202,6 +207,8 @@ static void apply_complex_params(Complex* c) {
     c->boids_bfs = g_boids_bfs;
     c->boids_bfs_weight = g_boids_bfs_weight;
     c->boids_bfs_vel = g_boids_bfs_vel;
+    c->boids_vel_balance = g_boids_vel_balance;
+    c->boids_vel_bal_mode = g_boids_vel_bal_mode;
     c->boids_zero_mean = g_boids_zero_mean;
 }
 
@@ -1180,6 +1187,31 @@ int femton_get_boids_bfs_vel() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_vel_balance(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    g_boids_vel_balance = v;
+    if (com) com->boids_vel_balance = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_boids_vel_balance() {
+    return com ? com->boids_vel_balance : g_boids_vel_balance;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_boids_vel_bal_mode(int mode) {
+    int m = (mode == 1) ? 1 : 0;
+    g_boids_vel_bal_mode = m;
+    if (com) com->boids_vel_bal_mode = m;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_boids_vel_bal_mode() {
+    return com ? com->boids_vel_bal_mode : g_boids_vel_bal_mode;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_boids_zero_mean(int enabled) {
     g_boids_zero_mean = (enabled != 0);
     if (com) com->boids_zero_mean = g_boids_zero_mean;
@@ -1860,9 +1892,66 @@ int femton_stitch_to_torus() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_torus_color_uniform(int uniform) {
+    g_torus_color_uniform = (uniform != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_torus_color_uniform() {
+    return g_torus_color_uniform ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_torus_color_std(double v) {
+    if (v < 0.0) v = 0.0;
+    if (v > 4.0) v = 4.0;
+    g_torus_color_std = v;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_torus_color_std() {
+    return g_torus_color_std;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_torus_refract(int enabled) {
+    g_torus_refract = (enabled != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_torus_refract() {
+    return g_torus_refract ? 1 : 0;
+}
+
+static void run_idempotent_refract(Complex* c) {
+    if (!c) return;
+    c->color_to_line();
+    for (int round = 0; round < 16; ++round) {
+        size_t before_n = c->nodes.size();
+        c->refract_to_saturation();
+        c->delaunify(true);
+        c->color_to_line();
+        if (!c->line_normal) break;
+        if (round > 0 && c->nodes.size() == before_n) break;
+    }
+    for (auto t : c->ts) t->sync_color();
+    c->color_to_line();
+    c->init_boids_velocities();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_refract_to_saturation() {
+    if (!com) return 0;
+    run_idempotent_refract(com);
+    request_redraw();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
 int femton_new_octave_torus(double octaves, int cols) {
     Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
-    Complex* new_com = Complex::create_octave_torus(octaves, cols, g_sphere_seed);
+    const double cstd = g_torus_color_uniform ? -1.0 : g_torus_color_std;
+    Complex* new_com = Complex::create_octave_torus(octaves, cols, g_sphere_seed, cstd);
     if (!new_com) return 0;
     delete com;
     com = new_com;
@@ -1907,7 +1996,11 @@ int femton_new_boids_torus(int count) {
     com = new_com;
     com->move_mode = prev_mode;
     apply_complex_params(com);
-    com->populate_boids_random(count, g_sphere_seed);
+    const double cstd = g_torus_color_uniform ? -1.0 : g_torus_color_std;
+    com->populate_boids_random(count, g_sphere_seed, cstd);
+    if (g_torus_refract) {
+        run_idempotent_refract(com);
+    }
     selecttool.reset();
     femton_reset_view();
     request_redraw();
@@ -1917,13 +2010,18 @@ int femton_new_boids_torus(int count) {
 EMSCRIPTEN_KEEPALIVE
 int femton_new_khalimsky_torus(int count) {
     Complex::Move prev_mode = com ? com->move_mode : Complex::Consec;
-    Complex* new_com = Complex::create_khalimsky_torus(count, g_sphere_seed);
+    const double cstd = g_torus_color_uniform ? -1.0 : g_torus_color_std;
+    Complex* new_com = Complex::create_khalimsky_torus(count, g_sphere_seed, cstd);
     if (!new_com) return 0;
     delete com;
     com = new_com;
     com->move_mode = prev_mode;
     apply_complex_params(com);
-    com->init_boids_velocities();
+    if (g_torus_refract) {
+        run_idempotent_refract(com);
+    } else {
+        com->init_boids_velocities();
+    }
     selecttool.reset();
     femton_reset_view();
     request_redraw();

@@ -602,7 +602,26 @@ bool Complex::stitch_to_torus() {
     return true;
 }
 
-Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
+static Col sample_torus_color(SphereWalk& rng, double color_std) {
+    if (color_std < 0.0) {
+        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+    }
+    if (color_std <= 0.0) {
+        return Col::from_oklab_sphere(0.0, 0.0, 0.0, 1.0, nullptr);
+    }
+    constexpr double TWO_PI = 6.28318530717958647692;
+    auto gauss = [&]() -> double {
+        double u1 = std::max(1e-12, rng.uniform());
+        double u2 = rng.uniform();
+        return std::sqrt(-2.0 * std::log(u1)) * std::cos(TWO_PI * u2);
+    };
+    double gx = gauss() * color_std;
+    double gy = gauss() * color_std;
+    double gz = gauss() * color_std;
+    return Col::from_oklab_sphere(gx, gy, gz, 1.0, nullptr);
+}
+
+Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed, double color_std) {
     if (octaves < 1.0) octaves = 1.0;
     if (octaves > 12.0) octaves = 12.0;
     const double two_pi = 6.28318530717958647692;
@@ -630,7 +649,7 @@ Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
     // with a unique random color on every half-edge (matching rand20.qua / randomize()).
     SphereWalk rng{0.0, seed ^ 0x9e3779b9u};
     auto rand_col = [&]() -> Col {
-        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+        return sample_torus_color(rng, color_std);
     };
 
     std::vector<Node*> grid((size_t)nx * (size_t)ny, nullptr);
@@ -738,7 +757,7 @@ Complex* Complex::create_octave_torus(double octaves, int cols, uint32_t seed) {
     return c;
 }
 
-Complex* Complex::create_khalimsky_torus(int target_count, uint32_t seed) {
+Complex* Complex::create_khalimsky_torus(int target_count, uint32_t seed, double color_std) {
     // Nearest even grid side g ≈ sqrt(N) (down to 2x2) so alternating Khalimsky diagonals wrap seamlessly across both torus seams
     const int clamped = std::max(4, std::min(1600, target_count));
     int g = (int)std::llround(std::sqrt((double)clamped) * 0.5) * 2;
@@ -756,7 +775,7 @@ Complex* Complex::create_khalimsky_torus(int target_count, uint32_t seed) {
 
     SphereWalk rng{0.0, seed ^ 0x9e3779b9u};
     auto rand_col = [&]() -> Col {
-        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+        return sample_torus_color(rng, color_std);
     };
 
     std::vector<Node*> grid((size_t)g * (size_t)g, nullptr);
@@ -1092,7 +1111,7 @@ Complex* Complex::create_black_grid_torus(int grid_n) {
     return c;
 }
 
-void Complex::populate_boids_random(int target_count, uint32_t seed) {
+void Complex::populate_boids_random(int target_count, uint32_t seed, double color_std) {
     // Must be called after `com == this` so edge_vec_i / move_consec / delaunify use this torus's period.
     const int desired = std::max(1, std::min(1600, target_count));
     const int64_t cx = _canvas.x;
@@ -1225,7 +1244,7 @@ void Complex::populate_boids_random(int target_count, uint32_t seed) {
     waste();
 
     auto rand_col = [&]() -> Col {
-        return Col(rng.uniform(), rng.uniform(), rng.uniform(), 1.0);
+        return sample_torus_color(rng, color_std);
     };
     for (auto t : ts) {
         t->a.c = rand_col();

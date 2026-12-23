@@ -1686,6 +1686,8 @@ void Complex::automata_boids() {
     const double sep_r_sq = sep_r * sep_r;
 
     // Snapshot velocities synchronously (preserve smooth-initialized / zero velocities without injecting random noise)
+    static std::vector<uint8_t> boid_active;
+    boid_active.assign(N, 0);
     cur_vel.resize(N);
     new_vel.resize(N);
     for (int u = 0; u < N; ++u) {
@@ -1834,6 +1836,7 @@ void Complex::automata_boids() {
         }
 
         int m = (int)q_node.size() - 1;
+        if (m > 0) boid_active[u] = 1;
         Vec2 v_boids(0.0, 0.0);
         if (do_boids_vel) {
             Vec2 acc(0.0, 0.0);
@@ -1964,6 +1967,43 @@ void Complex::automata_boids() {
         Vec2i target = (Vec2(n->cp) + (rm.second - mean_disp)).round();
         if (target != n->cp) {
             moves.emplace_back(n, target);
+        }
+    }
+
+    // Optional self-regulating global velocity balance (k=0 DC mode damping on n->v):
+    //   boids_vel_bal_mode == 0 (Active): nodes with m > 0 in the selected Neighbors graph
+    //   boids_vel_bal_mode == 1 (Moving): Floating nodes with |new_vel[u]|^2 > 1e-12
+    const double vel_bal = std::max(0.0, std::min(1.0, boids_vel_balance));
+    if (vel_bal > 1e-9) {
+        const bool by_moving = (boids_vel_bal_mode == 1);
+        auto in_vel_bal = [&](int u) -> bool {
+            if (all_nodes[u]->invalid()) return false;
+            if (by_moving) return (all_nodes[u]->type == Node::Floating) && (new_vel[u].dot() > 1e-12);
+            return boid_active[u] != 0;
+        };
+        Vec2 mean_v(0.0, 0.0);
+        int active_cnt = 0;
+        for (int u = 0; u < N; ++u) {
+            if (in_vel_bal(u)) {
+                mean_v += new_vel[u];
+                ++active_cnt;
+            }
+        }
+        if (active_cnt > 1) {
+            mean_v /= (double)active_cnt;
+            Vec2 damp_v = mean_v * vel_bal;
+            for (int u = 0; u < N; ++u) {
+                if (in_vel_bal(u)) {
+                    Vec2 v = new_vel[u] - damp_v;
+                    if (do_boids_vel) {
+                        double spd2 = v.dot();
+                        if (spd2 > v_max * v_max) {
+                            v *= (v_max / std::sqrt(spd2));
+                        }
+                    }
+                    new_vel[u] = v;
+                }
+            }
         }
     }
 

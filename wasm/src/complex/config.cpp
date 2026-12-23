@@ -93,6 +93,8 @@ Complex::Complex(bool configure) :
     boids_bfs(false),
     boids_bfs_weight(1.0),
     boids_bfs_vel(false),
+    boids_vel_balance(0.0),
+    boids_vel_bal_mode(0),
     boids_zero_mean(false),
     boids_vel_initialized(false),
     iteration_count(0),

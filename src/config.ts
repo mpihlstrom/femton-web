@@ -107,6 +107,9 @@ export interface FemtonConfig {
     // Legacy alias
     automata_mode?: 'bfs' | 'boids' | 'harmonic';
     boids_n?: number;
+    torus_color_uniform?: boolean;
+    torus_color_std?: number;
+    torus_refract?: boolean;
     boids_m?: number;
     boids_speed?: number;
     boids_align?: number;
@@ -118,6 +121,8 @@ export interface FemtonConfig {
     boids_bfs?: boolean;
     boids_bfs_weight?: number;
     boids_bfs_vel?: boolean;
+    boids_vel_balance?: number;
+    boids_vel_bal_mode?: 'active' | 'moving';
     boids_zero_mean?: boolean;
     // Legacy Boids-specific aliases (unified into triangulation.process / delaunay_mode)
     boids_delaunay?: 'unconstrained' | 'constrained' | 'off';
@@ -329,6 +334,49 @@ export function fmtBoidsSpeed(v: number): string {
   return `${v.toFixed(1)} q`;
 }
 
+// Sphere walk drift scale: slider 0 = 0, 1..1000 = log-spaced 0.001 .. 4.00
+export function expSphereWalk(sliderVal: number): number {
+  if (sliderVal <= 0) return 0.0;
+  const u = (sliderVal - 1) / 999.0;
+  return 0.001 * Math.pow(4000.0, u);
+}
+
+export function invSphereWalk(v: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  const clamped = Math.max(0.001, Math.min(4.0, v));
+  const u = Math.log(clamped / 0.001) / Math.log(4000.0);
+  return Math.max(1, Math.min(1000, Math.round(1 + u * 999)));
+}
+
+export function fmtSphereWalk(v: number): string {
+  if (v <= 0) return '0.000';
+  if (v < 0.1) return v.toFixed(4);
+  if (v < 1.0) return v.toFixed(3);
+  return v.toFixed(2);
+}
+
+// Torus generator Gaussian color std around neutral gray in Oklab Sphere:
+// slider 0 = 0 (pure neutral gray), 1..1000 = log-spaced 0.001 .. 4.00 (~99.6% saturated surface)
+export function expTorusColorStd(sliderVal: number): number {
+  if (sliderVal <= 0) return 0.0;
+  const u = (sliderVal - 1) / 999.0;
+  return 0.001 * Math.pow(4000.0, u);
+}
+
+export function invTorusColorStd(v: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  const clamped = Math.max(0.001, Math.min(4.0, v));
+  const u = Math.log(clamped / 0.001) / Math.log(4000.0);
+  return Math.max(1, Math.min(1000, Math.round(1 + u * 999)));
+}
+
+export function fmtTorusColorStd(v: number): string {
+  if (v <= 0) return '0.000 (gray)';
+  if (v < 0.1) return v.toFixed(4);
+  if (v < 1.0) return v.toFixed(3);
+  return v.toFixed(2);
+}
+
 // --- Enum / string conversions ---
 
 export function toolToString(id: ToolIdValue): 'brush' | 'pincers' | 'camera' | 'colorpicker' {
@@ -469,6 +517,23 @@ export function boidsTieModeToString(mode: 0 | 1 | 2): 'velocity' | 'consensus' 
   if (mode === 1) return 'consensus';
   if (mode === 2) return 'shortest';
   return 'velocity';
+}
+
+export function boidsVelBalModeToString(mode: 0 | 1): 'active' | 'moving' {
+  return mode === 1 ? 'moving' : 'active';
+}
+
+export function parseBoidsVelBalMode(s: unknown): 0 | 1 | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'active':
+    case 'm>0':
+    case 'm': return 0;
+    case 'moving':
+    case 'v>0':
+    case 'vel': return 1;
+    default: return undefined;
+  }
 }
 
 export function parseBoidsTieMode(s: unknown): 0 | 1 | 2 | undefined {

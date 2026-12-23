@@ -145,6 +145,8 @@ struct Complex {
     bool boids_bfs;
     double boids_bfs_weight; // [0, 10] scaling factor for BFS kinetic contribution in Boids mode
     bool boids_bfs_vel;      // slowly blend n->v toward the node's BFS displacement (keeps direction field alive)
+    double boids_vel_balance; // [0, 1] subtract beta * mean(n->v) from boids' n->v (damps global polarization)
+    int boids_vel_bal_mode;   // 0 = Active (m > 0 in Neighbors graph), 1 = Moving (|v| > 0)
     bool boids_zero_mean;
     bool boids_vel_initialized;
     int iteration_count;
@@ -312,12 +314,12 @@ public:
     bool can_collapse_torus(Edge const* e) const;
     bool can_flip_torus(Edge const* e) const;
     bool stitch_to_torus();
-    static Complex* create_octave_torus(double octaves, int cols, uint32_t seed = 0);
-    static Complex* create_khalimsky_torus(int target_count, uint32_t seed = 0);
+    static Complex* create_octave_torus(double octaves, int cols, uint32_t seed = 0, double color_std = -1.0);
+    static Complex* create_khalimsky_torus(int target_count, uint32_t seed = 0, double color_std = -1.0);
     static Complex* create_bw_quad_torus();
     static Complex* create_bw_hourglass_torus();
     static Complex* create_black_grid_torus(int grid_n);
-    void populate_boids_random(int target_count, uint32_t seed);
+    void populate_boids_random(int target_count, uint32_t seed, double color_std = -1.0);
 
     std::vector<Concomp*> ccs;
     std::vector<Contour*> cntrs;
