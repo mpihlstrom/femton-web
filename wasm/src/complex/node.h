@@ -91,6 +91,7 @@ public:
     Vec2 g_;
     double contrast;
     int purge_lock_stamp = 0;
+    bool contours_dirty = true; // Local topology edits since the last full color_to_line.
     mutable int scratch_stamp = 0;
     mutable int scratch_idx = -1;
 };

@@ -109,10 +109,12 @@ void Complex::move_nodes_concur()
         for(auto e : *n)
             cross_case(e->t);
 
+    bool had_overlap = false;
     for(Tri::Cross* c; !mv_tris.empty();) {
         c = pop_cross();
 
         if(!c->invalid) {
+            if (c->overlap) had_overlap = true;
             if(c->overlap >= 2) {
                 if(c->iter == 0) {
                     if(!c->detached) detach(c);
@@ -151,6 +153,11 @@ void Complex::move_nodes_concur()
         }
     }
 
+    // Ordinary flips mark their four corners in Core::oflip. Overlap handling
+    // can detach entire fans, so conservatively rebuild all torus stars.
+    if (torus_mode && had_overlap) {
+        for (auto n : nodes) n->contours_dirty = true;
+    }
     mv_tris.clear();
     mv_nodes.clear();
     cross_counter = 0;

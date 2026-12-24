@@ -72,21 +72,6 @@ Tri::Cross::Root::Root(int64_t Ap, int64_t Bp, int64_t Cp, Tri::Cross::Root cons
     init(cur);
 }
 
-Tri::Cross::Root::Root(Tri const& t, Tri::Cross::Root const* cur, int sqrtsgn) : sqrtsgn(sqrtsgn)
-{
-    Vec2i ab0 = com ? com->edge_vec_pp_i(&t.a) : (t.b.n->pp - t.a.n->pp);
-    Vec2i ab1 = com ? com->edge_vec_i(&t.a)    : (t.b.n->cp - t.a.n->cp);
-    Vec2i ac0 = com ? (Vec2i(0, 0) - com->edge_vec_pp_i(&t.c)) : (t.c.n->pp - t.a.n->pp);
-    Vec2i ac1 = com ? (Vec2i(0, 0) - com->edge_vec_i(&t.c))    : (t.c.n->cp - t.a.n->cp);
-    auto ab0ac0 = ab0^ac0, ab1ac1 = ab1^ac1, ab0ac1 = ab0^ac1, ab1ac0 = ab1^ac0;
-    A = ab0ac0 - ab0ac1 - ab1ac0 + ab1ac1;
-    B = -2*ab0ac0 + ab0ac1 + ab1ac0;
-    C = ab0ac0;
-
-    init(cur);
-}
-
-
 void Root::init(Tri::Cross::Root const* cur)
 {
     //colin = false;
@@ -248,7 +233,21 @@ void Cross::SqL2::operator=(SqL2 const& s) {
 Tri::Cross* Tri::create_cross(Tri::Cross* curcr)
 {
     Cross::Root* curcrossroot = curcr != nullptr ? &curcr->crossroot : &root_t0;
-    Cross::Root root(*this, curcrossroot, 1);
+    const Vec2i ab0 = com ? com->edge_vec_pp_i(&a) : b.n->pp - a.n->pp;
+    const Vec2i ab1 = com ? com->edge_vec_i(&a)    : b.n->cp - a.n->cp;
+    const Vec2i ac0 = com ? Vec2i(0, 0) - com->edge_vec_pp_i(&c) : c.n->pp - a.n->pp;
+    const Vec2i ac1 = com ? Vec2i(0, 0) - com->edge_vec_i(&c)    : c.n->cp - a.n->cp;
+    const int64_t start = ab0 ^ ac0, end = ab1 ^ ac1;
+    const int64_t ab0ac1 = ab0 ^ ac1, ab1ac0 = ab1 ^ ac0;
+
+    // Twice the signed area is start*(1-t)^2 + mixed*t*(1-t) + end*t^2.
+    // Strictly positive endpoints and a nonnegative middle term exclude even
+    // tangencies on [0,1]. Keep all other cases (including t=0,1) exact below.
+    if (start > 0 && end > 0 && (__int128)ab0ac1 + ab1ac0 >= 0)
+        return nullptr;
+
+    Cross::Root root(start - ab0ac1 - ab1ac0 + end,
+                     -2 * start + ab0ac1 + ab1ac0, start, curcrossroot, 1);
 
     if(root.kind == Root::Imaginary)
         return nullptr;

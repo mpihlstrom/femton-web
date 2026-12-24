@@ -1,8 +1,78 @@
 # Handover: Automata Performance Optimization (`femton-web`)
 
-This document gives a self-contained technical briefing for profiling and optimizing the **`femton-web`** automata engine on `main` (HEAD `2def997`, merged from `harmonic-cielab-walk`), without requiring prior conversation history.
+This document gives a self-contained technical briefing for profiling and optimizing the **`femton-web`** automata engine on `main`. The original briefing describes `2def997`, merged from `harmonic-cielab-walk`.
 
 ---
+
+## Phase 1 update on top of `0051a90`
+
+The sections below describe the earlier baseline. For new comparisons use the Node harness from the repo root. It reads the current `public/config.json` including the brush parameters used by the automaton. No browser, frame packing, verification or file export runs inside the step timer.
+
+```bash
+npm run build:wasm -- --clean
+node scripts/bench-automata.mjs
+node scripts/bench-automata.mjs --mesh small --profile
+node scripts/bench-automata.mjs --mesh large --steps 10 --mode consec --profile
+node scripts/bench-automata.mjs --mesh public/presets/stress_init.qua --warmup 0 --steps 10
+```
+
+- The default uses the configured Khalimsky torus. `small` starts with a 10×10 grid. `large` starts with 40×40 (the generator cap) and temporarily uses `refract_q=3` during creation to reach 25,659 nodes. All steps use the configured threshold. Both workloads use seed 132 with the current config. The earlier `data/femton-1798057640157.qua` is local data and was absent on this machine.
+- `--warmup` advances the simulation before measuring (default 5). `--steps` counts additional measured steps (default 100). `--profile` reports mean milliseconds for the top-level contour refreshes, steering, motion including radial push and drift, color mixing, decimation, refraction including normal splits, Delaunay, Sederberg and waste. Internal local contour updates count toward their calling phase.
+- For a regression test, save a known-good pair of `femton.js` and `femton.wasm` together under `.wasm-build/` before rebuilding. Pass `--reference .wasm-build/good/femton.js` to compare every step including warmup. This checks SHA-256 of the entire .qua export, counts, flip statistics and the final packed surface. The harness also checks mesh validity, finite surface attributes, corner RGBA bounds and positive alpha on these opaque workloads. Run timings separately without `--reference` to avoid cache effects from per-step serialization.
+
+### Initial Phase 1 measurements
+
+Median of three run means in ms/step, Ryzen 9 5900X, Node 20.20.2, Emscripten 7.0.4, `-O3 -flto`. Each run started in a fresh Node process with 5 warmup steps, no profiling and no intermediate exports. Before uses unmodified `0051a90`. The original §5 workload and configuration differ.
+
+| Mesh | Solver | Nodes, initial → final | Timed steps | Before | After | Speedup |
+|---|---|---:|---:|---:|---:|---:|
+| Config | Concur | 396 → 457 | 100 | 8.35 | 2.34 | 3.56× |
+| Config | Consec | 396 → 457 | 100 | 2.83 | 2.29 | 1.24× |
+| Small | Concur | 2,414 → 2,514 | 100 | 49.26 | 11.37 | 4.33× |
+| Small | Consec | 2,414 → 2,519 | 100 | 16.38 | 11.41 | 1.44× |
+| Large | Concur | 25,659 → 17,738 | 10 | 485.71 | 149.64 | 3.25× |
+| Large | Consec | 25,659 → 17,732 | 10 | 222.71 | 163.86 | 1.36× |
+
+Large runs include rapid decimation and have more variance. Concur ranged from 425–498 ms before and 142–193 ms after. Consec ranged from 178–256 and 130–189 ms. Compare each solver to its own baseline as trajectories differ.
+
+In separate profiles of small Concur, motion fell from 32.5 to 0.46 ms, Delaunay from 3.8 to 1.45 ms and contour refreshes from 4.2 to 1.74 ms. Harmonic color took about 42% of the step at that point.
+
+### Harmonic color and browser scheduling
+
+The next pass reused active-space coordinates from contour refreshes, shared the sector partition between the gamut walk and Laplace diffusion, and skipped unused angle and weight calculations. `Edge::o` holds raw coordinates during this pass. The length split guard disables reuse because it can change corner colors. Lawson repopulates the same storage with normalized coordinates before DDT.
+
+In the default workload roughly two thirds of consecutive targets within the write pass repeated the same sector and color. The converter reuses the last result only for bit-identical coordinates and alpha in the same sector with coherent walk enabled. The first out-of-gamut corner still draws its guide in the original order.
+
+Concur, median ms/step over three fresh `--profile` runs with five warmup steps. Before and after here isolate the harmonic and contour changes relative to the first Phase 1 implementation. Both builds used the same workload in each row.
+
+| Mesh | Timed steps | Color before | Color after | Whole step before | Whole step after |
+|---|---:|---:|---:|---:|---:|
+| Config | 200 | 1.415 | 0.962 | 2.413 | 1.917 |
+| Small | 200 | 4.792 | 4.045 | 11.197 | 10.161 |
+| Large | 10 | 65.716 | 56.247 | 138.901 | 125.749 |
+
+All 24 comparisons matched per-step exports and flip counts and the final packed surface, including a 1,000-step config run, all four Laplace weights, both solvers and both planar and torus inputs.
+
+Run (Q) now advances one step per `MessageChannel` task. The screen renders the most recent state on `requestAnimationFrame`. The old loop alternated simulation and drawing and also enforced a 16 ms interval. With PNG recording on, the initial image counts toward the limit and each write completes before the next step. The 33 ms brush timer still applies only to brush input. Display refresh, browser scheduling and PNG throughput can still limit visible or recorded FPS.
+
+### Verification
+
+Both solvers matched their respective references at each step on all three generated workloads and a local 17,461-node torus. The same checks passed for planar and stress presets and variations covering OklabSphere, BFS, normal splitting, faster motion and Sederberg. In a separate 1,000-step Concur run with the default config against the unmodified binary, only the unused node `z` bytes were excluded from comparison. All step hashes and flip counts matched, as did the final surface buffer. The run ended with 698 nodes, `badArea=0` and minimum alpha 1.
+
+### What changed
+
+- Concur rejects provably positive signed-area polynomials before constructing a multiprecision root. Potential crossings, tangencies and zero endpoints still use the original exact solver.
+- Delaunay tests every half-edge on its first sweep. Later sweeps keep the same order and retest changed quads and failed torus guards. Color conversion stops at the first failed continuity test.
+- On a torus with `line_normal=false`, a topology-only pass refreshes weights at affected stars. Full refreshes remain at step entry, after color rules and normal splitting, and for planar or normal-based contours. New topology mutators must mark affected stars or request a full refresh.
+- The legacy `File::Node::z` field was uninitialized and serialized. It now defaults to zero. Old binaries can emit different bytes at offsets 32–39 of each packed node even for the same trajectory. For strict parity against `0051a90`, build the comparison copy with only this initialization applied.
+
+```bash
+mkdir -p .wasm-build/reference
+git archive 0051a90 wasm scripts/build-wasm.mjs package.json | tar -xf - -C .wasm-build/reference
+sed -i 's/double z;/double z = 0.0;/' .wasm-build/reference/wasm/src/state.h
+(cd .wasm-build/reference && node scripts/build-wasm.mjs)
+node scripts/bench-automata.mjs --mesh small --reference .wasm-build/reference/public/femton.js
+```
 
 ## 1. Origin, Theoretical Context & Evolution
 
@@ -106,7 +176,7 @@ Commit `0fdc1a9` previously delivered a 3×–5.8× speedup over the initial por
 
 ---
 
-## 5. Current Baseline Benchmark & Immediate Bottlenecks
+## 5. Original Baseline Benchmark & Bottlenecks
 
 Measured in Node.js against the `-O3 -flto` WASM build (`public/femton.js` + `public/femton.wasm`) on **`data/femton-1798057640157.qua`** (~1,840 nodes / ~3,680 triangles) with the exact **`public/config.json`** settings over **100 automata steps**:
 
@@ -115,7 +185,7 @@ Measured in Node.js against the `-O3 -flto` WASM build (`public/femton.js` + `pu
 | **`Concur` (`mode=0`, config default)** | **6,497 ms** | **64.97 ms/step** (~15 FPS) | `1,839 → 1,865` | `0` |
 | **`Consec` (`mode=2`, same config)** | **2,844 ms** | **28.44 ms/step** (~35 FPS) | `1,839 → 2,297` | `0` |
 
-> **First action for the optimization agent:** Add lightweight per-phase timers (e.g. `emscripten_get_now()` / `std::chrono::steady_clock`) around the 7 stages of `Complex::automata()` and run on both ~2k-node (`data/femton-1798057640157.qua`) and 20k–100k+ node meshes before optimizing blindly.
+> See the Phase 1 update above for per-phase measurements on generated small and large meshes.
 
 ### Highest-Leverage Bottlenecks to Profile & Attack
 
@@ -206,8 +276,8 @@ You can run the compiled WASM module directly in Node.js (zero browser overhead)
 - Step with `_femton_automata()`.
 - Verify invariants after every run:
   - `_femton_verify_mesh(out3Ptr)` → `out3[0]` (`bad_area`) **must be `0`**.
-  - `_femton_prepare_frame()` + inspect `_femton_get_surface_ptr()` (`18` floats/vertex; `Edge::c` RGBA at floats `5, 6, 7, 8`): verify zero `NaN`/`Inf`, RGB in `[0, 1]`, and alpha does not collapse.
-  - For **Phase 1 exact parity**, compare SHA-256 of `_femton_export_qua()` (`_femton_get_export_ptr()`, length returned by `_femton_export_qua()`) and `_femton_get_stats(out4Ptr)` before vs. after optimization.
+  - `_femton_prepare_frame()` + inspect `_femton_get_surface_ptr()` (`18` floats/vertex; `Edge::c` RGBA at floats `12, 13, 14, 15`): verify zero `NaN`/`Inf`, RGB in `[0, 1]`, and alpha does not collapse.
+  - For **Phase 1 exact parity**, compare SHA-256 of `_femton_export_qua()` (`_femton_get_export_ptr()`, length returned by `_femton_export_qua()`) and compare `_femton_get_stats(out2Ptr)` plus `_femton_get_flip_stats(out4Ptr)` before vs. after optimization.
 
 ---
 

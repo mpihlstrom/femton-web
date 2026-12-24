@@ -76,6 +76,12 @@ int e_count(Node* n)
     return c;
 }
 
+// A flip or collapse can change colors, twins or weights at all four corners.
+static void invalidate_quad_contours(Edge* e) {
+    e->n->contours_dirty = e->prv->n->contours_dirty = true;
+    e->j->n->contours_dirty = e->j->prv->n->contours_dirty = true;
+}
+
 //Removes a pair of trigons sharing the edge e. The node e->n will be preserved
 //while e->nxt->n is made Dead. Affected node entries are adjusted accordingly.
 void Core::remove(Edge* e) {
@@ -83,6 +89,7 @@ void Core::remove(Edge* e) {
     Node* s = e->nxt->n;
     Edge* j = e->j;
     int8_t esx = e->sx, esy = e->sy;
+    invalidate_quad_contours(e);
 
     // Update torus shifts on s's entire star (except retired j: s->n) before reassigning s -> n
     if (esx != 0 || esy != 0) {
@@ -195,6 +202,7 @@ Preserved triangle DEF = e->t = (D=a, E=c, F=d); crossing vertex C = j->prv->n =
 Resulting triangles: e->t = (C, E, F) and j->t = (F, D, C). */
 void Core::iflip(Edge* i) { //in-flip ("new flip")
     Edge *e = i->snxt(), *j = e->j;
+    invalidate_quad_contours(e);
 
     double acw = e->w, caw = e->j->w, daw = e->prv->w, bcw = j->prv->w;
     int8_t s_ef_x = e->nxt->sx, s_ef_y = e->nxt->sy;
@@ -268,6 +276,7 @@ Preserved triangle DEF = j->t = (D=c, E=a, F=b); crossing vertex C = e->prv->n =
 Resulting triangles: e->t = (E, F, C) and j->t = (D, C, F). */
 void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     Edge* j = e->j;
+    invalidate_quad_contours(e);
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
     int8_t s_bc_x = e->nxt->sx, s_bc_y = e->nxt->sy;
@@ -326,6 +335,7 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
 // Convex-quad diagonal swap for Delaunay flips (preserves corner half-edge colors).
 void Core::dflip(Edge* e, bool keep_larger, double tau) {
     Edge* j = e->j;
+    invalidate_quad_contours(e);
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;
     int8_t s_ab_x = e->sx,      s_ab_y = e->sy;

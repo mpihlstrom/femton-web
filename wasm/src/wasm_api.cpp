@@ -674,6 +674,14 @@ void femton_automata() {
     request_redraw();
 }
 
+// Same step as femton_automata, with nine doubles in AutomataProfile::Phase order.
+EMSCRIPTEN_KEEPALIVE
+void femton_profile_automata(double* out9) {
+    if (!com) return;
+    com->automata(out9);
+    request_redraw();
+}
+
 EMSCRIPTEN_KEEPALIVE
 void femton_process() {
     if (!com) return;

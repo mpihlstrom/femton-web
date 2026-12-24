@@ -42,12 +42,16 @@ struct Edge {
 
     mutable Col c;
 
-    mutable double o[3]; // cached normalized 3-channel color-space coords for Sederberg DDT
+    // Phase-local scratch. Raw active-space coordinates during contour and
+    // harmonic passes. Lawson overwrites them with normalized coordinates.
+    mutable double o[3];
 
     Contour *cntr;
     int cntr_index;
     int8_t sx = 0; // Torus lattice shift from e->n to e->nxt->n in X (-1, 0, +1)
     int8_t sy = 0; // Torus lattice shift from e->n to e->nxt->n in Y (-1, 0, +1)
+    bool contour_space_valid = false;
+    bool delaunay_dirty = false; // Only used within one delaunify() call.
     mutable int scratch_stamp = 0;
     mutable int scratch_idx = -1;
 };

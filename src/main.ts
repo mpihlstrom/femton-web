@@ -289,6 +289,16 @@ async function boot() {
   let runFrameTarget = 0;
   let pendingSaveFrame = false;
   let savingFrame = false;
+  let runGeneration = 0;
+
+  // One task per step yields to input and painting without waiting for vsync.
+  const runChannel = new MessageChannel();
+  let stepQueued = false;
+  const scheduleRunStep = () => {
+    if (!autoIterate || stepQueued || savingFrame) return;
+    stepQueued = true;
+    runChannel.port2.postMessage(null);
+  };
   let customFrameDirHandle: any = null;
 
   const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
@@ -359,6 +369,7 @@ async function boot() {
   };
 
   const stopRun = () => {
+    ++runGeneration;
     autoIterate = false;
     runPaused = false;
     currentRunId = '';
@@ -414,9 +425,11 @@ async function boot() {
         runFrameTarget = count + limit;
       }
       syncRunUI();
+      scheduleRunStep();
       return;
     }
     // Start a fresh run session (new folder)
+    ++runGeneration;
     autoIterate = true;
     runPaused = false;
     currentRunId = makeRunId();
@@ -428,6 +441,7 @@ async function boot() {
       frameNeedsRender = true;
     }
     syncRunUI();
+    scheduleRunStep();
   };
 
   btnStopAutomata?.addEventListener('click', () => {
@@ -868,6 +882,7 @@ async function boot() {
     }
     const [x, y] = getCanvasCoords(e);
     engine.pointerUp(e.button, x, y);
+    scheduleRunStep();
     markDirty(false);
   };
 
@@ -1866,7 +1881,6 @@ async function boot() {
     uploadPreparedMesh(renderer);
     meshNeedsUpload = false;
     frameNeedsRender = true;
-    syncStatsUI();
   };
 
   const canvasToPngBlob = async (): Promise<Blob | null> => {
@@ -1894,7 +1908,7 @@ async function boot() {
     }
   };
 
-  const saveCurrentCanvasFrame = async (iter: number): Promise<void> => {
+  const saveCurrentCanvasFrame = async (iter: number): Promise<string | undefined> => {
     const runId = currentRunId || makeRunId();
     const blob = await canvasToPngBlob();
     if (!blob) return;
@@ -1907,10 +1921,7 @@ async function boot() {
         const writable = await fileHandle.createWritable();
         await writable.write(blob);
         await writable.close();
-        savedFramesInRun++;
-        if (statusHint) statusHint.textContent = `Saved ${customFrameDirHandle.name}/${runId}/${name} (${savedFramesInRun} png)`;
-        syncRunUI();
-        return;
+        return `Saved ${customFrameDirHandle.name}/${runId}/${name}`;
       }
 
       const res = await fetch(`/api/save-frame?run=${encodeURIComponent(runId)}&name=${encodeURIComponent(name)}`, {
@@ -1920,10 +1931,7 @@ async function boot() {
       });
       if (res.ok) {
         const data = await res.json();
-        savedFramesInRun++;
-        if (statusHint) statusHint.textContent = `Saved ${data.path} (${savedFramesInRun} png)`;
-        syncRunUI();
-        return;
+        return `Saved ${data.path}`;
       }
     } catch (err) {
       console.warn('Direct frame save failed, falling back to download:', err);
@@ -1936,9 +1944,7 @@ async function boot() {
     link.href = url;
     link.click();
     URL.revokeObjectURL(url);
-    savedFramesInRun++;
-    if (statusHint) statusHint.textContent = `Downloaded ${runId}_${name} (${savedFramesInRun} png)`;
-    syncRunUI();
+    return `Downloaded ${runId}_${name}`;
   };
 
   const exportPng = async () => {
@@ -3109,147 +3115,68 @@ async function boot() {
     }
   });
 
-  // Main render, brush timer, and continuous automata loop
-  let lastTimerMs = 0;
-  let lastAutoMs = 0;
-  let lastRafMs = performance.now();
-  let stepping = false;
-
-  // Timer-free MessageChannel pump for occluded/background tabs (immune to Chrome timer throttling).
-  const pumpChannel = new MessageChannel();
-  let pumpQueued = false;
-  const isBgStalled = (now: number) => document.hidden || now - lastRafMs > 60;
-  const scheduleBgPump = () => {
-    if (pumpQueued) return;
-    if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
-    pumpQueued = true;
-    pumpChannel.port2.postMessage(null);
-  };
-
-  const stepFrame = (now: number, fromBg = false) => {
-    if (stepping) return;
-    stepping = true;
-    try {
+  // The simulation can advance several times between display frames. Recording
+  // instead captures the initial state and awaits each PNG before advancing.
+  runChannel.port1.onmessage = async () => {
+    stepQueued = false;
+    if (!autoIterate || savingFrame) return;
+    if (!pendingSaveFrame) {
       const btns = engine.getMouseButtons();
-      const activeTool = engine.getTool();
-      if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
-        lastTimerMs = now;
-        if (activeTool === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
-          prepareBlendBufferIfNeeded();
-          engine.timerTick();
-          markDirty(true);
-        }
-      }
-
-      const pincersDragging = activeTool === ToolId.Pincers && (btns.left || btns.right);
-      if (
-        autoIterate &&
-        !savingFrame &&
-        !pendingSaveFrame &&
-        !pincersDragging &&
-        (fromBg || now - lastAutoMs >= 16)
-      ) {
-        lastAutoMs = now;
-        engine.automata();
-        runStepsInRun++;
-        markDirty(true);
-        if (cbSaveFrames.checked) {
-          pendingSaveFrame = true;
-        } else if (runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
-          pauseRun(`Paused at ${runStepsInRun} frames`);
-        } else {
-          syncRunUI();
-        }
-      }
-
-      if (meshNeedsUpload) {
-        updateDisplayMesh();
-      }
-
-      // A restarted Run may still be waiting for the previous PNG write.
-      if (frameNeedsRender || (pendingSaveFrame && !savingFrame)) {
-        renderer.render(engine, settings, true);
-        frameNeedsRender = false;
-        syncStatsUI();
-        if (pendingSaveFrame && !savingFrame) {
-          pendingSaveFrame = false;
-          savingFrame = true;
-          const iter = engine.getIterationCount();
-          saveCurrentCanvasFrame(iter).finally(() => {
-            savingFrame = false;
-            if (autoIterate && runFrameTarget > 0 && savedFramesInRun >= runFrameTarget) {
-              pauseRun(`Paused at ${savedFramesInRun} frames (${currentRunId})`);
-              return;
-            }
-            if ((autoIterate || pendingSaveFrame || frameNeedsRender) && isBgStalled(performance.now())) {
-              scheduleBgPump();
-            }
-          });
-        }
-      }
-    } finally {
-      stepping = false;
+      if (engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return; // Pointer release restarts the loop.
+      engine.automata();
+      ++runStepsInRun;
+      markDirty(true);
     }
+
+    if (cbSaveFrames.checked) {
+      pendingSaveFrame = false;
+      savingFrame = true;
+      const generation = runGeneration;
+      try {
+        const saved = await saveCurrentCanvasFrame(engine.getIterationCount());
+        // A stopped run's last write may finish after a restart.
+        if (saved && generation === runGeneration) {
+          ++savedFramesInRun;
+          statusHint.textContent = `${saved} (${savedFramesInRun} png)`;
+          if (autoIterate && runFrameTarget > 0 && savedFramesInRun >= runFrameTarget) {
+            pauseRun(`Paused at ${savedFramesInRun} frames (${currentRunId})`);
+          } else {
+            syncRunUI();
+          }
+        }
+      } finally {
+        savingFrame = false;
+      }
+    } else if (runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
+      pauseRun(`Paused at ${runStepsInRun} frames`);
+    }
+    scheduleRunStep();
   };
 
-  pumpChannel.port1.onmessage = () => {
-    pumpQueued = false;
-    if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
-    const now = performance.now();
-    if (isBgStalled(now)) {
-      stepFrame(now, true);
-      if ((autoIterate || pendingSaveFrame || frameNeedsRender) && !savingFrame && isBgStalled(performance.now())) {
-        scheduleBgPump();
-      }
-    }
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (autoIterate || pendingSaveFrame || frameNeedsRender)) {
-      scheduleBgPump();
-    }
-  });
-
-  // Web Worker watchdog wakes the MessageChannel pump when Chrome pauses rAF due to
-  // Windows window occlusion (even if visibilitychange does not fire).
-  let bgWorker: Worker | null = null;
-  try {
-    const workerSrc = `
-      let timer = null;
-      self.onmessage = (e) => {
-        if (e.data === 'start' && !timer) {
-          timer = setInterval(() => self.postMessage(0), 50);
-        } else if (e.data === 'stop' && timer) {
-          clearInterval(timer);
-          timer = null;
-        }
-      };
-    `;
-    const blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
-    bgWorker = new Worker(blobUrl);
-    URL.revokeObjectURL(blobUrl);
-    bgWorker.onmessage = () => {
-      if (!autoIterate && !pendingSaveFrame && !frameNeedsRender) return;
-      if (isBgStalled(performance.now())) {
-        scheduleBgPump();
-      }
-    };
-    bgWorker.postMessage('start');
-    window.addEventListener('beforeunload', () => {
-      bgWorker?.terminate();
-      void keepAliveCtx?.close();
-    });
-  } catch {
-    bgWorker = null;
-  }
-
+  let lastTimerMs = 0;
   const tick = (now: number) => {
-    lastRafMs = now;
-    stepFrame(now, false);
+    const btns = engine.getMouseButtons();
+    if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
+      lastTimerMs = now;
+      if (engine.getTool() === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
+        prepareBlendBufferIfNeeded();
+        engine.timerTick();
+        markDirty(true);
+      }
+    }
+
+    if (meshNeedsUpload) updateDisplayMesh();
+    if (frameNeedsRender) {
+      renderer.render(engine, settings, true);
+      frameNeedsRender = false;
+      syncStatsUI();
+      if (autoIterate && !cbSaveFrames.checked) syncRunUI();
+    }
     requestAnimationFrame(tick);
   };
 
   requestAnimationFrame(tick);
+  window.addEventListener('beforeunload', () => void keepAliveCtx?.close());
 }
 
 boot().catch((err) => {

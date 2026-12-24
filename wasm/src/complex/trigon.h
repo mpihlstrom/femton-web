@@ -30,7 +30,6 @@ struct Tri : Class, Eumetry {
 
             Root(Root const& s);
             Root();
-            Root(Tri const& t, Root const* cur, int sqrtsgn = 0);
             Root(int64_t A, int64_t B, int64_t C, Root const* cur, int sqrtsgn = 0);
             void init(Tri::Cross::Root const* cur   );
             void operator=(Root const& s);
