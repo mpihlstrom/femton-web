@@ -1228,7 +1228,8 @@ async function boot() {
   syncBoidsUI();
 
   const syncColorSpace = (redraw: boolean) => {
-    const sp = (Number(selectColorSpace.value) === 1 ? 1 : 0) as 0 | 1;
+    const raw = Number(selectColorSpace.value);
+    const sp = (raw === 1 ? 1 : raw === 2 ? 2 : 0) as 0 | 1 | 2;
     engine.setColorSpace(sp);
     if (redraw) markDirty(true);
   };
@@ -2427,7 +2428,7 @@ async function boot() {
         engine.setHarmonicContrastMode(hcm);
       }
       if (typeof t.harmonic_contrast_len === 'number' && Number.isFinite(t.harmonic_contrast_len)) {
-        const v = Math.max(0, Math.min(2, t.harmonic_contrast_len));
+        const v = Math.max(-2, Math.min(2, t.harmonic_contrast_len));
         sliderHarmContrastLen.value = String(Math.round(v * 1000));
         valHarmContrastLen.textContent = v.toFixed(3);
         engine.setHarmonicContrastLen(v);

@@ -335,14 +335,15 @@
         <details class="panel-group" data-panel="color" open>
           <summary>Color</summary>
           <div class="panel-body">
-            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3 (isotropic, no black/white poles)">
+            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3; CIELAB keeps true CIE76 ΔE distances inside the gamut and walks along the sRGB gamut shell when Walk &gt; 0 using either fixed (r−R)/50 or relative (r−R)/R overshoot">
               <span>Space</span>
               <select id="select-color-space">
                 <option value="1" selected>Oklab Sphere</option>
-                <option value="0">CIELAB</option>
+                <option value="0">CIELAB (ΔE /50)</option>
+                <option value="2">CIELAB (rel /R)</option>
               </select>
             </label>
-            <label class="slider-row" title="Automata Oklab-sphere clamp drift scale (0, or log-scaled 0.001–4.00): when a color is clamped (r > 1), it randomly drifts along the sphere surface proportional to (r − 1)">
+            <label class="slider-row" title="Gamut-wall drift scale (0, or log-scaled 0.001–4.00): when a color overshoots the gamut boundary (r &gt; 1 in Oklab Sphere, or outside sRGB in CIELAB), it drifts tangentially along the gamut shell proportional to overshoot">
               <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
               <input id="slider-sphere-walk" type="range" min="0" max="1000" step="1" value="834" />
             </label>
@@ -366,11 +367,11 @@
                 <span>Contour contrast <strong id="val-harm-contrast">-0.050</strong></span>
                 <input id="slider-harm-contrast" type="range" min="-1000" max="1000" step="1" value="-675" />
               </label>
-              <label class="slider-row" title="Interior-edge length scaling for Contour contrast [0.000–2.000]: 0 = unchanged baseline; higher values amplify contrast on sectors with longer interior (!line) support edges relative to Refract len">
+              <label class="slider-row" title="Signed interior-edge length scaling for Contour contrast [-2.000 to +2.000]: 0 = neutral (1×); positive amplifies contrast on longer interior (!line) support edges; negative is the exact reciprocal (shorter interior edges keep stronger contrast, longer fade toward 0)">
                 <span>Contrast len <strong id="val-harm-contrast-len">0.000</strong></span>
-                <input id="slider-harm-contrast-len" type="range" min="0" max="2000" step="5" value="0" />
+                <input id="slider-harm-contrast-len" type="range" min="-2000" max="2000" step="5" value="0" />
               </label>
-              <label class="select-row" title="Formula &amp; symmetry for Contrast len scaling (ρ = mean interior edge length / Refract len): Linear (1 + k·ρ) or Power ((1 + ρ)^p), applied per sector or symmetrically using mean ρ across the contour">
+              <label class="select-row" title="Formula &amp; symmetry for Contrast len scaling (ρ = mean interior edge length / Refract len): Linear (1 + k·ρ for k ≥ 0, 1/(1 + |k|·ρ) for k &lt; 0) or Power ((1 + ρ)^k), applied per sector or symmetrically using mean ρ across the contour">
                 <span>Len scale</span>
                 <select id="select-harm-contrast-len-mode">
                   <option value="0" selected>Linear (sector)</option>

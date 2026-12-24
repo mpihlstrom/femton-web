@@ -2168,7 +2168,7 @@ void Complex::apply_line_color_rule() {
             double d0 = (u1.base0 - u0.base0) * factor;
             double d1 = (u1.base1 - u0.base1) * factor;
             double d2 = (u1.base2 - u0.base2) * factor;
-            double da = (sp->c.a - e->c.a) * factor;
+            double da = (factor > 0.0) ? ((sp->c.a - e->c.a) * factor) : 0.0;
             u0.c0 += d0; u0.c1 += d1; u0.c2 += d2; u0.a += da;
             u1.c0 -= d0; u1.c1 -= d1; u1.c2 -= d2; u1.a -= da;
             u0.clamp_left = true;
@@ -2268,7 +2268,7 @@ void Complex::apply_line_color_rule() {
 
 void Complex::apply_harmonic_star_color_rule() {
     const double c_contrast     = std::max(-1.0, std::min(1.0, harmonic_contrast));
-    const double c_contrast_len = std::max(0.0,  std::min(10.0, harmonic_contrast_len));
+    const double c_contrast_len = std::max(-10.0, std::min(10.0, harmonic_contrast_len));
     const int contrast_len_mode = (harmonic_contrast_len_mode >= 0 && harmonic_contrast_len_mode <= 3)
                                   ? harmonic_contrast_len_mode : 0;
     const double inv_l_ref      = 1.0 / (std::max(0.1, refract_q) * ev_quant);
@@ -2843,9 +2843,10 @@ void Complex::apply_harmonic_star_color_rule() {
         //                  (zero intra-sector color difference; cancels to 0 on 1-line tips).
         // Mode 1 (cos(Δφ)):   cosine leak around contour edge, dropping to 0 at Δφ = 90° (π/2).
         // Mode 2 (cos(Δφ/2)): half-angle cosine leak, dropping to 0 at Δφ = 180° (π).
-        // Optional length scaling (c_contrast_len > 0): scales contrast by each sector's mean
+        // Optional signed length scaling (c_contrast_len != 0): scales contrast by each sector's mean
         // interior support-edge (!is_line) length rho_s = mean(|e_inner|) / refract_len.
-        if (c_contrast != 0.0 && c_contrast_len > 0.0 && num_topo_sec > 0) {
+        // Positive k amplifies longer interior edges; negative k is the exact reciprocal (shorter -> stronger).
+        if (c_contrast != 0.0 && c_contrast_len != 0.0 && num_topo_sec > 0) {
             sec_rho.assign(num_topo_sec, 0.0);
             sec_ilen_cnt.assign(num_topo_sec, 0);
             for (int k = 0; k < deg; ++k) {
@@ -2863,7 +2864,7 @@ void Complex::apply_harmonic_star_color_rule() {
             }
         }
         auto contrast_pair_gains = [&](int sl, int sr, double& c_l, double& c_r) {
-            if (c_contrast_len <= 0.0) {
+            if (c_contrast_len == 0.0) {
                 c_l = c_contrast;
                 c_r = c_contrast;
                 return;
@@ -2874,7 +2875,10 @@ void Complex::apply_harmonic_star_color_rule() {
             const bool is_sym   = (contrast_len_mode == 1 || contrast_len_mode == 3);
             auto mult = [&](double rho) -> double {
                 if (rho <= 0.0) return 1.0;
-                return is_power ? std::pow(1.0 + rho, c_contrast_len) : (1.0 + c_contrast_len * rho);
+                if (is_power) return std::pow(1.0 + rho, c_contrast_len);
+                return (c_contrast_len >= 0.0)
+                    ? (1.0 + c_contrast_len * rho)
+                    : (1.0 / (1.0 - c_contrast_len * rho));
             };
             auto clamp_c = [](double v) -> double {
                 return std::max(-1.0, std::min(1.0, v));
@@ -2946,9 +2950,11 @@ void Complex::apply_harmonic_star_color_rule() {
                 double diff1 = sec_c1[sr] - sec_c1[sl];
                 double diff2 = sec_c2[sr] - sec_c2[sl];
                 double diffa = sec_ca[sr] - sec_ca[sl];
+                double da_l = (c_l > 0.0) ? (diffa * c_l) : 0.0;
+                double da_r = (c_r > 0.0) ? (diffa * c_r) : 0.0;
 
-                sec_d0[sl] += diff0 * c_l; sec_d1[sl] += diff1 * c_l; sec_d2[sl] += diff2 * c_l; sec_da[sl] += diffa * c_l; ++sec_cnt[sl];
-                sec_d0[sr] -= diff0 * c_r; sec_d1[sr] -= diff1 * c_r; sec_d2[sr] -= diff2 * c_r; sec_da[sr] -= diffa * c_r; ++sec_cnt[sr];
+                sec_d0[sl] += diff0 * c_l; sec_d1[sl] += diff1 * c_l; sec_d2[sl] += diff2 * c_l; sec_da[sl] += da_l; ++sec_cnt[sl];
+                sec_d0[sr] -= diff0 * c_r; sec_d1[sr] -= diff1 * c_r; sec_d2[sr] -= diff2 * c_r; sec_da[sr] -= da_r; ++sec_cnt[sr];
 
                 if (do_de_clamp) {
                     delta_list[get_delta_idx(e, wedge_sec[i])].clamp_left = true;
@@ -2996,8 +3002,8 @@ void Complex::apply_harmonic_star_color_rule() {
                 double diff1 = p1 - s1[i];
                 double diff2 = p2 - s2[i];
                 double diffa = sp->c.a - e->c.a;
-                double d0_l = diff0 * c_l, d1_l = diff1 * c_l, d2_l = diff2 * c_l, da_l = diffa * c_l;
-                double d0_r = diff0 * c_r, d1_r = diff1 * c_r, d2_r = diff2 * c_r, da_r = diffa * c_r;
+                double d0_l = diff0 * c_l, d1_l = diff1 * c_l, d2_l = diff2 * c_l, da_l = (c_l > 0.0) ? (diffa * c_l) : 0.0;
+                double d0_r = diff0 * c_r, d1_r = diff1 * c_r, d2_r = diff2 * c_r, da_r = (c_r > 0.0) ? (diffa * c_r) : 0.0;
 
                 // CCW leak into e's smooth sector (stops at next contour wall or Δφ >= phi_max)
                 double acc = 0.0;
@@ -3416,7 +3422,7 @@ void Complex::apply_harmonic_star_color_rule() {
     }
 
     const bool use_coherent_walk =
-        (Col::active_space == Col::OklabSphere && sphere_walk.sigma > 0.0 && next_sector_id > 0);
+        (sphere_walk.sigma > 0.0 && next_sector_id > 0);
     static std::vector<SphereWalkGuide> sec_guides;
     static std::vector<uint8_t> sec_ready;
     if (use_coherent_walk) {
@@ -3431,7 +3437,7 @@ void Complex::apply_harmonic_star_color_rule() {
         double nx = sd.base0 + sd.c0;
         double ny = sd.base1 + sd.c1;
         double nz = sd.base2 + sd.c2;
-        if (use_coherent_walk && sd.sector_id >= 0 && (nx * nx + ny * ny + nz * nz > 1.0)) {
+        if (use_coherent_walk && sd.sector_id >= 0 && Col::space_out_of_gamut(nx, ny, nz)) {
             int sid = sd.sector_id;
             if (!sec_ready[sid]) {
                 double wz = 2.0 * sphere_walk.uniform() - 1.0;

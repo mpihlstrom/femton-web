@@ -17,7 +17,12 @@ Col::Col(Uint32 c) {
 }
 
 Uint32 Col::to32() const {
-	return PUT_RGBA(r*255.0, g*255.0, b*255.0, a*255.0);
+	auto ch = [](double v) -> int {
+		if (v <= 0.0) return 0;
+		if (v >= 1.0) return 255;
+		return (int)(v * 255.0 + 0.5);
+	};
+	return PUT_RGBA(ch(r), ch(g), ch(b), ch(a));
 }
 
 namespace {
@@ -203,8 +208,35 @@ constexpr int GAMUT_OCT_N = 65; // 65x65 float (~16 KB, fits completely inside L
 float g_gamut_oct_lut[GAMUT_OCT_N * GAMUT_OCT_N];
 bool g_gamut_oct_ready = false;
 
+constexpr double LAB_L_CENTER = 50.0;
+constexpr double LAB_WALK_NORM = 50.0; // matches OklabSphere's 50 ΔE per unit radius
+float g_lab_gamut_oct_lut[GAMUT_OCT_N * GAMUT_OCT_N];
+bool g_lab_gamut_oct_ready = false;
+
+// Exact bisection used once to populate the CIELAB sRGB octahedral gamut LUT around (50, 0, 0).
+inline double lab_gamut_radius_exact(double dx, double dy, double dz) {
+    double hi = 145.0;
+    double adx = std::fabs(dx);
+    if (adx > 1e-6) {
+        double hiL = 50.0 / adx;
+        if (hiL < hi) hi = hiL;
+    }
+    double lo = 0.0;
+    for (int iter = 0; iter < 24; ++iter) {
+        double mid = 0.5 * (lo + hi);
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER + mid * dx, mid * dy, mid * dz, rl, gl, bl);
+        if (in_unit_gamut(rl, gl, bl)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
 inline void ensure_gamut_oct_lut() {
-    if (g_gamut_oct_ready) return;
+    if (g_gamut_oct_ready && g_lab_gamut_oct_ready) return;
     const double inv_nm1 = 1.0 / (double)(GAMUT_OCT_N - 1);
     for (int j = 0; j < GAMUT_OCT_N; ++j) {
         double oy = 2.0 * (double)j * inv_nm1 - 1.0;
@@ -221,11 +253,19 @@ inline void ensure_gamut_oct_lut() {
             }
             double len = std::sqrt(dx * dx + dy * dy + dz * dz);
             double inv_len = len > 1e-12 ? (1.0 / len) : 1.0;
-            g_gamut_oct_lut[j * GAMUT_OCT_N + i] =
-                (float)oklab_gamut_radius_exact(dx * inv_len, dy * inv_len, dz * inv_len);
+            double ux = dx * inv_len;
+            double uy = dy * inv_len;
+            double uz = dz * inv_len;
+            if (!g_gamut_oct_ready) {
+                g_gamut_oct_lut[j * GAMUT_OCT_N + i] = (float)oklab_gamut_radius_exact(ux, uy, uz);
+            }
+            if (!g_lab_gamut_oct_ready) {
+                g_lab_gamut_oct_lut[j * GAMUT_OCT_N + i] = (float)lab_gamut_radius_exact(ux, uy, uz);
+            }
         }
     }
     g_gamut_oct_ready = true;
+    g_lab_gamut_oct_ready = true;
 }
 
 struct ColorLutInitializer {
@@ -303,6 +343,68 @@ inline double oklab_gamut_radius(double dx, double dy, double dz) {
         hi = r_lut;
         lo = r_lut * 0.94;
         while (lo > 1e-6 && !ray_in_gamut(lo)) {
+            hi = lo;
+            lo *= 0.85;
+        }
+    }
+    for (int iter = 0; iter < 10; ++iter) {
+        double mid = 0.5 * (lo + hi);
+        if (ray_in_gamut(mid)) lo = mid;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// Fast O(1) bilinear lookup + polish on the octahedral sphere map for the CIELAB distance from
+// neutral mid-gray (L*=50, a*=0, b*=0) along unit ray (dx, dy, dz) to the sRGB gamut boundary.
+inline double lab_gamut_radius(double dx, double dy, double dz) {
+    double inv_l1 = 1.0 / (std::fabs(dx) + std::fabs(dy) + std::fabs(dz));
+    double ox = dx * inv_l1;
+    double oy = dy * inv_l1;
+    if (dz < 0.0) {
+        double tx = (1.0 - std::fabs(oy)) * (ox >= 0.0 ? 1.0 : -1.0);
+        double ty = (1.0 - std::fabs(ox)) * (oy >= 0.0 ? 1.0 : -1.0);
+        ox = tx;
+        oy = ty;
+    }
+    double fx = (ox * 0.5 + 0.5) * (double)(GAMUT_OCT_N - 1);
+    double fy = (oy * 0.5 + 0.5) * (double)(GAMUT_OCT_N - 1);
+    int ix = (int)fx;
+    int iy = (int)fy;
+    if (ix < 0) { ix = 0; fx = 0.0; }
+    else if (ix >= GAMUT_OCT_N - 1) { ix = GAMUT_OCT_N - 2; fx = (double)(GAMUT_OCT_N - 1); }
+    if (iy < 0) { iy = 0; fy = 0.0; }
+    else if (iy >= GAMUT_OCT_N - 1) { iy = GAMUT_OCT_N - 2; fy = (double)(GAMUT_OCT_N - 1); }
+    double tx = fx - (double)ix;
+    double ty = fy - (double)iy;
+    int row0 = iy * GAMUT_OCT_N + ix;
+    int row1 = row0 + GAMUT_OCT_N;
+    double r00 = (double)g_lab_gamut_oct_lut[row0];
+    double r10 = (double)g_lab_gamut_oct_lut[row0 + 1];
+    double r01 = (double)g_lab_gamut_oct_lut[row1];
+    double r11 = (double)g_lab_gamut_oct_lut[row1 + 1];
+    double r0 = r00 + (r10 - r00) * tx;
+    double r1 = r01 + (r11 - r01) * tx;
+    double r_lut = r0 + (r1 - r0) * ty;
+
+    auto ray_in_gamut = [&](double rad) -> bool {
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER + rad * dx, rad * dy, rad * dz, rl, gl, bl);
+        return in_unit_gamut(rl, gl, bl);
+    };
+
+    double lo, hi;
+    if (ray_in_gamut(r_lut)) {
+        lo = r_lut;
+        hi = r_lut * 1.03;
+        while (hi < 150.0 && ray_in_gamut(hi)) {
+            lo = hi;
+            hi *= 1.06;
+        }
+    } else {
+        hi = r_lut;
+        lo = r_lut * 0.94;
+        while (lo > 1e-4 && !ray_in_gamut(lo)) {
             hi = lo;
             lo *= 0.85;
         }
@@ -463,7 +565,17 @@ Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* w
     if (active_space == OklabSphere) {
         return from_oklab_sphere(c0, c1, c2, alpha, walk, guide);
     }
-    return from_lab(c0, c1, c2, alpha);
+    return from_lab(c0, c1, c2, alpha, walk, guide);
+}
+
+bool Col::space_out_of_gamut(double c0, double c1, double c2) {
+    if (active_space == OklabSphere) {
+        return (c0 * c0 + c1 * c1 + c2 * c2) > 1.0;
+    }
+    double rl, gl, bl;
+    lab_to_linear_rgb(c0, c1, c2, rl, gl, bl);
+    constexpr double EPS = 1e-6;
+    return rl < -EPS || rl > 1.0 + EPS || gl < -EPS || gl > 1.0 + EPS || bl < -EPS || bl > 1.0 + EPS;
 }
 
 Col Col::lerp_space(Col const& c0, Col const& c1, double t, SphereWalk* walk) {
@@ -471,40 +583,109 @@ Col Col::lerp_space(Col const& c0, Col const& c1, double t, SphereWalk* walk) {
     c0.to_space(a0, a1, a2);
     c1.to_space(b0, b1, b2);
     double s = 1.0 - t;
+    double ta = (t < 0.0) ? 0.0 : (t > 1.0 ? 1.0 : t);
     return from_space(
         a0 * s + b0 * t,
         a1 * s + b1 * t,
         a2 * s + b2 * t,
-        c0.a * s + c1.a * t,
+        c0.a * (1.0 - ta) + c1.a * ta,
         walk
     );
 }
 
-Col Col::from_lab(double L, double A, double B, double alpha) {
+Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
-    if (L <= 0.0) return Col(0.0, 0.0, 0.0, ca);
-    if (L >= 100.0) return Col(1.0, 1.0, 1.0, ca);
 
     double rl, gl, bl;
     lab_to_linear_rgb(L, A, B, rl, gl, bl);
-
-    // If out of sRGB gamut (e.g. negative extrapolation), preserve L* and hue
-    // by binary-searching the maximum in-gamut chroma scale s in [0, 1].
-    if (!in_unit_gamut(rl, gl, bl)) {
-        double lo = 0.0, hi = 1.0;
-        for (int iter = 0; iter < 12; ++iter) {
-            double mid = 0.5 * (lo + hi);
-            double tr, tg, tb;
-            lab_to_linear_rgb(L, A * mid, B * mid, tr, tg, tb);
-            if (in_unit_gamut(tr, tg, tb)) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        lab_to_linear_rgb(L, A * lo, B * lo, rl, gl, bl);
+    constexpr double EPS = 1e-6;
+    if (rl >= -EPS && rl <= 1.0 + EPS && gl >= -EPS && gl <= 1.0 + EPS && bl >= -EPS && bl <= 1.0 + EPS) {
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
     }
 
+    // Out of sRGB gamut in CIELAB: project along the star-shaped ray from mid-gray (50, 0, 0).
+    // When gamut-wall walk is active (guide or walk with sigma > 0), rotate the ray direction
+    // tangentially proportional to overshoot = (r - R) / 50 so colors glide off the poles
+    // (Black/White) and sharp chromatic corners instead of getting trapped in sinks.
+    double vx = L - LAB_L_CENTER;
+    double vy = A;
+    double vz = B;
+    double r = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (r < 1e-12) {
+        lab_to_linear_rgb(LAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+
+    double dx = vx / r;
+    double dy = vy / r;
+    double dz = vz / r;
+    double R = lab_gamut_radius(dx, dy, dz);
+    double denom = (active_space == CieLabRel) ? std::max(1.0, R) : LAB_WALK_NORM;
+    double overshoot = (r > R) ? ((r - R) / denom) : 0.0;
+
+    if (guide && guide->sigma > 0.0 && overshoot > 0.0) {
+        double dot_wd = guide->wx * dx + guide->wy * dy + guide->wz * dz;
+        double tx = guide->wx - dot_wd * dx;
+        double ty = guide->wy - dot_wd * dy;
+        double tz = guide->wz - dot_wd * dz;
+        double tl = std::sqrt(tx * tx + ty * ty + tz * tz);
+        if (tl > 1e-9) {
+            tx /= tl; ty /= tl; tz /= tl;
+            double ang = overshoot * guide->sigma * guide->step_mul;
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                R = lab_gamut_radius(dx, dy, dz);
+            }
+        }
+    } else if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
+        double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
+        double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
+        double az = 0.0;
+        double e1x = dy * az - dz * ay;
+        double e1y = dz * ax - dx * az;
+        double e1z = dx * ay - dy * ax;
+        double e1l = std::sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+        if (e1l > 1e-12) {
+            e1x /= e1l; e1y /= e1l; e1z /= e1l;
+            double e2x = dy * e1z - dz * e1y;
+            double e2y = dz * e1x - dx * e1z;
+            double e2z = dx * e1y - dy * e1x;
+
+            double theta = walk->uniform() * (2.0 * M_PI);
+            double ct = std::cos(theta);
+            double st = std::sin(theta);
+            double tx = e1x * ct + e2x * st;
+            double ty = e1y * ct + e2y * st;
+            double tz = e1z * ct + e2z * st;
+
+            double ang = overshoot * walk->sigma * (0.5 + walk->uniform());
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                R = lab_gamut_radius(dx, dy, dz);
+            }
+        }
+    }
+
+    lab_to_linear_rgb(LAB_L_CENTER + R * dx, R * dy, R * dz, rl, gl, bl);
     return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
 }
 

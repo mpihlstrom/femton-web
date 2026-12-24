@@ -124,7 +124,7 @@ static int g_harmonic_laplace_mask = 5; // bitmask: 1=along contour, 4=free node
 static int g_harmonic_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
 static int g_harmonic_weight_mode = 0; // 0=Angle, 1=Area
 static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
-static int g_color_space = 1; // 0=CieLab, 1=OklabSphere
+static int g_color_space = 1; // 0=CieLab (/50), 1=OklabSphere, 2=CieLabRel (/R)
 static double g_sphere_walk = 1.0;
 static uint32_t g_sphere_seed = 0;
 static bool g_torus_color_uniform = true;
@@ -192,7 +192,9 @@ static void apply_complex_params(Complex* c) {
     c->harmonic_weight_mode = g_harmonic_weight_mode;
     c->harmonic_contrast_mode = g_harmonic_contrast_mode;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
-    Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
+    Col::active_space = (g_color_space == 1) ? Col::OklabSphere
+                      : (g_color_space == 2) ? Col::CieLabRel
+                      : Col::CieLab;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
     c->automata_line_pred = g_automata_line_pred;
     c->boids_mode = g_boids_mode;
@@ -922,7 +924,7 @@ int femton_get_harmonic_contrast_mode() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_harmonic_contrast_len(double v) {
-    if (v < 0.0) v = 0.0;
+    if (v < -10.0) v = -10.0;
     if (v > 10.0) v = 10.0;
     g_harmonic_contrast_len = v;
     if (com) com->harmonic_contrast_len = v;
@@ -971,8 +973,10 @@ int femton_get_line_blend_split_2() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_space(int space) {
-    g_color_space = (space == 1) ? 1 : 0;
-    Col::active_space = (g_color_space == 1) ? Col::OklabSphere : Col::CieLab;
+    g_color_space = (space == 1) ? 1 : (space == 2 ? 2 : 0);
+    Col::active_space = (g_color_space == 1) ? Col::OklabSphere
+                      : (g_color_space == 2) ? Col::CieLabRel
+                      : Col::CieLab;
     if (com) {
         com->color_to_line();
         request_redraw();
@@ -981,7 +985,9 @@ void femton_set_color_space(int space) {
 
 EMSCRIPTEN_KEEPALIVE
 int femton_get_color_space() {
-    return (Col::active_space == Col::OklabSphere) ? 1 : 0;
+    if (Col::active_space == Col::OklabSphere) return 1;
+    if (Col::active_space == Col::CieLabRel) return 2;
+    return 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

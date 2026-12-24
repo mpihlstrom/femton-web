@@ -24,7 +24,8 @@ struct Col : Vec3 {
 
     enum ColorSpace {
         CieLab = 0,
-        OklabSphere = 1
+        OklabSphere = 1,
+        CieLabRel = 2
     };
 
     static ColorSpace active_space;
@@ -50,12 +51,13 @@ struct Col : Vec3 {
     double dist(Col const& b) const;
     double dist_2015(Col const& b) const;
     void to_lab(double& L, double& A, double& B) const;
-    static Col from_lab(double L, double A, double B, double alpha = 1.0);
+    static Col from_lab(double L, double A, double B, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
     static Col lerp_lab(Col const& c0, Col const& c1, double t);
     void to_oklab_sphere(double& x, double& y, double& z) const;
     static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
     void to_space(double& c0, double& c1, double& c2) const;
     static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
+    static bool space_out_of_gamut(double c0, double c1, double c2);
     static Col lerp_space(Col const& a, Col const& b, double t, SphereWalk* walk = nullptr);
     Uint32 to32() const;
     double intensity() const;

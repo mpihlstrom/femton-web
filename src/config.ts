@@ -33,7 +33,7 @@ export interface FemtonConfig {
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     automata_line_pred?: 'default' | 'quasi' | 'full';
-    color_space?: 'cielab' | 'oklab_sphere';
+    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel';
     sphere_walk?: number;
     sphere_seed?: number;
     line_blend_split?: number;
@@ -582,8 +582,10 @@ export function parseMixGuard(s: unknown): number | undefined {
   }
 }
 
-export function colorSpaceToString(space: 0 | 1): 'cielab' | 'oklab_sphere' {
-  return space === 1 ? 'oklab_sphere' : 'cielab';
+export function colorSpaceToString(space: 0 | 1 | 2): 'cielab' | 'oklab_sphere' | 'cielab_rel' {
+  if (space === 1) return 'oklab_sphere';
+  if (space === 2) return 'cielab_rel';
+  return 'cielab';
 }
 
 export function colorMixRuleToString(rule: 0 | 1): 'line_splits' | 'harmonic_star' {
@@ -723,7 +725,7 @@ export function parseRadialMode(s: unknown): 0 | 1 | undefined {
   }
 }
 
-export function parseColorSpace(s: unknown): 0 | 1 | undefined {
+export function parseColorSpace(s: unknown): 0 | 1 | 2 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
     case 'cielab':
@@ -731,6 +733,8 @@ export function parseColorSpace(s: unknown): 0 | 1 | undefined {
     case 'oklab_sphere':
     case 'sphere':
     case 'oklab': return 1;
+    case 'cielab_rel':
+    case 'lab_rel': return 2;
     default: return undefined;
   }
 }
