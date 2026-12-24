@@ -50,6 +50,8 @@ template<typename S> struct Eulist {
 typedef Eulist<Node> Eunodes;
 typedef Eulist<Tri> Eutris;
 
+struct AutomataProfile;
+
 struct Complex {
     enum Move {
         Concur = 0,
@@ -192,7 +194,7 @@ struct Complex {
 
     void refract(int iter = 1);
     void refract_to_saturation();
-    bool automata();
+    bool automata(double* phase_ms = nullptr);
 
     // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
     bool half_edge_line(Edge const* e) const; // d_ae > color_dist_th
@@ -227,11 +229,11 @@ struct Complex {
         return e->line();
     }
     void recompute_resolution();
-    void automata_contour_bfs();
+    void automata_contour_bfs(AutomataProfile& profile);
     void init_boids_velocities();
-    void automata_boids();
+    void automata_boids(AutomataProfile& profile);
     void apply_line_color_rule();
-    void apply_harmonic_star_color_rule();
+    void apply_harmonic_star_color_rule(bool reuse_contours = false);
     void apply_radial_push();
     void apply_torus_drift();
 
@@ -242,7 +244,7 @@ struct Complex {
 	void delaunay(Node& n);
     void delaunify(bool constrained = true);
 	void unconstr_delaunify();
-    void color_to_line();
+    void color_to_line(bool dirty_only = false);
 
     void purge();
     bool can_merge_star(Node* n) const;

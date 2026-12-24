@@ -278,6 +278,7 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     Col c_q3 = j->prv->c;
     Col c_o3 = Col::lerp(c_r3, c_p3, f);
 
+    p->contours_dirty = q->contours_dirty = r->contours_dirty = s->contours_dirty = true;
     Node* o = new Node(opi, e->nxt, p->color*f + r->color*(1-f));
     Tri *t1 = e->t,
            *t2 = new Tri(o, nullptr, r, e->nxt->j, e->prv->n, e->nxt, t1->type, t1->color);

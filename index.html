@@ -168,12 +168,12 @@
         <details class="panel-group" data-panel="automata" open>
           <summary>Automata</summary>
           <div class="panel-body">
-            <button id="btn-run-automata" aria-keyshortcuts="Q" title="Start, pause, or resume the automata (Q) without resetting the frame folder">Run (Q)</button>
+            <button id="btn-run-automata" aria-keyshortcuts="Q" title="Run at full speed. Q pauses or resumes in the same frame folder. The display shows the latest completed step.">Run (Q)</button>
             <div class="btn-row">
               <button id="btn-stop-automata" title="Stop the current run and reset the frame folder for the next Run">Stop</button>
               <button id="btn-automata" aria-keyshortcuts="Shift+Q" title="Single automata iteration (Shift+Q)">Step (Shift+Q)</button>
             </div>
-            <label class="select-row" title="Number of frames to run when pressing Q (default 12000; 0 = indefinite)">
+            <label class="select-row" title="Number of simulation steps, or saved images including the initial state when saving PNGs. Set to 0 for an unlimited run.">
               <span>Run frames</span>
               <input id="input-run-frames" class="number-input" type="number" min="0" step="100" value="12000" />
             </label>

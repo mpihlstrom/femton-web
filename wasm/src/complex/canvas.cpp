@@ -3,9 +3,15 @@
 #include "contour.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <cstring>
 #include <unordered_set>
 
-void Complex::color_to_line() {
+void Complex::color_to_line(bool dirty_only) {
+    // On a torus without normal creases, a directed weight depends only on
+    // colors and adjacency within its origin star. Padding and normal-based
+    // weights can also depend on neighboring stars, so always rebuild those.
+    dirty_only = dirty_only && torus_mode && !line_normal;
     const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
     const double th_scaled = color_dist_th / space_scale;
     const double th_sq = th_scaled * th_scaled;
@@ -13,41 +19,19 @@ void Complex::color_to_line() {
     // Visit per node so each half-edge's color-space conversion runs AT MOST ONCE
     // (instead of twice), and flat-colored adjacent half-edges skip conversion completely.
     for (auto n : ns) {
-        if (n->invalid()) continue;
+        if (n->invalid() || (dirty_only && !n->contours_dirty)) continue;
+        n->contours_dirty = false;
 
-        Edge* stack_e[32];
-        std::vector<Edge*> heap_e;
-        Edge** star = stack_e;
-        int deg = 0;
+        // A star update invalidates both sides of each directed comparison.
+        // Leave unchanged stars intact between the entry and motion passes.
+        Edge* previous = nullptr;
         for (auto e : *n) {
-            if (deg < 32) {
-                stack_e[deg++] = e;
-            } else {
-                if (heap_e.empty()) heap_e.assign(stack_e, stack_e + 32);
-                heap_e.push_back(e);
-                ++deg;
-            }
+            e->contour_space_valid = false;
+            previous = e;
         }
-        if (deg == 0) continue;
-        if (!heap_e.empty()) star = heap_e.data();
-
-        double stack_s0[32], stack_s1[32], stack_s2[32];
-        uint8_t stack_ok[32];
-        std::vector<double> heap_s0, heap_s1, heap_s2;
-        std::vector<uint8_t> heap_ok;
-        double *s0 = stack_s0, *s1 = stack_s1, *s2 = stack_s2;
-        uint8_t *ok = stack_ok;
-        if (deg > 32) {
-            heap_s0.resize(deg); heap_s1.resize(deg); heap_s2.resize(deg);
-            heap_ok.assign(deg, 0);
-            s0 = heap_s0.data(); s1 = heap_s1.data(); s2 = heap_s2.data();
-            ok = heap_ok.data();
-        } else {
-            for (int i = 0; i < deg; ++i) ok[i] = 0;
-        }
-
-        for (int i = 0; i < deg; ++i) {
-            Edge* e = star[i];
+        for (auto e : *n) {
+            Edge* sp = previous;
+            previous = e;
             if (epadding(e) || jpadding(e)) {
                 e->w = 1.0;
                 if (epadding(e)) {
@@ -56,12 +40,10 @@ void Complex::color_to_line() {
                 }
                 continue;
             }
-            int prev_i = (i == 0) ? (deg - 1) : (i - 1);
-            Edge* sp = star[prev_i];
             if (sp != e->sprv()) {
-                // Defensive fallback if topology ever breaks cyclic order
-                double d_ae = half_edge_color_dist(e);
-                e->w = (d_ae > color_dist_th) ? d_ae : 0.0;
+                // Defensive fallback if topology ever breaks cyclic order.
+                double d = half_edge_color_dist(e);
+                e->w = d > color_dist_th ? d : 0.0;
                 continue;
             }
             Col const& c1 = e->c;
@@ -69,20 +51,25 @@ void Complex::color_to_line() {
             if (c1.r * c1.a == c2.r * c2.a &&
                 c1.g * c1.a == c2.g * c2.a &&
                 c1.b * c1.a == c2.b * c2.a) {
+                // Both transforms depend only on premultiplied RGB.
+                if (sp->contour_space_valid) {
+                    std::copy_n(sp->o, 3, e->o);
+                    e->contour_space_valid = true;
+                }
                 e->w = 0.0;
                 continue;
             }
-            if (!ok[i]) {
-                c1.to_space(s0[i], s1[i], s2[i]);
-                ok[i] = 1;
-            }
-            if (!ok[prev_i]) {
-                c2.to_space(s0[prev_i], s1[prev_i], s2[prev_i]);
-                ok[prev_i] = 1;
-            }
-            double d0 = s0[i] - s0[prev_i];
-            double d1 = s1[i] - s1[prev_i];
-            double d2 = s2[i] - s2[prev_i];
+            auto convert = [](Edge* h) {
+                if (!h->contour_space_valid) {
+                    h->c.to_space(h->o[0], h->o[1], h->o[2]);
+                    h->contour_space_valid = true;
+                }
+            };
+            convert(e);
+            convert(sp);
+            double d0 = e->o[0] - sp->o[0];
+            double d1 = e->o[1] - sp->o[1];
+            double d2 = e->o[2] - sp->o[2];
             double d_sq = d0 * d0 + d1 * d1 + d2 * d2;
             e->w = (d_sq > th_sq) ? (std::sqrt(d_sq) * space_scale) : 0.0;
         }
@@ -465,7 +452,11 @@ void Complex::refract_to_saturation() {
 
 
 void color_to_line(Node* n) {
+    // This local update writes both directions and compares after sqrt.
+    // Revisit both endpoints with the full pass's squared threshold.
+    n->contours_dirty = true;
     for (auto e : *n) {
+        e->j->n->contours_dirty = true;
         if (jpadding(e) || epadding(e)) {
             e->w = e->j->w = 1.0;
             continue;
@@ -1044,11 +1035,7 @@ bool Complex::quad_is_planar(Edge const* e) const {
 
     double cA1[3], cB1[3], cC[3], cB2[3], cA2[3], cD[3];
     col_to_norm_space(e->c, cA1);
-    col_to_norm_space(e->nxt->c, cB1);
-    col_to_norm_space(e->prv->c, cC);
-    col_to_norm_space(j->c, cB2);
     col_to_norm_space(j->nxt->c, cA2);
-    col_to_norm_space(j->prv->c, cD);
 
     // Continuity check across the shared edge e using Merge ΔE (merge_color_dist_th),
     // matching decimate's threshold instead of Contour ΔE (color_dist_th).
@@ -1057,9 +1044,13 @@ bool Complex::quad_is_planar(Edge const* e) const {
     const double merge_th_sq = merge_th_norm * merge_th_norm;
     double dA0 = cA1[0] - cA2[0], dA1 = cA1[1] - cA2[1], dA2 = cA1[2] - cA2[2];
     if (dA0 * dA0 + dA1 * dA1 + dA2 * dA2 > merge_th_sq) return false;
+    col_to_norm_space(e->nxt->c, cB1);
+    col_to_norm_space(j->c, cB2);
     double dB0 = cB1[0] - cB2[0], dB1 = cB1[1] - cB2[1], dB2 = cB1[2] - cB2[2];
     if (dB0 * dB0 + dB1 * dB1 + dB2 * dB2 > merge_th_sq) return false;
 
+    col_to_norm_space(e->prv->c, cC);
+    col_to_norm_space(j->prv->c, cD);
     Vec3 n1[3], n2[3];
     tri_poly_edge_3(pA, cA1, pB, cB1, pC, cC, zscale, n1);
     tri_poly_edge_3(pB, cB2, pA, cA2, pD, cD, zscale, n2);
@@ -1332,7 +1323,29 @@ static inline bool is_interior_line(Edge const* e) {
 static int s_canvas_node_stamp = 1;
 static int s_canvas_edge_stamp = 1;
 
-void Complex::automata_contour_bfs() {
+// Exclusive wall times for one step. The regular UI path never reads the clock.
+struct AutomataProfile {
+    using Clock = std::chrono::steady_clock;
+    enum Phase { Contours, Steering, Motion, Color, Decimate, Refract, Delaunay, Sederberg, Waste, Count };
+    double* ms;
+    Clock::time_point last;
+
+    explicit AutomataProfile(double* out) : ms(out) {
+        if (ms) {
+            std::fill_n(ms, Count, 0.0);
+            last = Clock::now();
+        }
+    }
+
+    void finish(Phase phase) {
+        if (!ms) return;
+        auto now = Clock::now();
+        ms[phase] += std::chrono::duration<double, std::milli>(now - last).count();
+        last = now;
+    }
+};
+
+void Complex::automata_contour_bfs(AutomataProfile& profile) {
     // 1. Collect all nodes incident to interior Edge::c line() edges into reusable flat CSR buffers
     //    using intrusive Node::scratch_stamp / scratch_idx (zero hash-map / per-node vector allocs).
     const int nstamp = ++s_canvas_node_stamp;
@@ -1379,7 +1392,7 @@ void Complex::automata_contour_bfs() {
     }
 
     const int N = (int)line_nodes.size();
-    if (N == 0) return;
+    if (N == 0) { profile.finish(AutomataProfile::Steering); return; }
 
     // Second pass: build flat CSR adjacency + lifted edge vectors directly from line_nodes[0..N-1].
     adj_head.reserve(N + 1);
@@ -1547,6 +1560,7 @@ void Complex::automata_contour_bfs() {
         }
     }
 
+    profile.finish(AutomataProfile::Steering);
     for (auto const& mv : moves) {
         if (mv.first->invalid()) continue;
         if (move_mode == Consec) {
@@ -1595,7 +1609,7 @@ void Complex::init_boids_velocities() {
     boids_vel_initialized = true;
 }
 
-void Complex::automata_boids() {
+void Complex::automata_boids(AutomataProfile& profile) {
     if (!boids_vel_initialized) {
         init_boids_velocities();
     }
@@ -1630,7 +1644,7 @@ void Complex::automata_boids() {
     }
 
     const int N = (int)all_nodes.size();
-    if (N < 2) return;
+    if (N < 2) { profile.finish(AutomataProfile::Steering); return; }
 
     adj_head.reserve(N + 1);
     adj_nbrs.reserve(N * 6);
@@ -2013,6 +2027,7 @@ void Complex::automata_boids() {
         }
     }
 
+    profile.finish(AutomataProfile::Steering);
     for (auto const& mv : moves) {
         if (mv.first->invalid()) continue;
         if (move_mode == Consec) {
@@ -2266,7 +2281,7 @@ void Complex::apply_line_color_rule() {
     }
 }
 
-void Complex::apply_harmonic_star_color_rule() {
+void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
     const double c_contrast     = std::max(-1.0, std::min(1.0, harmonic_contrast));
     const double c_contrast_len = std::max(-10.0, std::min(10.0, harmonic_contrast_len));
     const int contrast_len_mode = (harmonic_contrast_len_mode >= 0 && harmonic_contrast_len_mode <= 3)
@@ -2302,6 +2317,7 @@ void Complex::apply_harmonic_star_color_rule() {
 
     // Pass 1 (Length split guard): split long transverse edges incident to contour edges
     if (do_len_guard && c_contrast != 0.0) {
+        reuse_contours = false; // Splits can reassign corner colors before accumulation.
         static std::vector<Edge*> line_edges;
         for (Node* n : orig_nodes) {
             if (n->invalid()) continue;
@@ -2355,6 +2371,14 @@ void Complex::apply_harmonic_star_color_rule() {
     delta_list.clear();
     int next_sector_id = 0;
 
+    auto base_color = [reuse_contours](Edge const* e, double& x, double& y, double& z) {
+        if (reuse_contours && e->contour_space_valid) {
+            x = e->o[0]; y = e->o[1]; z = e->o[2];
+        } else {
+            e->c.to_space(x, y, z);
+        }
+    };
+
     auto ensure_base_idx = [&](Edge* e) -> int {
         if (e->scratch_stamp == dstamp) return e->scratch_idx;
         int id = (int)delta_list.size();
@@ -2363,7 +2387,7 @@ void Complex::apply_harmonic_star_color_rule() {
         SpaceDelta sd;
         sd.e = e;
         sd.touched = false;
-        e->c.to_space(sd.base0, sd.base1, sd.base2);
+        base_color(e, sd.base0, sd.base1, sd.base2);
         delta_list.push_back(sd);
         return id;
     };
@@ -2384,7 +2408,7 @@ void Complex::apply_harmonic_star_color_rule() {
         sd.e = e;
         sd.sector_id = sid;
         sd.touched = true;
-        e->c.to_space(sd.base0, sd.base1, sd.base2);
+        base_color(e, sd.base0, sd.base1, sd.base2);
         delta_list.push_back(sd);
         return id;
     };
@@ -2394,7 +2418,7 @@ void Complex::apply_harmonic_star_color_rule() {
             SpaceDelta const& sd = delta_list[e->scratch_idx];
             b0 = sd.base0; b1 = sd.base1; b2 = sd.base2;
         } else {
-            e->c.to_space(b0, b1, b2);
+            base_color(e, b0, b1, b2);
         }
     };
 
@@ -2421,7 +2445,73 @@ void Complex::apply_harmonic_star_color_rule() {
     static std::vector<double>  heap_theta, heap_wstar, heap_elen, heap_cot_ab, heap_cot_ca;
     static std::vector<int>     heap_sec;
     static std::vector<int>     heap_topo_sec;
-    static std::vector<int>     heap_run;
+    // Contour rays and padding delimit runs. Keep the cyclic traversal order
+    // for Laplace so it uses exactly the same tip split as the gamut walk.
+    struct StarSectors {
+        std::vector<int> order, ends;
+        int first_break, breaks, lines;
+
+        void classify(Edge** star, int deg, uint8_t* valid, uint8_t* line) {
+            first_break = -1;
+            breaks = lines = 0;
+            for (int i = 0; i < deg; ++i) {
+                Edge* e = star[i];
+                valid[i] = e && e->t && !e->t->invalid() && !epadding(e);
+                line[i] = valid[i] && e->j && !jpadding(e) && e->line();
+                lines += line[i];
+            }
+            for (int i = 0; i < deg; ++i) {
+                if (!valid[i] || !valid[i ? i - 1 : deg - 1] || line[i]) {
+                    ++breaks;
+                    if (first_break < 0 && valid[i]) first_break = i;
+                }
+            }
+        }
+
+        // Sector IDs for the walk are global across stars. Topological IDs
+        // are local and keep the two banks of a one-line tip together.
+        int partition(int deg, const uint8_t* valid, const uint8_t* line,
+                      const double* theta, int* sector, int offset, int* topo = nullptr) {
+            order.clear();
+            ends.clear();
+            if (!breaks) {
+                std::fill_n(sector, deg, offset);
+                if (topo) std::fill_n(topo, deg, 0);
+                return 1;
+            }
+            int count = 0;
+            int k = first_break < 0 ? 0 : first_break;
+            for (int pos = 0; pos < deg; ++pos) {
+                if (!valid[k]) {
+                    sector[k] = -1;
+                    if (topo) topo[k] = -1;
+                } else {
+                    if (pos == 0 || line[k] || !valid[k ? k - 1 : deg - 1]) {
+                        if (count) ends.push_back((int)order.size());
+                        ++count;
+                    }
+                    order.push_back(k);
+                    sector[k] = offset + count - 1;
+                    if (topo) topo[k] = count - 1;
+                }
+                if (++k == deg) k = 0;
+            }
+            if (breaks == 1 && (int)order.size() == deg && deg >= 2) {
+                double acc = 0.0;
+                int split = 0;
+                while (split < deg && acc + 0.5 * theta[order[split]] < M_PI) {
+                    acc += theta[order[split++]];
+                }
+                if (split > 0 && split < deg) {
+                    ends.push_back(split);
+                    for (int m = split; m < deg; ++m) ++sector[order[m]];
+                }
+            }
+            if (count) ends.push_back((int)order.size());
+            return count;
+        }
+    };
+    static StarSectors sectors;
     static std::vector<double>  sec_w, sec_c0, sec_c1, sec_c2, sec_ca;
     static std::vector<double>  sec_d0, sec_d1, sec_d2, sec_da;
     static std::vector<int>     sec_cnt;
@@ -2473,36 +2563,8 @@ void Complex::apply_harmonic_star_color_rule() {
                 b_sec    = heap_sec.data();
             }
 
-            int line_cnt = 0;
-            for (int i = 0; i < b_deg; ++i) {
-                Edge* e = b_star[i];
-                if (!e || !e->t || e->t->invalid() || epadding(e)) {
-                    b_valid[i] = 0;
-                    b_isline[i] = 0;
-                    continue;
-                }
-                b_valid[i] = 1;
-                if (e->j && !jpadding(e) && e->line()) {
-                    b_isline[i] = 1;
-                    ++line_cnt;
-                } else {
-                    b_isline[i] = 0;
-                }
-            }
-            if (line_cnt == 0) continue;
-
-            int b_first_break = -1;
-            int b_break_count = 0;
-            for (int i = 0; i < b_deg; ++i) {
-                b_sec[i] = -1;
-                int pm = (i - 1 + b_deg) % b_deg;
-                bool brk = !b_valid[i] || !b_valid[pm] || b_isline[i];
-                if (brk) {
-                    ++b_break_count;
-                    if (b_first_break < 0 && b_valid[i]) b_first_break = i;
-                }
-            }
-            if (b_first_break < 0) continue;
+            sectors.classify(b_star, b_deg, b_valid, b_isline);
+            if (!sectors.lines) continue;
 
             for (int i = 0; i < b_deg; ++i) {
                 if (!b_valid[i]) {
@@ -2516,7 +2578,7 @@ void Complex::apply_harmonic_star_color_rule() {
                 Vec2 ac(-ca.x, -ca.y);
                 double area2 = ab.x * ac.y - ab.y * ac.x;
                 b_area[i] = std::max(1e-6, 0.5 * std::fabs(area2));
-                if (b_break_count == 1) {
+                if (sectors.breaks == 1) {
                     double lab = ab.l2();
                     double lac = ac.l2();
                     if (lab > 1e-12 && lac > 1e-12) {
@@ -2532,42 +2594,8 @@ void Complex::apply_harmonic_star_color_rule() {
                 }
             }
 
-            int num_b_sec = 0;
-            int pos = 0;
-            while (pos < b_deg) {
-                int idx0 = (b_first_break + pos) % b_deg;
-                if (!b_valid[idx0]) { ++pos; continue; }
-                heap_run.clear();
-                heap_run.push_back(idx0);
-                ++pos;
-                while (pos < b_deg) {
-                    int idx = (b_first_break + pos) % b_deg;
-                    if (!b_valid[idx] || b_isline[idx]) break;
-                    heap_run.push_back(idx);
-                    ++pos;
-                }
-                int L = (int)heap_run.size();
-                if (b_break_count == 1 && L == b_deg && L >= 2) {
-                    double acc = 0.0;
-                    int split_at = 0;
-                    while (split_at < L && (acc + 0.5 * b_theta[heap_run[split_at]]) < PI) {
-                        acc += b_theta[heap_run[split_at]];
-                        ++split_at;
-                    }
-                    if (split_at > 0 && split_at < L) {
-                        int sa = num_b_sec++;
-                        int sb = num_b_sec++;
-                        for (int m = 0; m < split_at; ++m) b_sec[heap_run[m]] = sa;
-                        for (int m = split_at; m < L; ++m) b_sec[heap_run[m]] = sb;
-                    } else {
-                        int s = num_b_sec++;
-                        for (int m = 0; m < L; ++m) b_sec[heap_run[m]] = s;
-                    }
-                } else {
-                    int s = num_b_sec++;
-                    for (int m = 0; m < L; ++m) b_sec[heap_run[m]] = s;
-                }
-            }
+            sectors.partition(b_deg, b_valid, b_isline, b_theta, b_sec, 0);
+            const int num_b_sec = (int)sectors.ends.size();
             if (num_b_sec < 2) continue;
 
             sec_w.assign(num_b_sec, 0.0);
@@ -2677,12 +2705,15 @@ void Complex::apply_harmonic_star_color_rule() {
             topo_sec  = heap_topo_sec.data();
         }
 
-        // Precompute per-wedge validity, base color space coords, angle, area, edge length, and half-cotangents
+        sectors.classify(star, deg, valid, is_line);
+        const int break_count = sectors.breaks;
+        const int first_break = sectors.first_break;
+        const bool need_angles = harmonic_weight_mode != 1 || break_count == 1 ||
+                                 (c_contrast != 0.0 && harmonic_contrast_mode != 0);
+        const bool need_weights = break_count ? lap_inner : lap_free;
         for (int i = 0; i < deg; ++i) {
             Edge* e = star[i];
-            if (!e || !e->t || e->t->invalid() || epadding(e)) {
-                valid[i] = 0;
-                is_line[i] = 0;
+            if (!valid[i]) {
                 theta[i] = 0.0;
                 w_star[i] = 0.0;
                 edge_len[i] = 0.0;
@@ -2690,7 +2721,6 @@ void Complex::apply_harmonic_star_color_rule() {
                 cot_ca[i] = 0.0;
                 continue;
             }
-            valid[i] = 1;
             read_base(e, s0[i], s1[i], s2[i]);
 
             Vec2 ab = Vec2(edge_vec_i(e));
@@ -2702,7 +2732,11 @@ void Complex::apply_harmonic_star_color_rule() {
             double area2 = ab.x * ac.y - ab.y * ac.x;
             double abs_area2 = std::fabs(area2);
 
-            if (lab > 1e-12 && lac > 1e-12) {
+            // Contour boundary rays use inverse lengths directly. A wedge
+            // bounded by two contours contributes no interior half-weights.
+            const bool use_weights = need_weights && !(is_line[i] && is_line[i + 1 == deg ? 0 : i + 1]);
+            if ((need_angles || (use_weights && harmonic_laplace_weight == 0)) &&
+                lab > 1e-12 && lac > 1e-12) {
                 double inv = 1.0 / (lab * lac);
                 double sin_t = std::max(0.0, area2 * inv);
                 double cos_t = (ab.x * ac.x + ab.y * ac.y) * inv;
@@ -2713,7 +2747,7 @@ void Complex::apply_harmonic_star_color_rule() {
             double tri_area = 0.5 * abs_area2;
             w_star[i] = (harmonic_weight_mode == 1) ? std::max(1e-6, tri_area) : std::max(1e-6, theta[i]);
 
-            if (any_lap) {
+            if (use_weights) {
                 if (harmonic_laplace_weight == 0) {
                     // Mean Value Coordinates (Floater 2003): tan(theta/2) / |edge|, strictly positive & exact linear precision
                     double th_safe = std::min(theta[i], PI - 1e-6);
@@ -2767,76 +2801,9 @@ void Complex::apply_harmonic_star_color_rule() {
             }
         }
 
-        // Classify Contour ΔE lines around n (ray i separates wedge i from wedge (i-1+deg)%deg)
-        for (int i = 0; i < deg; ++i) {
-            is_line[i] = 0;
-            if (!valid[i]) continue;
-            Edge* e = star[i];
-            if (!e->j || jpadding(e)) continue;
-            is_line[i] = e->line() ? 1 : 0;
-        }
-
-        // Partition star into contiguous !line sectors for coherent sphere_walk, sector contrast, and Interior Laplace
-        int first_break = -1;
-        int break_count = 0;
-        for (int i = 0; i < deg; ++i) {
-            wedge_sec[i] = -1;
-            topo_sec[i] = -1;
-            int pm = (i - 1 + deg) % deg;
-            bool brk = !valid[i] || !valid[pm] || is_line[i];
-            if (brk) {
-                ++break_count;
-                if (first_break < 0 && valid[i]) first_break = i;
-            }
-        }
-        int num_topo_sec = 0;
-        if (break_count == 0) {
-            int sid = next_sector_id++;
-            for (int i = 0; i < deg; ++i) {
-                wedge_sec[i] = sid;
-                topo_sec[i] = 0;
-            }
-            num_topo_sec = 1;
-        } else if (first_break >= 0) {
-            int pos = 0;
-            while (pos < deg) {
-                int idx0 = (first_break + pos) % deg;
-                if (!valid[idx0]) { ++pos; continue; }
-                heap_run.clear();
-                heap_run.push_back(idx0);
-                ++pos;
-                while (pos < deg) {
-                    int idx = (first_break + pos) % deg;
-                    if (!valid[idx] || is_line[idx]) break;
-                    heap_run.push_back(idx);
-                    ++pos;
-                }
-                int L = (int)heap_run.size();
-                int tsid = num_topo_sec++;
-                for (int m = 0; m < L; ++m) topo_sec[heap_run[m]] = tsid;
-
-                if (break_count == 1 && L == deg && L >= 2) {
-                    double acc = 0.0;
-                    int split_at = 0;
-                    while (split_at < L && (acc + 0.5 * theta[heap_run[split_at]]) < PI) {
-                        acc += theta[heap_run[split_at]];
-                        ++split_at;
-                    }
-                    if (split_at > 0 && split_at < L) {
-                        int sid_a = next_sector_id++;
-                        int sid_b = next_sector_id++;
-                        for (int m = 0; m < split_at; ++m) wedge_sec[heap_run[m]] = sid_a;
-                        for (int m = split_at; m < L; ++m) wedge_sec[heap_run[m]] = sid_b;
-                    } else {
-                        int sid = next_sector_id++;
-                        for (int m = 0; m < L; ++m) wedge_sec[heap_run[m]] = sid;
-                    }
-                } else {
-                    int sid = next_sector_id++;
-                    for (int m = 0; m < L; ++m) wedge_sec[heap_run[m]] = sid;
-                }
-            }
-        }
+        const int num_topo_sec = sectors.partition(deg, valid, is_line, theta, wedge_sec,
+                                                    next_sector_id, topo_sec);
+        next_sector_id += break_count ? (int)sectors.ends.size() : 1;
 
         // --- Term 1: Contour contrast across e->line() (Contour ΔE) ---
         // Mode 0 (Sector): uniform push per !line sector from Star-weighted sector mean colors
@@ -3329,40 +3296,10 @@ void Complex::apply_harmonic_star_color_rule() {
                     }
                 };
 
-                // Walk all contiguous valid !line runs starting at first_break
-                int pos = 0;
-                while (pos < deg) {
-                    int idx0 = (first_break + pos) % deg;
-                    if (!valid[idx0]) { ++pos; continue; }
-                    heap_run.clear();
-                    heap_run.push_back(idx0);
-                    ++pos;
-                    while (pos < deg) {
-                        int idx = (first_break + pos) % deg;
-                        if (!valid[idx] || is_line[idx]) break;
-                        heap_run.push_back(idx);
-                        ++pos;
-                    }
-
-                    int L = (int)heap_run.size();
-                    if (break_count == 1 && L == deg && L >= 2) {
-                        // 1-line contour tip: split the 360° wrap-around fan into two half-planes
-                        // so left and right banks of the tip never blur across each other.
-                        double acc = 0.0;
-                        int split_at = 0;
-                        while (split_at < L && (acc + 0.5 * theta[heap_run[split_at]]) < PI) {
-                            acc += theta[heap_run[split_at]];
-                            ++split_at;
-                        }
-                        if (split_at > 0 && split_at < L) {
-                            apply_open_sector(heap_run.data(), split_at);
-                            apply_open_sector(heap_run.data() + split_at, L - split_at);
-                        } else {
-                            apply_open_sector(heap_run.data(), L);
-                        }
-                    } else {
-                        apply_open_sector(heap_run.data(), L);
-                    }
+                int start = 0;
+                for (int end : sectors.ends) {
+                    apply_open_sector(sectors.order.data() + start, end - start);
+                    start = end;
                 }
             }
         }
@@ -3430,6 +3367,12 @@ void Complex::apply_harmonic_star_color_rule() {
         sec_ready.assign(next_sector_id, 0);
     }
 
+    // Identical targets are common within welded sectors. A shared guide
+    // consumes randomness only on its first use, so repeating the conversion
+    // in the same sector cannot advance the walk. Never reuse across sectors.
+    int previous_sector = -1;
+    double previous_target[4];
+    Col previous_color;
     for (auto const& sd : delta_list) {
         if (!sd.touched) continue;
         Edge* e = sd.e;
@@ -3437,6 +3380,13 @@ void Complex::apply_harmonic_star_color_rule() {
         double nx = sd.base0 + sd.c0;
         double ny = sd.base1 + sd.c1;
         double nz = sd.base2 + sd.c2;
+        const double alpha = e->c.a + sd.a;
+        const double target[] = {nx, ny, nz, alpha};
+        if (use_coherent_walk && sd.sector_id >= 0 && sd.sector_id == previous_sector &&
+            std::memcmp(target, previous_target, sizeof(target)) == 0) {
+            e->c = previous_color;
+            continue;
+        }
         if (use_coherent_walk && sd.sector_id >= 0 && Col::space_out_of_gamut(nx, ny, nz)) {
             int sid = sd.sector_id;
             if (!sec_ready[sid]) {
@@ -3452,10 +3402,13 @@ void Complex::apply_harmonic_star_color_rule() {
                 };
                 sec_ready[sid] = 1;
             }
-            e->c = Col::from_space(nx, ny, nz, e->c.a + sd.a, nullptr, &sec_guides[sid]);
+            e->c = Col::from_space(nx, ny, nz, alpha, nullptr, &sec_guides[sid]);
         } else {
-            e->c = Col::from_space(nx, ny, nz, e->c.a + sd.a, &sphere_walk);
+            e->c = Col::from_space(nx, ny, nz, alpha, &sphere_walk);
         }
+        previous_sector = sd.sector_id;
+        std::copy_n(target, 4, previous_target);
+        previous_color = e->c;
     }
 }
 void Complex::apply_radial_push() {
@@ -3555,22 +3508,27 @@ void Complex::apply_torus_drift() {
     }
 }
 
-bool Complex::automata()
+bool Complex::automata(double* phase_ms)
 {
+    AutomataProfile profile(phase_ms);
+    auto refresh_contours = [&](bool dirty_only = false) {
+        color_to_line(dirty_only);
+        profile.finish(AutomataProfile::Contours);
+    };
     ++automata_counter;
     ++iteration_count;
     last_delaunay_flips = 0;
 
     // Refresh contour weights before every step so intermediate redraws (femton_prepare_frame)
     // can never alter the outcome of the next automata step.
-    color_to_line();
+    refresh_contours();
 
     // Unified automata pipeline shared by both Boids and BFS:
     //   kinetics -> radial/drift -> color mix -> decimate -> refract -> delaunay -> sederberg
     if (boids_mode) {
-        automata_boids();
+        automata_boids(profile);
     } else {
-        automata_contour_bfs();
+        automata_contour_bfs(profile);
     }
     if (automata_radial_push != 0.0) {
         apply_radial_push();
@@ -3578,19 +3536,24 @@ bool Complex::automata()
     if (torus_mode && (automata_drift_x != 0.0 || automata_drift_y != 0.0)) {
         apply_torus_drift();
     }
-    color_to_line();
+    profile.finish(AutomataProfile::Motion);
+    refresh_contours(true);
 
     if (do_color_mix) {
         if (!boids_mode) {
             apply_line_color_rule();
-            color_to_line();
+            profile.finish(AutomataProfile::Color);
+            refresh_contours();
         }
         if (do_harmonic_color) {
-            apply_harmonic_star_color_rule();
-            color_to_line();
+            apply_harmonic_star_color_rule(true);
+            profile.finish(AutomataProfile::Color);
+            refresh_contours();
         }
     }
 
+    // After the full color passes only flips, collapses and splits change
+    // contour weights. Normal splitting can also recolor existing corners.
     if (do_decimate) {
         for (auto it = nodes.begin(); it != nodes.end(); ++it) {
             Node* n = *it;
@@ -3598,7 +3561,8 @@ bool Complex::automata()
             minlengthmerge(*n);
             decimate(*n);
         }
-        color_to_line();
+        profile.finish(AutomataProfile::Decimate);
+        refresh_contours(true);
     }
 
     if (do_refracture) {
@@ -3606,25 +3570,30 @@ bool Complex::automata()
             Node* n = *it;
             if (!n->invalid()) refracture(*n);
         }
-        color_to_line();
+        profile.finish(AutomataProfile::Refract);
+        refresh_contours(true);
     }
 
     if (norm_split) {
         split_normal_creases();
-        color_to_line();
+        profile.finish(AutomataProfile::Refract);
+        refresh_contours();
     }
 
     if (delaunay_mode != 2) {
         delaunify(delaunay_mode == 1);
-        color_to_line();
+        profile.finish(AutomataProfile::Delaunay);
+        refresh_contours(true);
     }
 
     if (do_sederberg) {
         lawson_simple(false);
-        color_to_line();
+        profile.finish(AutomataProfile::Sederberg);
+        refresh_contours(true);
     }
 
     waste();
+    profile.finish(AutomataProfile::Waste);
     return true;
 }
 
@@ -3647,6 +3616,7 @@ bool Complex::constrained(Edge* e) {
 }
 
 bool Complex::flip_delaunay(Edge* e, bool constrained) {
+    e->delaunay_dirty = false;
     if(epadding(e) || jpadding(e) || !jt_inside_circumcircle(e))
         return false;
     if(constrained && this->constrained(e))
@@ -3655,9 +3625,18 @@ bool Complex::flip_delaunay(Edge* e, bool constrained) {
     Vec2i p = e->n->cp, r = lifted_nxt_cp(e), s = lifted_prv_cp(e), q = lifted_nxt_cp(e->j->nxt);
     if (Vec2i::area(p, q, s) <= 0 || Vec2i::area(r, s, q) <= 0)
         return false;
-    if (torus_mode && !can_flip_torus(e))
+    if (torus_mode && !can_flip_torus(e)) {
+        // A flip elsewhere in the vertex star can remove a duplicate diagonal
+        // without changing either of the two triangles. Retry this guard.
+        e->delaunay_dirty = true;
         return false;
+    }
+    Edge* j = e->j;
     Core::dflip(e, true, 1.0);
+    // Only the two changed triangles and their twins see a different quad.
+    for (Edge* h : {e, e->nxt, e->prv, j, j->nxt, j->prv}) {
+        h->delaunay_dirty = h->j->delaunay_dirty = true;
+    }
     ++last_delaunay_flips;
     ++total_delaunay_flips;
     return true;
@@ -3668,10 +3647,13 @@ void Complex::delaunify(bool constrained) {
     int iter = 0;
     do {
         f = false;
-        for(auto t : ts) {
-            f |= flip_delaunay(&t->a, constrained);
-            f |= flip_delaunay(&t->b, constrained);
-            f |= flip_delaunay(&t->c, constrained);
+        // Preserve the original in-place sweep order, including rechecks
+        // later in this same sweep. Never trust dirty flags across calls.
+        for (auto t : ts) {
+            for (Edge* e : {&t->a, &t->b, &t->c}) {
+                if (iter == 0 || e->delaunay_dirty)
+                    f |= flip_delaunay(e, constrained);
+            }
         }
     } while(f && ++iter < 1000);
 }

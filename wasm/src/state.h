@@ -26,7 +26,7 @@ namespace File {
 
         int64_t x, y;
         int64_t px, py;
-        double z;
+        double z = 0.0; // Unused legacy field, still serialized in every .qua node.
         uint8_t type;
         uint32_t entry_ti; //entry trigon index
         uint8_t entry_label; //entry label
