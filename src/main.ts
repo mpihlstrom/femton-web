@@ -11,6 +11,7 @@ import {
   boidsNbrModeToString,
   boidsTieModeToString,
   boidsVelBalModeToString,
+  brushStrengthToGamma,
   colorModeToString,
   colorSpaceToString,
   delaunayModeToString,
@@ -35,6 +36,7 @@ import {
   fmtSignedContrast,
   fmtSphereWalk,
   fmtTorusColorStd,
+  gammaToBrushStrength,
   harmonicContrastLenModeToString,
   harmonicContrastModeToString,
   harmonicLaplaceWeightToString,
@@ -121,14 +123,17 @@ async function boot() {
 
   const inputColor = document.getElementById('input-color') as HTMLInputElement;
   const colorSwatch = document.getElementById('color-swatch') as HTMLSpanElement;
-  const sliderBlend = document.getElementById('slider-blend') as HTMLInputElement;
-  const sliderMix = document.getElementById('slider-mix') as HTMLInputElement;
-  const valMix = document.getElementById('val-mix') as HTMLElement;
-  const sliderMixContour = document.getElementById('slider-mix-contour') as HTMLInputElement;
-  const valMixContour = document.getElementById('val-mix-contour') as HTMLElement;
-  const sliderSmooth = document.getElementById('slider-smooth') as HTMLInputElement;
-  const valSmooth = document.getElementById('val-smooth') as HTMLElement;
+  const sliderBlend = document.getElementById('slider-blend') as HTMLInputElement | null;
+  const sliderMix = document.getElementById('slider-mix') as HTMLInputElement | null;
+  const valMix = document.getElementById('val-mix') as HTMLElement | null;
+  const sliderMixContour = document.getElementById('slider-mix-contour') as HTMLInputElement | null;
+  const valMixContour = document.getElementById('val-mix-contour') as HTMLElement | null;
+  const sliderSmooth = document.getElementById('slider-smooth') as HTMLInputElement | null;
+  const valSmooth = document.getElementById('val-smooth') as HTMLElement | null;
   const sliderRadius = document.getElementById('slider-radius') as HTMLInputElement;
+  const valRadius = document.getElementById('val-radius') as HTMLElement;
+  const sliderBrushStrength = document.getElementById('slider-brush-strength') as HTMLInputElement;
+  const valBrushStrength = document.getElementById('val-brush-strength') as HTMLElement;
   const sliderContourCol = document.getElementById('slider-contour-col') as HTMLInputElement;
   const valContourCol = document.getElementById('val-contour-col') as HTMLElement;
   const sliderMergeCol = document.getElementById('slider-merge-col') as HTMLInputElement;
@@ -148,8 +153,8 @@ async function boot() {
   const valMinEdge = document.getElementById('val-min-edge') as HTMLElement;
   const sliderEvQuant = document.getElementById('slider-ev-quant') as HTMLInputElement;
   const valEvQuant = document.getElementById('val-ev-quant') as HTMLElement;
-  const sliderBlendLen = document.getElementById('slider-blend-len') as HTMLInputElement;
-  const valBlendLen = document.getElementById('val-blend-len') as HTMLElement;
+  const sliderBlendLen = document.getElementById('slider-blend-len') as HTMLInputElement | null;
+  const valBlendLen = document.getElementById('val-blend-len') as HTMLElement | null;
   const cbMixGuardLen = document.getElementById('cb-mix-guard-len') as HTMLInputElement;
   const cbMixGuardDe = document.getElementById('cb-mix-guard-de') as HTMLInputElement;
   const rowMixLen = document.getElementById('row-mix-len') as HTMLElement;
@@ -294,8 +299,34 @@ async function boot() {
   // One task per step yields to input and painting without waiting for vsync.
   const runChannel = new MessageChannel();
   let stepQueued = false;
+  let automataMaxHz = 0; // 0 = unlimited (Max)
+  let brushTimerHz = 30;
+  let lastAutoStepMs = 0;
+  let runTimerId: number | null = null;
+  const clearScheduledRunStep = () => {
+    if (runTimerId !== null) {
+      window.clearTimeout(runTimerId);
+      runTimerId = null;
+      stepQueued = false;
+    }
+  };
   const scheduleRunStep = () => {
     if (!autoIterate || stepQueued || savingFrame) return;
+    if (!cbSaveFrames.checked && automataMaxHz > 0) {
+      const minInterval = 1000 / automataMaxHz;
+      const wait = Math.ceil(lastAutoStepMs + minInterval - performance.now());
+      if (wait > 0) {
+        stepQueued = true;
+        runTimerId = window.setTimeout(() => {
+          runTimerId = null;
+          stepQueued = false;
+          if (!autoIterate || savingFrame) return;
+          stepQueued = true;
+          runChannel.port2.postMessage(null);
+        }, wait);
+        return;
+      }
+    }
     stepQueued = true;
     runChannel.port2.postMessage(null);
   };
@@ -304,6 +335,10 @@ async function boot() {
   const btnRunAutomata = document.getElementById('btn-run-automata') as HTMLButtonElement;
   const btnStopAutomata = document.getElementById('btn-stop-automata') as HTMLButtonElement;
   const inputRunFrames = document.getElementById('input-run-frames') as HTMLInputElement;
+  const sliderAutoMaxHz = document.getElementById('slider-auto-max-hz') as HTMLInputElement;
+  const valAutoMaxHz = document.getElementById('val-auto-max-hz') as HTMLElement;
+  const sliderBrushTimerHz = document.getElementById('slider-brush-timer-hz') as HTMLInputElement;
+  const valBrushTimerHz = document.getElementById('val-brush-timer-hz') as HTMLElement;
   const cbSaveFrames = document.getElementById('cb-save-frames') as HTMLInputElement;
   const btnPickFrameDir = document.getElementById('btn-pick-frame-dir') as HTMLButtonElement;
   const statusHint = document.getElementById('status-hint') as HTMLElement;
@@ -370,6 +405,7 @@ async function boot() {
 
   const stopRun = () => {
     ++runGeneration;
+    clearScheduledRunStep();
     autoIterate = false;
     runPaused = false;
     currentRunId = '';
@@ -382,6 +418,7 @@ async function boot() {
 
   const pauseRun = (statusMsg?: string) => {
     if (!autoIterate) return;
+    clearScheduledRunStep();
     autoIterate = false;
     runPaused = true;
     pendingSaveFrame = false;
@@ -404,6 +441,26 @@ async function boot() {
     }
     syncRunUI();
   });
+
+  const syncAutoMaxHz = () => {
+    const raw = Math.round(Number(sliderAutoMaxHz?.value ?? 121));
+    automataMaxHz = raw >= 121 || !Number.isFinite(raw) ? 0 : Math.max(1, raw);
+    if (valAutoMaxHz) valAutoMaxHz.textContent = automataMaxHz === 0 ? 'Max' : `${automataMaxHz} Hz`;
+    if (autoIterate) {
+      clearScheduledRunStep();
+      scheduleRunStep();
+    }
+  };
+  sliderAutoMaxHz?.addEventListener('input', syncAutoMaxHz);
+  syncAutoMaxHz();
+
+  const syncBrushTimerHz = () => {
+    const raw = Math.round(Number(sliderBrushTimerHz?.value ?? 30));
+    brushTimerHz = Number.isFinite(raw) ? Math.max(1, Math.min(60, raw)) : 30;
+    if (valBrushTimerHz) valBrushTimerHz.textContent = `${brushTimerHz} Hz`;
+  };
+  sliderBrushTimerHz?.addEventListener('input', syncBrushTimerHz);
+  syncBrushTimerHz();
 
   const toggleAutoIterate = () => {
     if (autoIterate) {
@@ -472,13 +529,20 @@ async function boot() {
     else statusMode.textContent = `Mode: Consec${topo}`;
   };
 
+  const fmtRadiusQ = (q: number): string => (q < 10 ? `${q.toFixed(2)} q` : `${q.toFixed(1)} q`);
+  const syncBrushRadiusUI = () => {
+    const r = engine.getBrushRadius();
+    sliderRadius.value = String(Math.max(5, Math.min(1000, Math.round(r * 1000))));
+    if (valRadius) valRadius.textContent = fmtRadiusQ(engine.getBrushRadiusQ());
+  };
+
   const syncToolUI = () => {
     const cur = engine.getTool();
     brushSettings.hidden = cur !== ToolId.Brush;
     document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.tool) === cur);
     });
-    sliderRadius.value = String(Math.round(engine.getCursorRadius() * 1000));
+    syncBrushRadiusUI();
   };
 
   const syncStatsUI = () => {
@@ -868,6 +932,7 @@ async function boot() {
       }
       engine.pointerMove(x, y, dx, dy);
       if (tool === ToolId.Colorpicker) syncColorUI();
+      if (tool === ToolId.Camera) syncBrushRadiusUI();
       markDirty(tool !== ToolId.Camera);
     } else {
       engine.pointerMove(x, y, dx, dy);
@@ -895,7 +960,7 @@ async function boot() {
       e.preventDefault();
       // Browser deltaY < 0 means scroll up; Qt angleDelta.y > 0 means scroll up
       engine.wheel(-e.deltaY * 1.2);
-      sliderRadius.value = String(Math.round(engine.getCursorRadius() * 1000));
+      syncBrushRadiusUI();
       markDirty(false);
     },
     { passive: false }
@@ -942,6 +1007,7 @@ async function boot() {
 
   document.getElementById('btn-reset')?.addEventListener('click', () => {
     engine.resetView();
+    syncBrushRadiusUI();
     markDirty(false);
   });
 
@@ -956,39 +1022,55 @@ async function boot() {
     syncColorUI();
   });
 
-  sliderBlend.addEventListener('input', () => {
+  sliderBlend?.addEventListener('input', () => {
     currentBlending = Number(sliderBlend.value) / 1000.0;
     engine.setBlendDistTh(1.0 - currentBlending);
   });
 
-  const syncMixIntensity = () => {
-    const v = Number(sliderMix.value) / 1000.0;
-    valMix.textContent = v.toFixed(3);
-    engine.setMixIntensity(v);
-  };
-  sliderMix.addEventListener('input', syncMixIntensity);
-  syncMixIntensity();
+  if (sliderMix) {
+    const syncMixIntensity = () => {
+      const v = Number(sliderMix.value) / 1000.0;
+      if (valMix) valMix.textContent = v.toFixed(3);
+      engine.setMixIntensity(v);
+    };
+    sliderMix.addEventListener('input', syncMixIntensity);
+    syncMixIntensity();
+  }
 
-  const syncMixContour = () => {
-    const v = Number(sliderMixContour.value) / 1000.0;
-    valMixContour.textContent = v.toFixed(3);
-    engine.setMixContour(v);
-  };
-  sliderMixContour.addEventListener('input', syncMixContour);
-  syncMixContour();
+  if (sliderMixContour) {
+    const syncMixContour = () => {
+      const v = Number(sliderMixContour.value) / 1000.0;
+      if (valMixContour) valMixContour.textContent = v.toFixed(3);
+      engine.setMixContour(v);
+    };
+    sliderMixContour.addEventListener('input', syncMixContour);
+    syncMixContour();
+  }
 
-  const syncSmoothScale = () => {
-    const v = Number(sliderSmooth.value) / 1000.0;
-    valSmooth.textContent = v.toFixed(3);
-    engine.setSmoothScale(v);
-  };
-  sliderSmooth.addEventListener('input', syncSmoothScale);
-  syncSmoothScale();
+  if (sliderSmooth) {
+    const syncSmoothScale = () => {
+      const v = Number(sliderSmooth.value) / 1000.0;
+      if (valSmooth) valSmooth.textContent = v.toFixed(3);
+      engine.setSmoothScale(v);
+    };
+    sliderSmooth.addEventListener('input', syncSmoothScale);
+    syncSmoothScale();
+  }
 
   sliderRadius.addEventListener('input', () => {
     engine.setCursorRadius(Number(sliderRadius.value) / 1000.0);
+    syncBrushRadiusUI();
     markDirty(false);
   });
+  syncBrushRadiusUI();
+
+  const syncBrushStrength = () => {
+    const h = Math.max(0, Math.min(1, Number(sliderBrushStrength?.value ?? 250) / 1000.0));
+    if (valBrushStrength) valBrushStrength.textContent = h.toFixed(3);
+    engine.setBrushStrength(brushStrengthToGamma(h));
+  };
+  sliderBrushStrength?.addEventListener('input', syncBrushStrength);
+  syncBrushStrength();
 
   const actionMap: Record<string, number> = {
     blend: BrushAction.Blend,
@@ -1582,17 +1664,20 @@ async function boot() {
     const v = expEvQuantScale(Number(sliderEvQuant.value));
     valEvQuant.textContent = `${v.toFixed(2)}×`;
     engine.setEvQuantScale(v);
+    syncBrushRadiusUI();
   };
   sliderEvQuant.addEventListener('input', syncEvQuant);
   syncEvQuant();
 
-  const syncBlendLen = () => {
-    const v = expBlendLen(Number(sliderBlendLen.value));
-    valBlendLen.textContent = `${v.toFixed(1)} q`;
-    engine.setBlendLen(v);
-  };
-  sliderBlendLen.addEventListener('input', syncBlendLen);
-  syncBlendLen();
+  if (sliderBlendLen) {
+    const syncBlendLen = () => {
+      const v = expBlendLen(Number(sliderBlendLen.value));
+      if (valBlendLen) valBlendLen.textContent = `${v.toFixed(1)} q`;
+      engine.setBlendLen(v);
+    };
+    sliderBlendLen.addEventListener('input', syncBlendLen);
+    syncBlendLen();
+  }
 
   const syncMixGuard = () => {
     const mask = (cbMixGuardLen?.checked ? 1 : 0) | (cbMixGuardDe?.checked ? 2 : 0);
@@ -1798,6 +1883,7 @@ async function boot() {
     sliderLpTwist.value = String(settings.logPolarTwist);
     valLpTwist.textContent = String(settings.logPolarTwist);
     engine.setViewTiling(!isLp && settings.tileTorus, settings.tileN, settings.tileRhombus);
+    syncBrushRadiusUI();
   };
   btnProjPlanar.addEventListener('click', () => {
     settings.projection = 'planar';
@@ -1820,12 +1906,14 @@ async function boot() {
   cbTileRhombus.addEventListener('change', () => {
     settings.tileRhombus = cbTileRhombus.checked;
     engine.setViewTiling(settings.projection === 'planar' && settings.tileTorus, settings.tileN, settings.tileRhombus);
+    syncBrushRadiusUI();
     markDirty(false);
   });
   sliderTileN.addEventListener('input', () => {
     settings.tileN = Math.max(1, Math.min(16, Math.round(Number(sliderTileN.value)) || 1));
     valTileN.textContent = `${settings.tileN}×${settings.tileN}`;
     engine.setViewTiling(settings.projection === 'planar' && settings.tileTorus, settings.tileN, settings.tileRhombus);
+    syncBrushRadiusUI();
     markDirty(false);
   });
   sliderLpOctaves.addEventListener('input', () => {
@@ -2073,7 +2161,9 @@ async function boot() {
         smooth: roundNum(engine.getSmoothScale(), 4),
         rule: roundNum(engine.getRuleScale(), 4),
         diffuse: roundNum(engine.getDiffuseRate(), 4),
-        radius: roundNum(engine.getCursorRadius(), 4),
+        radius: roundNum(engine.getBrushRadius(), 4),
+        strength: roundNum(gammaToBrushStrength(engine.getBrushStrength()), 3),
+        timer_hz: brushTimerHz,
         norm_smooth: engine.getNormSmooth(),
         actions,
       },
@@ -2115,6 +2205,7 @@ async function boot() {
         delaunay_mode: delaunayModeToString(engine.getDelaunayMode()),
         save_frames: cbSaveFrames.checked,
         run_frames: getRunFramesLimit(),
+        automata_max_hz: automataMaxHz,
         png_size: pngSize.checkValidity() ? pngSize.valueAsNumber : 1080,
         contour_delta_e: roundNum(engine.getColorDistTh(), 4),
         merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
@@ -2228,31 +2319,31 @@ async function boot() {
       }
       if (typeof b.blend_q === 'number' && Number.isFinite(b.blend_q)) {
         const v = Math.max(0.5, Math.min(300, b.blend_q));
-        sliderBlendLen.value = String(invBlendLen(v));
-        valBlendLen.textContent = `${v.toFixed(1)} q`;
+        if (sliderBlendLen) sliderBlendLen.value = String(invBlendLen(v));
+        if (valBlendLen) valBlendLen.textContent = `${v.toFixed(1)} q`;
         engine.setBlendLen(v);
       }
       if (typeof b.blending === 'number' && Number.isFinite(b.blending)) {
         currentBlending = Math.max(0, Math.min(1, b.blending));
-        sliderBlend.value = String(Math.round(currentBlending * 1000));
+        if (sliderBlend) sliderBlend.value = String(Math.round(currentBlending * 1000));
         engine.setBlendDistTh(1.0 - currentBlending);
       }
       if (typeof b.mix === 'number' && Number.isFinite(b.mix)) {
         const v = Math.max(-1, Math.min(1, b.mix));
-        sliderMix.value = String(Math.round(v * 1000));
-        valMix.textContent = v.toFixed(3);
+        if (sliderMix) sliderMix.value = String(Math.round(v * 1000));
+        if (valMix) valMix.textContent = v.toFixed(3);
         engine.setMixIntensity(v);
       }
       if (typeof b.mix_contour === 'number' && Number.isFinite(b.mix_contour)) {
         const v = Math.max(-1, Math.min(1, b.mix_contour));
-        sliderMixContour.value = String(Math.round(v * 1000));
-        valMixContour.textContent = v.toFixed(3);
+        if (sliderMixContour) sliderMixContour.value = String(Math.round(v * 1000));
+        if (valMixContour) valMixContour.textContent = v.toFixed(3);
         engine.setMixContour(v);
       }
       if (typeof b.smooth === 'number' && Number.isFinite(b.smooth)) {
         const v = Math.max(0, Math.min(1, b.smooth));
-        sliderSmooth.value = String(Math.round(v * 1000));
-        valSmooth.textContent = v.toFixed(3);
+        if (sliderSmooth) sliderSmooth.value = String(Math.round(v * 1000));
+        if (valSmooth) valSmooth.textContent = v.toFixed(3);
         engine.setSmoothScale(v);
       }
       if (typeof b.rule === 'number' && Number.isFinite(b.rule)) {
@@ -2264,9 +2355,21 @@ async function boot() {
         engine.setDiffuseRate(v);
       }
       if (typeof b.radius === 'number' && Number.isFinite(b.radius)) {
-        const v = Math.max(0.01, Math.min(1.0, b.radius));
+        const v = Math.max(0.005, Math.min(1.0, b.radius));
         engine.setCursorRadius(v);
-        sliderRadius.value = String(Math.max(10, Math.min(600, Math.round(v * 1000))));
+        syncBrushRadiusUI();
+      }
+      if (typeof b.strength === 'number' && Number.isFinite(b.strength)) {
+        const h = Math.max(0, Math.min(1, b.strength));
+        if (sliderBrushStrength) sliderBrushStrength.value = String(Math.round(h * 1000));
+        if (valBrushStrength) valBrushStrength.textContent = h.toFixed(3);
+        engine.setBrushStrength(brushStrengthToGamma(h));
+      }
+      if (typeof b.timer_hz === 'number' && Number.isFinite(b.timer_hz)) {
+        const hz = Math.max(1, Math.min(60, Math.round(b.timer_hz)));
+        brushTimerHz = hz;
+        if (sliderBrushTimerHz) sliderBrushTimerHz.value = String(hz);
+        if (valBrushTimerHz) valBrushTimerHz.textContent = `${hz} Hz`;
       }
       if (typeof b.norm_smooth === 'boolean') {
         cbNormSmooth.checked = b.norm_smooth;
@@ -2475,6 +2578,12 @@ async function boot() {
       if (typeof t.run_frames === 'number' && Number.isFinite(t.run_frames) && t.run_frames >= 0) {
         inputRunFrames.value = String(Math.floor(t.run_frames));
         syncRunUI();
+      }
+      if (typeof t.automata_max_hz === 'number' && Number.isFinite(t.automata_max_hz) && t.automata_max_hz >= 0) {
+        const hz = t.automata_max_hz === 0 ? 0 : Math.max(1, Math.min(120, Math.round(t.automata_max_hz)));
+        automataMaxHz = hz;
+        if (sliderAutoMaxHz) sliderAutoMaxHz.value = String(hz === 0 ? 121 : hz);
+        if (valAutoMaxHz) valAutoMaxHz.textContent = hz === 0 ? 'Max' : `${hz} Hz`;
       }
       if (typeof t.contour_delta_e === 'number' && Number.isFinite(t.contour_delta_e)) {
         const v = Math.max(0, Math.min(260, t.contour_delta_e));
@@ -3123,6 +3232,7 @@ async function boot() {
     if (!pendingSaveFrame) {
       const btns = engine.getMouseButtons();
       if (engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return; // Pointer release restarts the loop.
+      lastAutoStepMs = performance.now();
       engine.automata();
       ++runStepsInRun;
       markDirty(true);
@@ -3156,7 +3266,8 @@ async function boot() {
   let lastTimerMs = 0;
   const tick = (now: number) => {
     const btns = engine.getMouseButtons();
-    if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
+    const timerIntervalMs = 1000 / Math.max(1, brushTimerHz);
+    if ((btns.left || btns.right) && now - lastTimerMs >= timerIntervalMs - 1.5) {
       lastTimerMs = now;
       if (engine.getTool() === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
         prepareBlendBufferIfNeeded();

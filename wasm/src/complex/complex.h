@@ -195,15 +195,18 @@ struct Complex {
     struct AutomataScope {
         bool active = false;
         Vec2 center;
+        double radius = 0.0;
         double radius_sq = 0.0;
+        double falloff_gamma = 0.0; // <= 0: flat 1.0; > 0: (1 - d/R)^falloff_gamma
         bool contains(Complex const& c, Node const* n) const;
+        double weight(Complex const& c, Node const* n) const;
     };
     AutomataScope automata_scope;
 
     void refract(int iter = 1);
     void refract_to_saturation();
     bool automata(double* phase_ms = nullptr);
-    bool automata_in_radius(Vec2 center, double radius);
+    bool automata_in_radius(Vec2 center, double radius, double falloff_gamma = 0.0);
 
     // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
     bool half_edge_line(Edge const* e) const; // d_ae > color_dist_th

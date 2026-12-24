@@ -531,7 +531,33 @@ double femton_get_cursor_radius() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_cursor_radius(double r) {
-    if (mousetool) mousetool->radius = r;
+    if (r < 0.005) r = 0.005;
+    if (r > 1.0) r = 1.0;
+    brush.radius = r;
+    if (mousetool == &brush) mousetool->radius = r;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_brush_radius() {
+    return brush.radius;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_brush_radius_q() {
+    if (!com || !view || com->ev_quant <= 1e-12) return 0.0;
+    return view->brush_can_r(brush.radius) / com->ev_quant;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_brush_strength(double gamma) {
+    if (gamma < 0.0) gamma = 0.0;
+    if (gamma > 10.0) gamma = 10.0;
+    brush.strength_gamma = gamma;
+}
+
+EMSCRIPTEN_KEEPALIVE
+double femton_get_brush_strength() {
+    return brush.strength_gamma;
 }
 
 EMSCRIPTEN_KEEPALIVE

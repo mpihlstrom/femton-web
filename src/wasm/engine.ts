@@ -91,6 +91,10 @@ interface FemtonWasmModule {
   _femton_get_reverse_flow(): number;
   _femton_get_cursor_radius(): number;
   _femton_set_cursor_radius(r: number): void;
+  _femton_get_brush_radius(): number;
+  _femton_get_brush_radius_q(): number;
+  _femton_set_brush_strength(logGamma: number): void;
+  _femton_get_brush_strength(): number;
 
   _femton_set_brush_color(r: number, g: number, b: number, a: number): void;
   _femton_random_brush_color(): void;
@@ -441,6 +445,22 @@ export class FemtonEngine {
 
   setCursorRadius(r: number): void {
     this.mod._femton_set_cursor_radius(r);
+  }
+
+  getBrushRadius(): number {
+    return this.mod._femton_get_brush_radius();
+  }
+
+  getBrushRadiusQ(): number {
+    return this.mod._femton_get_brush_radius_q();
+  }
+
+  setBrushStrength(logGamma: number): void {
+    this.mod._femton_set_brush_strength(logGamma);
+  }
+
+  getBrushStrength(): number {
+    return this.mod._femton_get_brush_strength();
   }
 
   setBrushColor(r: number, g: number, b: number, a = 1): void {

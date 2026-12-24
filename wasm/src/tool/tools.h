@@ -30,6 +30,10 @@ struct Brush : Tool {
     double mix_contour = 0.365;  // [0, 1]: when e is a contour, also blend e->c toward e->nxt->c
     double smooth_scale = 0.12;  // scale factor [0, 1] for unnormalized mean contour-vector smoothing
     double rule_scale = 0.90;    // displacement scale factor for chaos flow rule brush
+    double strength_gamma = 1.0; // gamma exponent in [0, 10]: w(u) = (1 - u)^gamma (0 = flat 1x, 1 = linear)
+
+    double falloff_gamma() const;
+    double falloff_weight(double u) const;
 
     enum Actions {
         Drop = 1<<1,

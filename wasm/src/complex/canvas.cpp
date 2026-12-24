@@ -1556,6 +1556,9 @@ void Complex::automata_contour_bfs(AutomataProfile& profile) {
             v_raw = v0 * v0_gain - v3;
         }
         Vec2 v = v_raw * (step_damp * automata_scale);
+        if (automata_scope.active) {
+            v *= automata_scope.weight(*this, n);
+        }
         Vec2i target = (Vec2(n->cp) + v).round();
         if (target != n->cp) {
             moves.emplace_back(n,  target);
@@ -1981,7 +1984,11 @@ void Complex::automata_boids(AutomataProfile& profile) {
 
     for (auto const& rm : raw_moves) {
         Node* n = rm.first;
-        Vec2i target = (Vec2(n->cp) + (rm.second - mean_disp)).round();
+        Vec2 disp = rm.second - mean_disp;
+        if (automata_scope.active) {
+            disp *= automata_scope.weight(*this, n);
+        }
+        Vec2i target = (Vec2(n->cp) + disp).round();
         if (target != n->cp) {
             moves.emplace_back(n, target);
         }
@@ -3477,6 +3484,9 @@ void Complex::apply_radial_push() {
             dv = Vec2((x / r) * step, (y / r) * step);
         }
 
+        if (automata_scope.active) {
+            dv *= automata_scope.weight(*this, n);
+        }
         Vec2i target = (Vec2(n->cp) + dv).round();
         if (target != n->cp) {
             moves.emplace_back(n, target);
@@ -3624,18 +3634,37 @@ bool Complex::AutomataScope::contains(Complex const& c, Node const* n) const {
     return (dx * dx + dy * dy) <= radius_sq;
 }
 
-bool Complex::automata_in_radius(Vec2 center, double radius) {
+double Complex::AutomataScope::weight(Complex const& c, Node const* n) const {
+    if (!active) return 1.0;
+    if (!n || n->invalid() || radius <= 0.0) return 0.0;
+    double dx = (double)n->cp.x - center.x;
+    double dy = (double)n->cp.y - center.y;
+    if (c.torus_mode) {
+        if (c.period_x > 0) dx -= std::round(dx / (double)c.period_x) * (double)c.period_x;
+        if (c.period_y > 0) dy -= std::round(dy / (double)c.period_y) * (double)c.period_y;
+    }
+    double d2 = dx * dx + dy * dy;
+    if (d2 >= radius_sq) return 0.0;
+    if (falloff_gamma <= 0.0) return 1.0;
+    double t = 1.0 - std::sqrt(d2) / radius;
+    if (t <= 0.0) return 0.0;
+    return std::pow(t, falloff_gamma);
+}
+
+bool Complex::automata_in_radius(Vec2 center, double radius, double falloff_gamma) {
     if (radius <= 0.0) return false;
     struct ScopeGuard {
         AutomataScope& s;
         AutomataScope prev;
-        ScopeGuard(AutomataScope& s_, Vec2 c, double r) : s(s_), prev(s_) {
+        ScopeGuard(AutomataScope& s_, Vec2 c, double r, double g) : s(s_), prev(s_) {
             s.active = true;
             s.center = c;
+            s.radius = r;
             s.radius_sq = r * r;
+            s.falloff_gamma = g;
         }
         ~ScopeGuard() { s = prev; }
-    } guard(automata_scope, center, radius);
+    } guard(automata_scope, center, radius, falloff_gamma);
     return automata();
 }
 

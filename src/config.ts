@@ -25,6 +25,8 @@ export interface FemtonConfig {
     rule?: number;
     diffuse?: number;
     radius?: number;
+    strength?: number;
+    timer_hz?: number;
     norm_smooth?: boolean;
     actions?: Partial<Record<BrushActionName, boolean>>;
   };
@@ -69,6 +71,7 @@ export interface FemtonConfig {
     delaunay_mode?: 'unconstrained' | 'constrained' | 'none';
     save_frames?: boolean;
     run_frames?: number;
+    automata_max_hz?: number;
     png_size?: number;
     contour_delta_e?: number;
     merge_delta_e?: number;
@@ -375,6 +378,25 @@ export function fmtTorusColorStd(v: number): string {
   if (v < 0.1) return v.toFixed(4);
   if (v < 1.0) return v.toFixed(3);
   return v.toFixed(2);
+}
+
+// Brush radial strength h in [0, 1] (mirrored log-spaced gamma in [10, 0]):
+// h = 0.000 -> gamma = 10.0 (narrowest), h = 0.250 -> gamma = 1.0 (linear), h = 1.000 -> gamma = 0.0 (flat 1x everywhere)
+export function brushStrengthToGamma(h: number): number {
+  if (!Number.isFinite(h)) return 1.0;
+  const clamped = Math.max(0.0, Math.min(1.0, h));
+  const invSlider = Math.round((1.0 - clamped) * 1000);
+  if (invSlider <= 0) return 0.0;
+  const u = (invSlider - 1) / 999.0;
+  return 0.001 * Math.pow(10000.0, u);
+}
+
+export function gammaToBrushStrength(gamma: number): number {
+  if (!Number.isFinite(gamma) || gamma <= 0) return 1.0;
+  const clamped = Math.max(0.001, Math.min(10.0, gamma));
+  const u = Math.log(clamped / 0.001) / Math.log(10000.0);
+  const invSlider = Math.max(1, Math.min(1000, Math.round(1 + u * 999)));
+  return (1000 - invSlider) / 1000.0;
 }
 
 // --- Enum / string conversions ---

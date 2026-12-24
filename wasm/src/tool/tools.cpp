@@ -152,10 +152,22 @@ void Brush::treat_canvas()
     request_redraw();
 }
 
+double Brush::falloff_gamma() const {
+    return std::max(0.0, std::min(10.0, strength_gamma));
+}
+
+double Brush::falloff_weight(double u) const {
+    if (u <= 0.0) return 1.0;
+    if (u >= 1.0) return 0.0;
+    double g = falloff_gamma();
+    if (g <= 0.0) return 1.0;
+    return std::pow(1.0 - u, g);
+}
+
 void Brush::wheel_rot(double delta) {
     radius *= pow(1.0005, delta);
     if (radius < 0.005) radius = 0.005;
-    if (radius > 1.5) radius = 1.5;
+    if (radius > 1.0) radius = 1.0;
     request_redraw();
 }
 
@@ -306,9 +318,9 @@ void Brush::rub(Vec2 scr_v)
         if (n->invalid() || n->type_() != Node::Floating) continue;
         Vec2 d = brush_torus_delta(mp_can, n->p());
         double diff = d.length();
-        double r = diff / r_can;
-        if (r < 1.0) {
-            Vec2 v = base_v * exp(-r * 0.25);
+        double u = diff / r_can;
+        if (u < 1.0) {
+            Vec2 v = base_v * falloff_weight(u);
             if (perturb) {
                 double ang = M_PI * rand_pn1() * pert_intensity;
                 double len = 1.0 + rand_pn1() * 0.1;
@@ -342,9 +354,10 @@ void Brush::push()
         Vec2 v = brush_torus_delta(m, n->p());
         double vl = v.l2();
         if (vl < r && vl > 1e-6) {
+            double w = falloff_weight(vl / r);
             Vec2 dir = left
-                ? (v.unit() * (r - vl) * intensity)
-                : (v * -intensity);
+                ? (v.unit() * (r * intensity * w))
+                : (v * (-intensity * w));
             Vec2i target = (n->p() + dir).round();
             if (target != n->cp) {
                 moves.emplace_back(n, target);
@@ -360,7 +373,7 @@ void Brush::rule()
     Vec2 m = view->brush_can_p(cursor);
     double r = view->brush_can_r(radius);
     if (r <= 1e-6) return;
-    com->automata_in_radius(m, r);
+    com->automata_in_radius(m, r, falloff_gamma());
 }
 
 void Brush::split_line(Vec2 scr_v)
@@ -510,13 +523,16 @@ void Brush::smooth() {
     double scale = std::max(0.0, std::min(1.0, smooth_scale));
     if (scale <= 0.0) return;
 
-    double canvas_radius = view->uni_can_s(radius);
-    Vec2 cur_can = view->scr_can_p(cursor);
+    double canvas_radius = view->brush_can_r(radius);
+    if (canvas_radius <= 1e-6) return;
+    Vec2 cur_can = view->brush_can_p(cursor);
 
+    std::vector<std::pair<Node*, Vec2i>> moves;
     for (auto n : com->ns) {
-        if (n->type == Node::Corner || n->type == Node::Padding)
+        if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
             continue;
-        if ((cur_can - Vec2(n->cp)).length() >= canvas_radius)
+        double dist = brush_torus_delta(cur_can, n->p()).length();
+        if (dist >= canvas_radius)
             continue;
 
         Vec2 v;
@@ -527,17 +543,20 @@ void Brush::smooth() {
                 continue;
             if (!e->line())
                 continue;
-            v += e->v();
+            v += Vec2(com->edge_vec_i(e));
             ++count;
         }
         if (count <= 0)
             continue;
 
-        v = (v / (double)count) * scale;
-        com->move(*n, (Vec2(n->cp) + v).round());
+        v = (v / (double)count) * (scale * falloff_weight(dist / canvas_radius));
+        Vec2i target = (Vec2(n->cp) + v).round();
+        if (target != n->cp) {
+            moves.emplace_back(n, target);
+        }
     }
 
-    com->move_nodes();
+    dispatch_brush_moves(moves);
 }
 
 void Colorpicker::left_down(Vec2 p_scr) {
