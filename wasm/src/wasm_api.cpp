@@ -626,6 +626,14 @@ void femton_timer_tick() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_view_tiling(int tile_torus, int tile_n, int tile_rhombus) {
+    if (!view) return;
+    view->tile_torus = (tile_torus != 0);
+    view->tile_n = (tile_n < 1) ? 1 : (tile_n > 16 ? 16 : tile_n);
+    view->tile_rhombus = (tile_rhombus != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_get_cursor_uni(float* out2) {
     Vec2 u = view->scr_uni_p(cursor);
     out2[0] = (float)u.x;

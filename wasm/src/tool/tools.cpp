@@ -1,6 +1,79 @@
 #include "globals.h"
-#include <math.h>
+#include <cmath>
 #include <algorithm>
+#include <vector>
+
+namespace {
+
+inline Vec2 brush_torus_delta(Vec2 const& from, Vec2 const& to) {
+    Vec2 d = to - from;
+    if (com && com->torus_mode) {
+        if (com->period_x > 0) {
+            double px = (double)com->period_x;
+            d.x -= std::round(d.x / px) * px;
+        }
+        if (com->period_y > 0) {
+            double py = (double)com->period_y;
+            d.y -= std::round(d.y / py) * py;
+        }
+    }
+    return d;
+}
+
+void dispatch_brush_moves(std::vector<std::pair<Node*, Vec2i>> const& moves) {
+    if (moves.empty() || !com) return;
+    if (com->move_mode == Complex::Consec) {
+        for (auto const& mv : moves) {
+            if (mv.first && !mv.first->invalid()) {
+                com->move_consec(*mv.first, mv.second);
+            }
+        }
+    } else {
+        for (auto const& mv : moves) {
+            if (mv.first && !mv.first->invalid()) {
+                com->move(*mv.first, mv.second);
+            }
+        }
+        com->move_nodes();
+    }
+}
+
+void treat_brush_region(Vec2 const& center, double r_can) {
+    if (!com) return;
+    Complex::AutomataScope prev = com->automata_scope;
+    com->automata_scope.active = true;
+    com->automata_scope.center = center;
+    com->automata_scope.radius_sq = r_can * r_can;
+
+    com->color_to_line();
+    if (com->do_decimate) {
+        for (auto it = com->nodes.begin(); it != com->nodes.end(); ++it) {
+            Node* n = *it;
+            if (n->invalid()) continue;
+            if (!com->automata_scope.contains(*com, n)) continue;
+            com->minlengthmerge(*n);
+            com->decimate(*n);
+        }
+        com->color_to_line();
+    }
+    if (com->do_refracture) {
+        for (auto it = com->nodes.begin(); it != com->nodes.end(); ++it) {
+            Node* n = *it;
+            if (n->invalid()) continue;
+            if (!com->automata_scope.contains(*com, n)) continue;
+            com->refracture(*n);
+        }
+        com->color_to_line();
+    }
+    if (com->delaunay_mode != 2) {
+        com->delaunify_in_scope(com->delaunay_mode == 1);
+        com->color_to_line();
+    }
+    com->waste();
+    com->automata_scope = prev;
+}
+
+} // namespace
 
 void Brush::left_down(Vec2 rel) {
     if (actions & Drop) {
@@ -8,6 +81,7 @@ void Brush::left_down(Vec2 rel) {
         treat_canvas();
     }
     if (actions & Split_line) split_line(rel);
+    action();
     request_redraw();
 }
 
@@ -27,16 +101,37 @@ void Brush::action(Vec2 const* scr_v)
     if (actions & Contrast) change_contrast();
     if (actions & Blur) change_blur();
 
-    if (actions & Push) push();
-    if (actions & Rule) rule();
-    if (actions & Smooth) smooth();
+    bool did_kin = false;
+    if (actions & Push) {
+        push();
+        did_kin = true;
+    }
 
     perturb = right;
-    if (scr_v != nullptr && (actions & Rub)) rub(*scr_v);
+    if (scr_v != nullptr && (actions & Rub)) {
+        rub(*scr_v);
+        did_kin = true;
+    }
 
-    split_line(scr_v == nullptr ? Vec2() : *scr_v);
+    if (actions & Smooth) {
+        smooth();
+        did_kin = true;
+    }
 
-    treat_canvas();
+    if (actions & Split_line) {
+        split_line(scr_v == nullptr ? Vec2() : *scr_v);
+        did_kin = true;
+    }
+
+    if (actions & Rule) {
+        rule();
+        request_redraw();
+    } else if (did_kin) {
+        treat_brush_region(view->brush_can_p(cursor), view->brush_can_r(radius));
+        request_redraw();
+    } else if (actions & (Blend | Mix | Contrast | Blur)) {
+        treat_canvas();
+    }
 }
 
 void Brush::motion(Vec2 v_scr)
@@ -49,8 +144,10 @@ void Brush::motion(Vec2 v_scr)
 void Brush::treat_canvas()
 {
     com->color_to_line();
-    com->delaunify();
-    com->purge();
+    if (com->delaunay_mode != 2) {
+        com->delaunify(com->delaunay_mode == 1);
+    }
+    com->waste();
     com->color_to_line();
     request_redraw();
 }
@@ -197,102 +294,73 @@ void Brush::mix()
 
 void Brush::rub(Vec2 scr_v)
 {
-    auto mp_can = view->scr_can_p(cursor);
-    auto r_can = view->uni_can_s(radius);
+    Vec2 mp_can = view->brush_can_p(cursor);
+    double r_can = view->brush_can_r(radius);
+    if (r_can <= 1e-6) return;
+    Vec2 base_v = view->brush_can_v(scr_v);
+    if (base_v.dot() <= 1e-12) return;
     double pert_intensity = 0.15;
 
+    std::vector<std::pair<Node*, Vec2i>> moves;
     for (auto n : com->ns) {
-        if (n->type_() != Node::Floating) continue;
-        auto diff = (n->p() - mp_can).length();
+        if (n->invalid() || n->type_() != Node::Floating) continue;
+        Vec2 d = brush_torus_delta(mp_can, n->p());
+        double diff = d.length();
         double r = diff / r_can;
         if (r < 1.0) {
-            auto v = view->scr_can_v(scr_v) * exp(-r * 0.25);
+            Vec2 v = base_v * exp(-r * 0.25);
             if (perturb) {
                 double ang = M_PI * rand_pn1() * pert_intensity;
                 double len = 1.0 + rand_pn1() * 0.1;
                 v = v.scalerotate(Vec2(cos(ang), sin(ang)) * len);
             }
-            auto newpos = (n->p() + v).round();
-            double q = (newpos - mp_can).l2() / r_can;
+            Vec2 d_new = d + v;
+            double q = d_new.l2() / r_can;
             if (q > 1.0) {
-                newpos = mp_can + (newpos - mp_can) / q;
+                d_new = d_new / q;
             }
-            com->move(*n, newpos);
+            Vec2i target = (n->p() + (d_new - d)).round();
+            if (target != n->cp) {
+                moves.emplace_back(n, target);
+            }
         }
     }
 
-    com->move_nodes();
+    dispatch_brush_moves(moves);
 }
 
 void Brush::push()
 {
     const double intensity = 0.1;
-    auto m = view->scr_can_p(cursor);
-    auto r = view->uni_can_s(radius);
+    Vec2 m = view->brush_can_p(cursor);
+    double r = view->brush_can_r(radius);
+    if (r <= 1e-6) return;
 
+    std::vector<std::pair<Node*, Vec2i>> moves;
     for (auto n : com->ns) {
-        Vec2 v(n->p() - m);
+        if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding) continue;
+        Vec2 v = brush_torus_delta(m, n->p());
         double vl = v.l2();
         if (vl < r && vl > 1e-6) {
-            double fringe_dist = r - vl;
-            Vec2 dir;
-            if (left) {
-                dir = v.unit() * fringe_dist * intensity;
-                com->move(*n, (n->p() + dir).round());
-            } else {
-                dir = v * -intensity;
-                com->move(*n, (n->p() + dir).round());
+            Vec2 dir = left
+                ? (v.unit() * (r - vl) * intensity)
+                : (v * -intensity);
+            Vec2i target = (n->p() + dir).round();
+            if (target != n->cp) {
+                moves.emplace_back(n, target);
             }
         }
     }
 
-    com->move_nodes();
+    dispatch_brush_moves(moves);
 }
 
 void Brush::rule()
 {
-    double scale = std::max(0.0, rule_scale);
-    if (scale <= 0.0) return;
-
-    auto m = view->scr_can_p(cursor);
-    auto r = view->uni_can_s(radius);
-    double dir_sign = (right && !left) ? -1.0 : 1.0;
-
-    // Chaos flow operating on Tri::color under the hood while rendering & mesh ops use Edge::c.
-    for (auto n : com->ns) {
-        if (n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
-            continue;
-        if ((n->p() - m).l2() >= r)
-            continue;
-
-        Vec2 v;
-        int count = 0;
-        for (auto e : *n) {
-            if (epadding(e) || jpadding(e))
-                continue;
-
-            Tri* t_hi = com->reverse_flow ? e->t : e->j->t;
-            Tri* t_lo = com->reverse_flow ? e->j->t : e->t;
-            if (t_hi->color.intensity() - t_lo->color.intensity() > 0.0) {
-                v += Vec2(e->nxt->n->cp - e->n->cp);
-                ++count;
-            } else {
-                t_hi->color += (t_lo->color - t_hi->color) * com->diffuse_rate;
-            }
-        }
-        if (count < 1)
-            continue;
-
-        if (!com->norm_smooth) {
-            v /= (double)count;
-            com->move(*n, (Vec2(n->cp) + v * (scale * dir_sign)).round());
-        } else if (v.l2() > 1e-12) {
-            v.norm();
-            com->move(*n, (Vec2(n->cp) + v * (scale * 20.0 * dir_sign)).round());
-        }
-    }
-
-    com->move_nodes();
+    Vec2 m = view->brush_can_p(cursor);
+    double r = view->brush_can_r(radius);
+    if (r <= 1e-6) return;
+    com->automata_in_radius(m, r);
 }
 
 void Brush::split_line(Vec2 scr_v)

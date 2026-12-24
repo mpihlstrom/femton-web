@@ -1,7 +1,7 @@
 {
   "load": "khalimsky_torus",
   "brush": {
-    "tool": "camera",
+    "tool": "brush",
     "color": "#103c37",
     "blend_q": 29.297,
     "blending": 1,
@@ -10,18 +10,18 @@
     "smooth": 0.12,
     "rule": 0.9,
     "diffuse": 0.35,
-    "radius": 0.01,
+    "radius": 0.23,
     "norm_smooth": false,
     "actions": {
       "blend": false,
-      "mix": true,
+      "mix": false,
       "drop": false,
       "rub": true,
       "push": false,
       "timer": true,
       "contrast": false,
       "blur": false,
-      "smooth": true,
+      "smooth": false,
       "rule": false
     }
   },

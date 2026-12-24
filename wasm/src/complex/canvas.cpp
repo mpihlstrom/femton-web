@@ -750,6 +750,7 @@ void Complex::split_normal_creases() {
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
 
         Edge* stack_star[32];
         heap_star.clear();
@@ -1431,6 +1432,7 @@ void Complex::automata_contour_bfs() {
     for (int u = 0; u < N; ++u) {
         Node* n = line_nodes[u];
         if (n->invalid() || n->type != Node::Floating) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
         int a_beg = adj_head[u];
         int a_end = adj_head[u + 1];
         int deg = a_end - a_beg;
@@ -1720,6 +1722,7 @@ void Complex::automata_boids() {
     for (int u = 0; u < N; ++u) {
         Node* n = all_nodes[u];
         if (n->invalid() || n->type != Node::Floating) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
 
         Vec2 p = n->p();
         Vec2 v_cur = cur_vel[u];
@@ -2106,6 +2109,7 @@ void Complex::apply_line_color_rule() {
 
         for (Node* n : orig_nodes) {
             if (n->invalid()) continue;
+            if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
 
             classify_star(n, has_nonline);
 
@@ -2178,6 +2182,7 @@ void Complex::apply_line_color_rule() {
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
 
         classify_star(n, has_nonline);
 
@@ -2305,6 +2310,7 @@ void Complex::apply_harmonic_star_color_rule() {
         static std::vector<Edge*> line_edges;
         for (Node* n : orig_nodes) {
             if (n->invalid()) continue;
+            if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
             line_edges.clear();
             for (auto e : *n) {
                 if (!e->t || e->t->invalid() || !e->j || epadding(e) || jpadding(e)) continue;
@@ -2623,6 +2629,7 @@ void Complex::apply_harmonic_star_color_rule() {
 
     for (Node* n : orig_nodes) {
         if (n->invalid()) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
 
         Edge* stack_star[32];
         heap_star.clear();
@@ -3482,6 +3489,7 @@ void Complex::apply_radial_push() {
 
     for (auto n : ns) {
         if (n->invalid() || n->type != Node::Floating) continue;
+        if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
         double x = (double)n->cp.x;
         double y = (double)n->cp.y;
         double v = std::max(-1.0, std::min(1.0, y / cy));
@@ -3575,7 +3583,7 @@ bool Complex::automata()
     if (automata_radial_push != 0.0) {
         apply_radial_push();
     }
-    if (torus_mode && (automata_drift_x != 0.0 || automata_drift_y != 0.0)) {
+    if (!automata_scope.active && torus_mode && (automata_drift_x != 0.0 || automata_drift_y != 0.0)) {
         apply_torus_drift();
     }
     color_to_line();
@@ -3595,6 +3603,7 @@ bool Complex::automata()
         for (auto it = nodes.begin(); it != nodes.end(); ++it) {
             Node* n = *it;
             if (n->invalid()) continue;
+            if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
             minlengthmerge(*n);
             decimate(*n);
         }
@@ -3604,7 +3613,9 @@ bool Complex::automata()
     if (do_refracture) {
         for (auto it = nodes.begin(); it != nodes.end(); ++it) {
             Node* n = *it;
-            if (!n->invalid()) refracture(*n);
+            if (n->invalid()) continue;
+            if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
+            refracture(*n);
         }
         color_to_line();
     }
@@ -3615,17 +3626,48 @@ bool Complex::automata()
     }
 
     if (delaunay_mode != 2) {
-        delaunify(delaunay_mode == 1);
+        if (automata_scope.active) {
+            delaunify_in_scope(delaunay_mode == 1);
+        } else {
+            delaunify(delaunay_mode == 1);
+        }
         color_to_line();
     }
 
-    if (do_sederberg) {
+    if (do_sederberg && !automata_scope.active) {
         lawson_simple(false);
         color_to_line();
     }
 
     waste();
     return true;
+}
+
+bool Complex::AutomataScope::contains(Complex const& c, Node const* n) const {
+    if (!active) return true;
+    if (!n || n->invalid()) return false;
+    double dx = (double)n->cp.x - center.x;
+    double dy = (double)n->cp.y - center.y;
+    if (c.torus_mode) {
+        if (c.period_x > 0) dx -= std::round(dx / (double)c.period_x) * (double)c.period_x;
+        if (c.period_y > 0) dy -= std::round(dy / (double)c.period_y) * (double)c.period_y;
+    }
+    return (dx * dx + dy * dy) <= radius_sq;
+}
+
+bool Complex::automata_in_radius(Vec2 center, double radius) {
+    if (radius <= 0.0) return false;
+    struct ScopeGuard {
+        AutomataScope& s;
+        AutomataScope prev;
+        ScopeGuard(AutomataScope& s_, Vec2 c, double r) : s(s_), prev(s_) {
+            s.active = true;
+            s.center = c;
+            s.radius_sq = r * r;
+        }
+        ~ScopeGuard() { s = prev; }
+    } guard(automata_scope, center, radius);
+    return automata();
 }
 
 /*Delaunay stuff*/
@@ -3674,6 +3716,28 @@ void Complex::delaunify(bool constrained) {
             f |= flip_delaunay(&t->c, constrained);
         }
     } while(f && ++iter < 1000);
+}
+
+void Complex::delaunify_in_scope(bool constrained) {
+    if (!automata_scope.active) {
+        delaunify(constrained);
+        return;
+    }
+    bool f;
+    int iter = 0;
+    do {
+        f = false;
+        for (auto t : ts) {
+            if (!automata_scope.contains(*this, t->a.n) &&
+                !automata_scope.contains(*this, t->b.n) &&
+                !automata_scope.contains(*this, t->c.n)) {
+                continue;
+            }
+            f |= flip_delaunay(&t->a, constrained);
+            f |= flip_delaunay(&t->b, constrained);
+            f |= flip_delaunay(&t->c, constrained);
+        }
+    } while (f && ++iter < 200);
 }
 
 

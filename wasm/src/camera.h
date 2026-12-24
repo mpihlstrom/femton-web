@@ -52,6 +52,11 @@ struct Camera {
     Vec2 scr_uni_p(Vec2 p);
     Vec2 scr_can_p(Vec2 p);
 
+    // Projection-aware brush transforms (handles viewport aspect ratio, square tiling, and 45 deg rhombus tiling)
+    Vec2 brush_can_p(Vec2 p);
+    Vec2 brush_can_v(Vec2 v);
+    double brush_can_r(double s);
+
     Vec2 can_scr_p(Vec2 p);
 
     double zoom() const { return zrotzoom.length(); }
@@ -59,6 +64,10 @@ struct Camera {
 
     Vec2 zrotzoom;
     Vec2 pos;
+
+    bool tile_torus = false;
+    int tile_n = 1;
+    bool tile_rhombus = false;
 };
 
 

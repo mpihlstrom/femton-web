@@ -106,6 +106,7 @@ interface FemtonWasmModule {
   _femton_wheel(delta: number): void;
   _femton_timer_tick(): void;
 
+  _femton_set_view_tiling(tileTorus: number, tileN: number, tileRhombus: number): void;
   _femton_get_cursor_uni(outPtr: number): void;
   _femton_get_mouse_buttons(): number;
   _femton_get_selected_id(): number;
@@ -488,6 +489,10 @@ export class FemtonEngine {
 
   timerTick(): void {
     this.mod._femton_timer_tick();
+  }
+
+  setViewTiling(tileTorus: boolean, tileN: number, tileRhombus: boolean): void {
+    this.mod._femton_set_view_tiling(tileTorus ? 1 : 0, tileN, tileRhombus ? 1 : 0);
   }
 
   getCursorUni(): [number, number] {

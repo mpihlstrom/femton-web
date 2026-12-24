@@ -190,9 +190,18 @@ struct Complex {
     Core::Result move_consec(Node& n, Vec2i p);
     void move_nodes_consec();
 
+    struct AutomataScope {
+        bool active = false;
+        Vec2 center;
+        double radius_sq = 0.0;
+        bool contains(Complex const& c, Node const* n) const;
+    };
+    AutomataScope automata_scope;
+
     void refract(int iter = 1);
     void refract_to_saturation();
     bool automata();
+    bool automata_in_radius(Vec2 center, double radius);
 
     // Half-edge Edge::c chaos flow + process() pipeline (Tri::color only in edger_flat / Brush::rule)
     bool half_edge_line(Edge const* e) const; // d_ae > color_dist_th
@@ -241,6 +250,7 @@ struct Complex {
 
 	void delaunay(Node& n);
     void delaunify(bool constrained = true);
+    void delaunify_in_scope(bool constrained = true);
 	void unconstr_delaunify();
     void color_to_line();
 

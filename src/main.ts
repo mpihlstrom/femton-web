@@ -1782,6 +1782,7 @@ async function boot() {
     valLpRings.textContent = `${settings.logPolarRings.toFixed(2)}×`;
     sliderLpTwist.value = String(settings.logPolarTwist);
     valLpTwist.textContent = String(settings.logPolarTwist);
+    engine.setViewTiling(!isLp && settings.tileTorus, settings.tileN, settings.tileRhombus);
   };
   btnProjPlanar.addEventListener('click', () => {
     settings.projection = 'planar';
@@ -1803,11 +1804,13 @@ async function boot() {
   });
   cbTileRhombus.addEventListener('change', () => {
     settings.tileRhombus = cbTileRhombus.checked;
+    engine.setViewTiling(settings.projection === 'planar' && settings.tileTorus, settings.tileN, settings.tileRhombus);
     markDirty(false);
   });
   sliderTileN.addEventListener('input', () => {
     settings.tileN = Math.max(1, Math.min(16, Math.round(Number(sliderTileN.value)) || 1));
     valTileN.textContent = `${settings.tileN}×${settings.tileN}`;
+    engine.setViewTiling(settings.projection === 'planar' && settings.tileTorus, settings.tileN, settings.tileRhombus);
     markDirty(false);
   });
   sliderLpOctaves.addEventListener('input', () => {
@@ -3128,12 +3131,34 @@ async function boot() {
     stepping = true;
     try {
       const btns = engine.getMouseButtons();
+      const activeTool = engine.getTool();
       if ((btns.left || btns.right) && now - lastTimerMs >= 33) {
         lastTimerMs = now;
-        if (engine.getTool() === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
+        if (activeTool === ToolId.Brush && (engine.getBrushActions() & BrushAction.Timer)) {
           prepareBlendBufferIfNeeded();
           engine.timerTick();
           markDirty(true);
+        }
+      }
+
+      const pincersDragging = activeTool === ToolId.Pincers && (btns.left || btns.right);
+      if (
+        autoIterate &&
+        !savingFrame &&
+        !pendingSaveFrame &&
+        !pincersDragging &&
+        (fromBg || now - lastAutoMs >= 16)
+      ) {
+        lastAutoMs = now;
+        engine.automata();
+        runStepsInRun++;
+        markDirty(true);
+        if (cbSaveFrames.checked) {
+          pendingSaveFrame = true;
+        } else if (runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
+          pauseRun(`Paused at ${runStepsInRun} frames`);
+        } else {
+          syncRunUI();
         }
       }
 
@@ -3160,27 +3185,6 @@ async function boot() {
               scheduleBgPump();
             }
           });
-        }
-      } else if (
-        autoIterate &&
-        !savingFrame &&
-        !pendingSaveFrame &&
-        !btns.left &&
-        !btns.right &&
-        (fromBg || now - lastAutoMs >= 16)
-      ) {
-        lastAutoMs = now;
-        engine.automata();
-        runStepsInRun++;
-        markDirty(true);
-        if (cbSaveFrames.checked) {
-          pendingSaveFrame = true;
-        } else {
-          if (runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
-            pauseRun(`Paused at ${runStepsInRun} frames`);
-          } else {
-            syncRunUI();
-          }
         }
       }
     } finally {
