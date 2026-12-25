@@ -22,6 +22,10 @@ export const ToolId = {
 
 export type ToolIdValue = (typeof ToolId)[keyof typeof ToolId];
 
+// Col::ColorMetric order in the WASM API.
+export const colorMetrics = ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb'] as const;
+export type ColorMetric = (typeof colorMetrics)[number];
+
 export const MoveMode = {
   Concur: 0,
   Consec: 2,
@@ -121,6 +125,7 @@ interface FemtonWasmModule {
   _femton_automata(): void;
   _femton_process(): void;
   _femton_set_process_flags(refracture: number, decimate: number, sederberg: number, colorMix: number): void;
+  _femton_set_fast_automata(enabled: number): void;
   _femton_set_delaunay_mode(mode: number): void;
   _femton_get_delaunay_mode(): number;
   _femton_get_iteration_count(): number;
@@ -164,6 +169,8 @@ interface FemtonWasmModule {
   _femton_get_harmonic_color(): number;
   _femton_set_color_space(space: number): void;
   _femton_get_color_space(): number;
+  _femton_set_color_metric(metric: number): void;
+  _femton_get_color_metric(): number;
   _femton_set_sphere_walk(v: number): void;
   _femton_get_sphere_walk(): number;
   _femton_set_sphere_seed(seed: number): void;
@@ -560,6 +567,10 @@ export class FemtonEngine {
     );
   }
 
+  setFastAutomata(enabled: boolean): void {
+    this.mod._femton_set_fast_automata(enabled ? 1 : 0);
+  }
+
   setDelaunayMode(mode: 0 | 1 | 2): void {
     this.mod._femton_set_delaunay_mode(mode);
   }
@@ -728,12 +739,20 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_color() !== 0;
   }
 
-  setColorSpace(space: 0 | 1 | 2): void {
+  setColorSpace(space: 0 | 1 | 2 | 3 | 4): void {
     this.mod._femton_set_color_space(space);
   }
 
-  getColorSpace(): 0 | 1 | 2 {
-    return this.mod._femton_get_color_space() as 0 | 1 | 2;
+  getColorSpace(): 0 | 1 | 2 | 3 | 4 {
+    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4;
+  }
+
+  setColorMetric(metric: ColorMetric): void {
+    this.mod._femton_set_color_metric(colorMetrics.indexOf(metric));
+  }
+
+  getColorMetric(): ColorMetric {
+    return colorMetrics[this.mod._femton_get_color_metric()];
   }
 
   setSphereWalk(v: number): void {

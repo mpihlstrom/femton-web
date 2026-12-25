@@ -1,0 +1,150 @@
+// Standalone numerical regression for the harmonic color spaces.
+// Build command in HANDOVER_OPTIMIZATION.md.
+#include "common/color.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+static int test_cielab() {
+    Col::active_space = Col::CieLabRel;
+    constexpr int intervals = 2000000;
+    constexpr double golden_angle = 2.399963229728653;
+    double worst = 0.0;
+    for (int i = 0; i <= intervals; ++i) {
+        // Equal-area spiral including the two neutral poles. Radius 200
+        // puts every target outside sRGB so each call exercises projection.
+        double x = 2.0 * i / intervals - 1.0;
+        double radius = 200.0 * std::sqrt(1.0 - x * x);
+        double L = 50.0 + 200.0 * x;
+        double A = radius * std::cos(i * golden_angle);
+        double B = radius * std::sin(i * golden_angle);
+        Col ref = Col::from_lab(L, A, B);
+        Col fast = Col::from_lab(L, A, B, 1.0, nullptr, nullptr, true);
+        double error = std::max({std::abs(fast.r - ref.r), std::abs(fast.g - ref.g),
+                                 std::abs(fast.b - ref.b)});
+        if (!(fast.r >= 0 && fast.r <= 1 && fast.g >= 0 && fast.g <= 1 &&
+              fast.b >= 0 && fast.b <= 1 && fast.a == 1 && error <= 1e-10) ||
+            ((i == 0 || i == intervals) && error != 0)) {
+            std::fprintf(stderr, "CIELAB projection mismatch at ray %d (error %.12g)\n", i, error);
+            return 1;
+        }
+        worst = std::max(worst, error);
+    }
+    std::printf("%d rays, identical poles, max sRGB channel difference %.12g\n", intervals + 1, worst);
+    return 0;
+}
+
+static double difference(Col const& a, Col const& b) {
+    return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
+}
+
+static bool test_oklab() {
+    Col::active_space = Col::OklabSphere;
+    constexpr int n = 1000000;
+    double worst_rgb = 0.0, worst_xyz = 0.0;
+    for (int i = 0; i <= n; ++i) {
+        double x = 2.0 * i / n - 1.0;
+        double r = std::sqrt(1.0 - x * x);
+        double y = r * std::cos(i * 2.399963229728653);
+        double z = r * std::sin(i * 2.399963229728653);
+        Col ref = Col::from_space(x, y, z);
+        Col fast = Col::from_space(x, y, z, 1, nullptr, nullptr, true);
+        double rgb = difference(ref, fast);
+        double a, b, c, u, v, w;
+        ref.to_space(a, b, c);
+        ref.to_space(u, v, w, true);
+        double xyz = std::max({std::abs(a - u), std::abs(b - v), std::abs(c - w)});
+        if (!(rgb <= 1e-10 && xyz <= 1e-10) || ((i == 0 || i == n) && rgb != 0)) {
+            std::fprintf(stderr, "Oklab mismatch at %d (sRGB %.12g, sphere %.12g)\n", i, rgb, xyz);
+            return false;
+        }
+        worst_rgb = std::max(worst_rgb, rgb);
+        worst_xyz = std::max(worst_xyz, xyz);
+    }
+    std::printf("Oklab %d rays, max sRGB %.12g, sphere %.12g\n", n + 1, worst_rgb, worst_xyz);
+    return true;
+}
+
+static bool test_rgb() {
+    Col::active_space = Col::RgbSphere;
+    for (int r = 0; r <= 32; ++r)
+    for (int g = 0; g <= 32; ++g)
+    for (int b = 0; b <= 32; ++b) {
+        for (double alpha : {1.0, 0.4, 0.0}) {
+            Col col(r / 32.0, g / 32.0, b / 32.0, alpha);
+            double x, y, z;
+            col.to_space(x, y, z);
+            Col expected(col.r * alpha, col.g * alpha, col.b * alpha);
+            double radius = 2 * difference(expected, Col(0.5, 0.5, 0.5));
+            Col out = Col::from_space(x, y, z, alpha);
+            if (!(std::abs(std::sqrt(x * x + y * y + z * z) - radius) < 1e-12 &&
+                  difference(expected, out) < 1e-12 && out.a == alpha)) return false;
+        }
+    }
+    SphereWalkGuide guide;
+    guide.sigma = 0.3;
+    Col red(1, 0, 0);
+    Col drift = Col::from_space(1, -1, -1, 1, nullptr, &guide);
+    if (!(drift.r == 1 && drift.g == 0 && drift.b > 0 && drift.b < 1 &&
+          difference(red, Col::from_space(1, -1, -1)) == 0 &&
+          std::abs(red.dist(Col(0, 1, 1)) - 100) < 1e-12)) return false;
+    std::puts("RGB sphere grid, premultiplied alpha, distance and corner drift passed");
+    return true;
+}
+
+static bool test_rgb_wall() {
+    Col::active_space = Col::RgbWall;
+    SphereWalk walk{1.0, 42};
+    SphereWalkGuide guide{1.0, 0.6, 0.8, 0.0, 1.0};
+    Col a(1, 0.2, 0.3), b(0.7, 0.5, 0.9);
+    if (difference(Col::lerp(a, b, 0.25), Col::lerp_space(a, b, 0.25, &walk)) != 0 ||
+        std::abs(Col::Black.dist(Col::White) - 100) > 1e-12) return false;
+
+    double worst = 0;
+    int boundary = 0;
+    for (int i = 0; i <= 32; ++i)
+    for (int j = 0; j <= 32; ++j)
+    for (int k = 0; k <= 32; ++k) {
+        Col c(i / 32.0, j / 32.0, k / 32.0);
+        double x, y, z;
+        c.to_space(x, y, z);
+        if (Col::space_out_of_gamut(x, y, z) ||
+            difference(c, Col::from_space(x, y, z, 1, &walk)) != 0 || walk.state != 42) return false;
+        if (i && i < 32 && j && j < 32 && k && k < 32) continue;
+        ++boundary;
+        // Approach all six faces, twelve edges and eight corners from outside.
+        for (double eps : {1e-3, 1e-6, 1e-9, 1e-12}) {
+            auto extend = [eps](double v) { return v + (2 * v - 1) * eps; };
+            x = extend(c.r); y = extend(c.g); z = extend(c.b);
+            if (!Col::space_out_of_gamut(x, y, z)) return false;
+            Col projected = Col::from_space(x, y, z);
+            if (difference(c, projected) > 1e-14) return false;
+            Col out = Col::from_space(x, y, z, 0.7, nullptr, &guide);
+            if (!(out.r >= 0 && out.r <= 1 && out.g >= 0 && out.g <= 1 && out.b >= 0 &&
+                  out.b <= 1 && out.a == 0.7 && difference(c, out) < 6 * eps)) return false;
+            worst = std::max(worst, difference(c, out) / eps);
+        }
+    }
+    Col drift = Col::from_space(1.05, 0, 0, 1, &walk);
+    if (walk.state == 42 || difference(drift, Col::Red) < 1e-3) return false;
+    std::printf("RGB wall: %d boundary points, max channel change / excess %.6g\n", boundary, worst);
+    return true;
+}
+
+static bool test_metrics() {
+    Col::active_space = Col::RgbSphere;
+    Col a(0.9, 0.25, 0.7), b(0.1, 0.72, 0.45);
+    double L, A, B, l, u, v;
+    a.to_lab(L, A, B);
+    b.to_lab(l, u, v);
+    Col::color_metric = Col::LabMetric;
+    if (std::abs(a.dist(b) - std::hypot(L - l, A - u, B - v)) > 1e-10) return false;
+    Col::color_metric = Col::OklabMetric;
+    if (std::abs(Col::Black.dist(Col::White) - 100.0) > 0.01) return false;
+    Col::color_metric = Col::FollowMix;
+    return Col::shared_coordinates() && Col::metric() == Col::RgbSphereMetric;
+}
+
+int main() {
+    return test_cielab() == 0 && test_oklab() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
+}

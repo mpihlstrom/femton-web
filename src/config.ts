@@ -1,4 +1,4 @@
-import { MoveMode, ToolId, type MoveModeValue, type ToolIdValue } from './wasm/engine';
+import { colorMetrics, type ColorMetric, MoveMode, ToolId, type MoveModeValue, type ToolIdValue } from './wasm/engine';
 
 export type BrushActionName =
   | 'blend'
@@ -31,11 +31,13 @@ export interface FemtonConfig {
     actions?: Partial<Record<BrushActionName, boolean>>;
   };
   triangulation?: {
+    fast_automata?: boolean;
     move_mode?: 'concur' | 'consec';
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     automata_line_pred?: 'default' | 'quasi' | 'full';
-    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel';
+    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall';
+    color_metric?: ColorMetric;
     sphere_walk?: number;
     sphere_seed?: number;
     line_blend_split?: number;
@@ -604,9 +606,11 @@ export function parseMixGuard(s: unknown): number | undefined {
   }
 }
 
-export function colorSpaceToString(space: 0 | 1 | 2): 'cielab' | 'oklab_sphere' | 'cielab_rel' {
+export function colorSpaceToString(space: 0 | 1 | 2 | 3 | 4): 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' {
   if (space === 1) return 'oklab_sphere';
   if (space === 2) return 'cielab_rel';
+  if (space === 3) return 'rgb_sphere';
+  if (space === 4) return 'rgb_wall';
   return 'cielab';
 }
 
@@ -747,7 +751,12 @@ export function parseRadialMode(s: unknown): 0 | 1 | undefined {
   }
 }
 
-export function parseColorSpace(s: unknown): 0 | 1 | 2 | undefined {
+export function parseColorMetric(s: unknown): ColorMetric {
+  const name = typeof s === 'string' ? s.trim().toLowerCase() : '';
+  return colorMetrics.find(metric => metric === name) ?? 'same';
+}
+
+export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
     case 'cielab':
@@ -757,6 +766,8 @@ export function parseColorSpace(s: unknown): 0 | 1 | 2 | undefined {
     case 'oklab': return 1;
     case 'cielab_rel':
     case 'lab_rel': return 2;
+    case 'rgb_sphere': return 3;
+    case 'rgb_wall': return 4;
     default: return undefined;
   }
 }

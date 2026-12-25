@@ -63,6 +63,7 @@ import {
   parseBoidsTieMode,
   parseBoidsVelBalMode,
   parseColorMode,
+  parseColorMetric,
   parseColorSpace,
   parseDelaunayMode,
   parseHarmonicContrastLenMode,
@@ -180,6 +181,7 @@ async function boot() {
   const valAutoDriftY = document.getElementById('val-auto-drift-y') as HTMLElement;
   const sliderAutoDriftX = document.getElementById('slider-auto-drift-x') as HTMLInputElement;
   const valAutoDriftX = document.getElementById('val-auto-drift-x') as HTMLElement;
+  const selectColorMetric = document.getElementById('select-color-metric') as HTMLSelectElement;
   const selectColorSpace = document.getElementById('select-color-space') as HTMLSelectElement;
   const sliderSphereWalk = document.getElementById('slider-sphere-walk') as HTMLInputElement;
   const valSphereWalk = document.getElementById('val-sphere-walk') as HTMLElement;
@@ -1326,12 +1328,17 @@ async function boot() {
 
   const syncColorSpace = (redraw: boolean) => {
     const raw = Number(selectColorSpace.value);
-    const sp = (raw === 1 ? 1 : raw === 2 ? 2 : 0) as 0 | 1 | 2;
+    const sp = raw === 1 || raw === 2 || raw === 3 || raw === 4 ? raw : 0;
     engine.setColorSpace(sp);
     if (redraw) markDirty(true);
   };
   selectColorSpace.addEventListener('change', () => syncColorSpace(true));
   syncColorSpace(false);
+
+  selectColorMetric.addEventListener('change', () => {
+    engine.setColorMetric(parseColorMetric(selectColorMetric.value));
+    markDirty(true);
+  });
 
   const syncSphereWalk = () => {
     const v = expSphereWalk(Number(sliderSphereWalk.value));
@@ -1564,6 +1571,8 @@ async function boot() {
   selectAutoLinePred?.addEventListener('change', syncAutoLinePred);
   if (selectAutoLinePred) syncAutoLinePred();
 
+  const cbFastAutomata = document.getElementById('cb-fast-automata') as HTMLInputElement;
+  cbFastAutomata.addEventListener('change', () => engine.setFastAutomata(cbFastAutomata.checked));
   const cbProcRefract = document.getElementById('cb-proc-refract') as HTMLInputElement;
   const cbProcDecimate = document.getElementById('cb-proc-decimate') as HTMLInputElement;
   const cbProcSederberg = document.getElementById('cb-proc-sederberg') as HTMLInputElement;
@@ -2173,6 +2182,7 @@ async function boot() {
         tip_mode: tipModeToString(engine.getTipMode()),
         automata_line_pred: linePredToString(engine.getAutomataLinePred()),
         color_space: colorSpaceToString(engine.getColorSpace()),
+        color_metric: engine.getColorMetric(),
         sphere_walk: roundNum(engine.getSphereWalk(), 5),
         sphere_seed: engine.getSphereSeed(),
         line_blend_split: engine.getLineBlendSplit(),
@@ -2202,6 +2212,7 @@ async function boot() {
           sederberg: cbProcSederberg.checked,
           color_mix: cbProcColorMix.checked,
         },
+        fast_automata: cbFastAutomata.checked,
         delaunay_mode: delaunayModeToString(engine.getDelaunayMode()),
         save_frames: cbSaveFrames.checked,
         run_frames: getRunFramesLimit(),
@@ -2419,6 +2430,13 @@ async function boot() {
         engine.setColorSpace(cs);
         meshChanged = true;
       }
+      // Loading an older preset must also clear any previous metric override.
+      const metric = parseColorMetric(t.color_metric);
+      selectColorMetric.value = metric;
+      if (metric !== engine.getColorMetric()) {
+        engine.setColorMetric(metric);
+        meshChanged = true;
+      }
       if (typeof t.sphere_walk === 'number' && Number.isFinite(t.sphere_walk)) {
         const v = Math.max(0, Math.min(10, t.sphere_walk));
         sliderSphereWalk.value = String(invSphereWalk(v));
@@ -2558,6 +2576,8 @@ async function boot() {
         else if (typeof t.process.mix === 'boolean') cbProcColorMix.checked = t.process.mix;
         syncProcessFlags();
       }
+      cbFastAutomata.checked = t.fast_automata === true;
+      engine.setFastAutomata(cbFastAutomata.checked);
       const dm = parseDelaunayMode(t.delaunay_mode);
       if (dm !== undefined) {
         selectDelaunayMode.value = String(dm);

@@ -63,7 +63,7 @@
       "color_mix": true
     },
     "delaunay_mode": "constrained",
-    "save_frames": true,
+    "save_frames": false,
     "run_frames": 22000,
     "automata_max_hz": 0,
     "png_size": 1080,

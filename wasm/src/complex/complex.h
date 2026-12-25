@@ -107,6 +107,7 @@ struct Complex {
     double automata_drift_y;      // constant vertical torus drift per step in ev_quant units q
     bool do_refracture;
     bool do_decimate;
+    bool fast_automata = false;
     int delaunay_mode; // 0 = unconstrained, 1 = constrained (coplanar), 2 = none
     bool do_sederberg;
     bool do_color_mix;
@@ -224,7 +225,7 @@ struct Complex {
     void refracture(Node& n);
     void split_normal_creases();
     void minlengthmerge(Node& n);
-    void decimate(Node& n);
+    void decimate(Node& n, bool check_contours = false);
     bool redelaunay_tri(Edge* e, int depth = 0);
     void delaunay_tri(Node& n);
     double ddt_flip(Edge* e, bool naive = false);
@@ -245,7 +246,7 @@ struct Complex {
     void init_boids_velocities();
     void automata_boids(AutomataProfile& profile);
     void apply_line_color_rule();
-    void apply_harmonic_star_color_rule(bool reuse_contours = false);
+    void apply_harmonic_star_color_rule(bool reuse_contours = false, bool fast = false);
     void apply_radial_push();
     void apply_torus_drift();
 
@@ -254,13 +255,14 @@ struct Complex {
     Vec2 canvas() const { return _canvas; }
 
 	void delaunay(Node& n);
+    void delaunify_bounded(bool constrained);
     void delaunify(bool constrained = true);
     void delaunify_in_scope(bool constrained = true);
 	void unconstr_delaunify();
     void color_to_line(bool dirty_only = false);
 
     void purge();
-    bool can_merge_star(Node* n) const;
+    bool can_merge_star(Node* n, bool check_contours = false) const;
     void purge_nonlines();
     void purge_small_trigons();
     void purge_stars();

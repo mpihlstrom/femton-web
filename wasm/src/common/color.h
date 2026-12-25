@@ -3,6 +3,7 @@
 #include "common/common.h"
 #include "vector3.h"
 
+#include <cmath>
 #include <iostream>
 
 // Deterministic mesh-local PRNG stream (Mulberry32) used by automata sphere walk and procedural meshes.
@@ -25,10 +26,31 @@ struct Col : Vec3 {
     enum ColorSpace {
         CieLab = 0,
         OklabSphere = 1,
-        CieLabRel = 2
+        CieLabRel = 2,
+        RgbSphere = 3,
+        RgbWall = 4
     };
 
+    // Mixing includes contrast, interpolation, gamut projection and walk.
+    // The metric measures the resulting colors and never changes the walk.
+    enum ColorMetric { FollowMix, LabMetric, OklabMetric, OklabSphereMetric, RgbSphereMetric, RgbMetric };
     static ColorSpace active_space;
+    static ColorMetric color_metric;
+    static ColorMetric mix_metric() {
+        if (active_space == OklabSphere) return OklabSphereMetric;
+        if (active_space == RgbSphere) return RgbSphereMetric;
+        if (active_space == RgbWall) return RgbMetric;
+        return LabMetric; // Both CIELAB modes use the same coordinates.
+    }
+    static ColorMetric metric() { return color_metric == FollowMix ? mix_metric() : color_metric; }
+    static bool shared_coordinates() { return color_metric == FollowMix || color_metric == mix_metric(); }
+    static double metric_scale() {
+        auto m = metric();
+        if (m == RgbMetric) return 100.0 / std::sqrt(3.0); // Black to white = 100.
+        return m == OklabSphereMetric || m == RgbSphereMetric ? 50.0 : 1.0;
+    }
+    void to_metric(double& x, double& y, double& z, bool fast_gamut = false) const;
+    static bool spherical() { return active_space == OklabSphere || active_space == RgbSphere; }
 
     static const Col Red, Yellow, Green, Cyan, Blue, Magenta, Black, White, Orange, Gray;
 
@@ -51,12 +73,12 @@ struct Col : Vec3 {
     double dist(Col const& b) const;
     double dist_2015(Col const& b) const;
     void to_lab(double& L, double& A, double& B) const;
-    static Col from_lab(double L, double A, double B, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
+    static Col from_lab(double L, double A, double B, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr, bool fast_gamut = false);
     static Col lerp_lab(Col const& c0, Col const& c1, double t);
-    void to_oklab_sphere(double& x, double& y, double& z) const;
-    static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
-    void to_space(double& c0, double& c1, double& c2) const;
-    static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr);
+    void to_oklab_sphere(double& x, double& y, double& z, bool fast_gamut = false) const;
+    static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr, bool fast_gamut = false);
+    void to_space(double& c0, double& c1, double& c2, bool fast_gamut = false) const;
+    static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr, bool fast_gamut = false);
     static bool space_out_of_gamut(double c0, double c1, double c2);
     static Col lerp_space(Col const& a, Col const& b, double t, SphereWalk* walk = nullptr);
     Uint32 to32() const;

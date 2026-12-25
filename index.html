@@ -98,11 +98,11 @@
               <span>Res (ev_quant) <strong id="val-ev-quant">1.00×</strong></span>
               <input id="slider-ev-quant" type="range" min="0" max="1000" step="1" value="514" />
             </label>
-            <label class="slider-row" title="CIELAB CIE76 ΔE threshold on Edge::c for contours (0–100 ΔE; default 3.00 ΔE)">
+            <label class="slider-row" title="Contour threshold in the selected color metric (CIE76 ΔE for CIELAB)">
               <span>Contour ΔE <strong id="val-contour-col">3.00</strong></span>
               <input id="slider-contour-col" type="range" min="0" max="1000" step="1" value="492" />
             </label>
-            <label class="slider-row" title="Color ΔE threshold on Edge::c for decimate/purge, constrained Delaunay flips, and merge ΔE clamp (0–100 ΔE; default 3.00 ΔE)">
+            <label class="slider-row" title="Threshold in the selected color metric for decimate, purge, constrained Delaunay flips and the merge clamp">
               <span>Merge ΔE <strong id="val-merge-col">3.00</strong></span>
               <input id="slider-merge-col" type="range" min="0" max="1000" step="1" value="492" />
             </label>
@@ -170,6 +170,7 @@
               <input id="slider-auto-max-hz" type="range" min="1" max="121" step="1" value="121" />
             </label>
             <div class="check-grid">
+              <label title="Speed up harmonic mixing and cap Delaunay at eight passes per step. Results can differ from standard mode even with the same seed."><input id="cb-fast-automata" type="checkbox" /> fast automata</label>
               <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
             </div>
             <div class="segmented" role="group" aria-label="Automata engine">
@@ -327,19 +328,32 @@
         <details class="panel-group" data-panel="color" open>
           <summary>Color</summary>
           <div class="panel-body">
-            <label class="select-row" title="Color space for blending &amp; distance: Oklab Sphere maps the sRGB gamut bijectively to the unit ball B^3; CIELAB keeps true CIE76 ΔE distances inside the gamut and walks along the sRGB gamut shell when Walk &gt; 0 using either fixed (r−R)/50 or relative (r−R)/R overshoot">
-              <span>Space</span>
+            <label class="select-row" title="RGB (wall only) mixes in ordinary sRGB. Only overshoots use the spherical projection and tangent walk. RGB Sphere mixes inside the ball too. The two CIELAB choices differ only in how overshoot scales the walk.">
+              <span>Mix space</span>
               <select id="select-color-space">
                 <option value="1" selected>Oklab Sphere</option>
+                <option value="3">RGB Sphere</option>
+                <option value="4">RGB (wall only)</option>
                 <option value="0">CIELAB (ΔE /50)</option>
                 <option value="2">CIELAB (rel /R)</option>
               </select>
             </label>
-            <label class="slider-row" title="Gamut-wall drift scale (0, or log-scaled 0.001–4.00): when a color overshoots the gamut boundary (r &gt; 1 in Oklab Sphere, or outside sRGB in CIELAB), it drifts tangentially along the gamut shell proportional to overshoot">
+            <label class="select-row" title="Distances for contours, merging, brush comparisons and color geometry. CIELAB uses CIE76. Oklab uses 100 times the native distance. Sphere distances use 50 per unit radius. RGB measures the cube diagonal as 100. Thresholds may need adjustment.">
+              <span>Metric</span>
+              <select id="select-color-metric">
+                <option value="same" selected>Same as mix</option>
+                <option value="cielab">CIELAB (CIE76)</option>
+                <option value="oklab">Oklab (×100)</option>
+                <option value="oklab_sphere">Oklab Sphere</option>
+                <option value="rgb_sphere">RGB Sphere</option>
+                <option value="rgb">RGB</option>
+              </select>
+            </label>
+            <label class="slider-row" title="Gamut-wall drift scale (0, or log-scaled 0.001–4.00): when a color overshoots the gamut boundary, it drifts tangentially along the gamut shell proportional to overshoot">
               <span>Sphere walk <strong id="val-sphere-walk">1.00</strong></span>
               <input id="slider-sphere-walk" type="range" min="0" max="1000" step="1" value="834" />
             </label>
-            <label class="select-row" title="Deterministic PRNG seed for Oklab sphere walk and Octave torus generation (0–4294967295); R reloads with the same seed">
+            <label class="select-row" title="Deterministic PRNG seed for the gamut walk and Octave torus generation (0–4294967295); R reloads with the same seed">
               <span>Walk seed</span>
               <input id="input-sphere-seed" class="number-input" type="number" min="0" max="4294967295" step="1" value="0" />
             </label>

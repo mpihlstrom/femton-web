@@ -85,6 +85,7 @@ static bool g_reverse_flow = false;
 static int g_color_render_mode = 1; // 0=Node::color, 1=Edge::c, 2=Tri::color
 static bool g_do_refracture = true;
 static bool g_do_decimate = true;
+static bool g_fast_automata = false;
 static int g_delaunay_mode = 1; // 0=unconstrained, 1=constrained, 2=none
 static bool g_do_sederberg = false;
 static bool g_do_color_mix = true;
@@ -124,7 +125,7 @@ static int g_harmonic_laplace_mask = 5; // bitmask: 1=along contour, 4=free node
 static int g_harmonic_laplace_weight = 0; // 0=Mean Value, 1=Cotangent, 2=Beltrami 5D, 3=Area
 static int g_harmonic_weight_mode = 0; // 0=Angle, 1=Area
 static int g_harmonic_contrast_mode = 0; // 0=Sector, 1=cos(Δφ), 2=cos(Δφ/2)
-static int g_color_space = 1; // 0=CieLab (/50), 1=OklabSphere, 2=CieLabRel (/R)
+static Col::ColorSpace g_color_space = Col::OklabSphere;
 static double g_sphere_walk = 1.0;
 static uint32_t g_sphere_seed = 0;
 static bool g_torus_color_uniform = true;
@@ -166,6 +167,7 @@ static void apply_complex_params(Complex* c) {
     c->reverse_flow = g_reverse_flow;
     c->do_refracture = g_do_refracture;
     c->do_decimate = g_do_decimate;
+    c->fast_automata = g_fast_automata;
     c->delaunay_mode = g_delaunay_mode;
     c->do_sederberg = g_do_sederberg;
     c->do_color_mix = g_do_color_mix;
@@ -192,9 +194,7 @@ static void apply_complex_params(Complex* c) {
     c->harmonic_weight_mode = g_harmonic_weight_mode;
     c->harmonic_contrast_mode = g_harmonic_contrast_mode;
     c->sphere_walk = {g_sphere_walk, g_sphere_seed};
-    Col::active_space = (g_color_space == 1) ? Col::OklabSphere
-                      : (g_color_space == 2) ? Col::CieLabRel
-                      : Col::CieLab;
+    Col::active_space = g_color_space;
     c->tip_mode = (Complex::TipMode)g_tip_mode;
     c->automata_line_pred = g_automata_line_pred;
     c->boids_mode = g_boids_mode;
@@ -757,6 +757,12 @@ void femton_set_process_flags(int refracture, int decimate, int sederberg, int c
 }
 
 EMSCRIPTEN_KEEPALIVE
+void femton_set_fast_automata(int enabled) {
+    g_fast_automata = enabled != 0;
+    if (com) com->fast_automata = g_fast_automata;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void femton_set_delaunay_mode(int mode) {
     if (mode < 0 || mode > 2) mode = 1;
     g_delaunay_mode = mode;
@@ -1015,10 +1021,9 @@ int femton_get_line_blend_split_2() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_space(int space) {
-    g_color_space = (space == 1) ? 1 : (space == 2 ? 2 : 0);
-    Col::active_space = (g_color_space == 1) ? Col::OklabSphere
-                      : (g_color_space == 2) ? Col::CieLabRel
-                      : Col::CieLab;
+    g_color_space = (space >= Col::CieLab && space <= Col::RgbWall)
+        ? static_cast<Col::ColorSpace>(space) : Col::CieLab;
+    Col::active_space = g_color_space;
     if (com) {
         com->color_to_line();
         request_redraw();
@@ -1027,9 +1032,7 @@ void femton_set_color_space(int space) {
 
 EMSCRIPTEN_KEEPALIVE
 int femton_get_color_space() {
-    if (Col::active_space == Col::OklabSphere) return 1;
-    if (Col::active_space == Col::CieLabRel) return 2;
-    return 0;
+    return Col::active_space;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1042,6 +1045,21 @@ void femton_set_sphere_seed(uint32_t seed) {
 EMSCRIPTEN_KEEPALIVE
 uint32_t femton_get_sphere_seed() {
     return g_sphere_seed;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void femton_set_color_metric(int metric) {
+    Col::color_metric = (metric >= Col::FollowMix && metric <= Col::RgbMetric)
+        ? static_cast<Col::ColorMetric>(metric) : Col::FollowMix;
+    if (com) {
+        com->color_to_line();
+        request_redraw();
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE
+int femton_get_color_metric() {
+    return Col::color_metric;
 }
 
 EMSCRIPTEN_KEEPALIVE

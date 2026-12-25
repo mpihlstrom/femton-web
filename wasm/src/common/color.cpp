@@ -2,8 +2,10 @@
 #include "common/color.h"
 #include "util.h"
 #include <cmath>
+#include <algorithm>
 
 Col::ColorSpace Col::active_space = Col::OklabSphere;
+Col::ColorMetric Col::color_metric = Col::FollowMix;
 
 const Col Col::Red(1,0,0), Col::Yellow(1,1,0), Col::Green(0,1,0), Col::Cyan(0,1,1), Col::Blue(0,0,1), Col::Magenta(1,0,1), Col::White(1,1,1),  Col::Black(0,0,0);
 const Col Col::Orange(1,0.5,0);
@@ -276,9 +278,65 @@ struct ColorLutInitializer {
 };
 static ColorLutInitializer g_color_lut_initializer;
 
+template<class Sample>
+inline double polish_radius(Sample sample, double r_lut, double min_radius, double max_radius, bool fast) {
+    auto ray_in_gamut = [&](double rad) -> bool {
+        double rl, gl, bl;
+        sample(rad, rl, gl, bl);
+        return in_unit_gamut(rl, gl, bl);
+    };
+
+    if (fast) {
+        // Estimate the nearest sRGB face from two samples around the LUT
+        // radius. Accept only a *verified* inside/outside pair on the
+        // original 10-bit bisection grid. At corners or grazing angles
+        // the estimate can miss, so retain the full search below.
+        double r, g, b, r1, g1, b1;
+        sample(r_lut, r, g, b);
+        bool inside = in_unit_gamut(r, g, b);
+        double lo = inside ? r_lut : r_lut * 0.94;
+        double hi = inside ? r_lut * 1.03 : r_lut;
+        double bin = (hi - lo) / 1024.0;
+        sample(r_lut + bin, r1, g1, b1);
+        auto crossing = [](double x, double y) {
+            if (y == x) return 1e30; // Parallel to this face.
+            return (y > x ? 1.0 - x : -x) / (y - x);
+        };
+        double offset = std::min({crossing(r, r1), crossing(g, g1), crossing(b, b1)});
+        double index = std::floor(offset) + (inside ? 0.0 : 1024.0);
+        if (index >= 0.0 && index < 1024.0) {
+            double candidate = lo + bin * index;
+            if (ray_in_gamut(candidate) && !ray_in_gamut(candidate + bin)) return candidate;
+        }
+    }
+
+    double lo, hi;
+    if (ray_in_gamut(r_lut)) {
+        lo = r_lut;
+        hi = r_lut * 1.03;
+        while (hi < max_radius && ray_in_gamut(hi)) {
+            lo = hi;
+            hi *= 1.06;
+        }
+    } else {
+        hi = r_lut;
+        lo = r_lut * 0.94;
+        while (lo > min_radius && !ray_in_gamut(lo)) {
+            hi = lo;
+            lo *= 0.85;
+        }
+    }
+    for (int iter = 0; iter < 10; ++iter) {
+        double mid = 0.5 * (lo + hi);
+        if (ray_in_gamut(mid)) lo = mid;
+        else hi = mid;
+    }
+    return lo;
+}
+
 // Fast O(1) bilinear lookup on the octahedral sphere map for the distance from neutral gray
 // (L=0.5, 0, 0) along unit ray (dx, dy, dz) in scaled Oklab coords to the sRGB gamut boundary.
-inline double oklab_gamut_radius(double dx, double dy, double dz) {
+inline double oklab_gamut_radius(double dx, double dy, double dz, bool fast) {
     double inv_l1 = 1.0 / (std::fabs(dx) + std::fabs(dy) + std::fabs(dz));
     double ox = dx * inv_l1;
     double oy = dy * inv_l1;
@@ -318,46 +376,23 @@ inline double oklab_gamut_radius(double dx, double dy, double dz) {
     double dm = dx - 0.1055613458 * ay - 0.0638541728 * az;
     double ds = dx - 0.0894841775 * ay - 1.2914855480 * az;
 
-    auto ray_in_gamut = [&](double rad) -> bool {
+    auto sample = [&](double rad, double& rl, double& gl, double& bl) {
         double l_ = OKLAB_L_CENTER + rad * dl;
         double m_ = OKLAB_L_CENTER + rad * dm;
         double s_ = OKLAB_L_CENTER + rad * ds;
         double l = l_ * l_ * l_;
         double m = m_ * m_ * m_;
         double s = s_ * s_ * s_;
-        double rl = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-        double gl = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-        double bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-        return in_unit_gamut(rl, gl, bl);
+        rl = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+        gl = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+        bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
     };
-
-    double lo, hi;
-    if (ray_in_gamut(r_lut)) {
-        lo = r_lut;
-        hi = r_lut * 1.03;
-        while (hi < 0.75 && ray_in_gamut(hi)) {
-            lo = hi;
-            hi *= 1.06;
-        }
-    } else {
-        hi = r_lut;
-        lo = r_lut * 0.94;
-        while (lo > 1e-6 && !ray_in_gamut(lo)) {
-            hi = lo;
-            lo *= 0.85;
-        }
-    }
-    for (int iter = 0; iter < 10; ++iter) {
-        double mid = 0.5 * (lo + hi);
-        if (ray_in_gamut(mid)) lo = mid;
-        else hi = mid;
-    }
-    return lo;
+    return polish_radius(sample, r_lut, 1e-6, 0.75, fast);
 }
 
 // Fast O(1) bilinear lookup + polish on the octahedral sphere map for the CIELAB distance from
 // neutral mid-gray (L*=50, a*=0, b*=0) along unit ray (dx, dy, dz) to the sRGB gamut boundary.
-inline double lab_gamut_radius(double dx, double dy, double dz) {
+inline double lab_gamut_radius(double dx, double dy, double dz, bool fast) {
     double inv_l1 = 1.0 / (std::fabs(dx) + std::fabs(dy) + std::fabs(dz));
     double ox = dx * inv_l1;
     double oy = dy * inv_l1;
@@ -387,34 +422,10 @@ inline double lab_gamut_radius(double dx, double dy, double dz) {
     double r1 = r01 + (r11 - r01) * tx;
     double r_lut = r0 + (r1 - r0) * ty;
 
-    auto ray_in_gamut = [&](double rad) -> bool {
-        double rl, gl, bl;
+    auto sample = [&](double rad, double& rl, double& gl, double& bl) {
         lab_to_linear_rgb(LAB_L_CENTER + rad * dx, rad * dy, rad * dz, rl, gl, bl);
-        return in_unit_gamut(rl, gl, bl);
     };
-
-    double lo, hi;
-    if (ray_in_gamut(r_lut)) {
-        lo = r_lut;
-        hi = r_lut * 1.03;
-        while (hi < 150.0 && ray_in_gamut(hi)) {
-            lo = hi;
-            hi *= 1.06;
-        }
-    } else {
-        hi = r_lut;
-        lo = r_lut * 0.94;
-        while (lo > 1e-4 && !ray_in_gamut(lo)) {
-            hi = lo;
-            lo *= 0.85;
-        }
-    }
-    for (int iter = 0; iter < 10; ++iter) {
-        double mid = 0.5 * (lo + hi);
-        if (ray_in_gamut(mid)) lo = mid;
-        else hi = mid;
-    }
-    return lo;
+    return polish_radius(sample, r_lut, 1e-4, 150.0, fast);
 }
 
 } // namespace
@@ -423,7 +434,7 @@ void Col::to_lab(double& L, double& A, double& B) const {
     rgb_to_lab(r * a, g * a, b * a, L, A, B);
 }
 
-void Col::to_oklab_sphere(double& x, double& y, double& z) const {
+void Col::to_oklab_sphere(double& x, double& y, double& z, bool fast) const {
     double L, A, B;
     rgb_to_oklab(r * a, g * a, b * a, L, A, B);
     double vx = L - OKLAB_L_CENTER;
@@ -438,7 +449,7 @@ void Col::to_oklab_sphere(double& x, double& y, double& z) const {
     double dx = vx * inv_len;
     double dy = vy * inv_len;
     double dz = vz * inv_len;
-    double R = oklab_gamut_radius(dx, dy, dz);
+    double R = oklab_gamut_radius(dx, dy, dz, fast);
     if (R < 1e-9) {
         x = y = z = 0.0;
         return;
@@ -458,10 +469,28 @@ double SphereWalk::uniform() {
     return (z ^ (z >> 14)) * 0x1p-32;
 }
 
-Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
+// A radial bijection from the sRGB cube to the unit ball. Keep the
+// direction from neutral gray and map every cube face to radius one.
+// This sacrifices perceptual spacing but needs no gamut boundary search.
+static void rgb_sphere(Col const& col, double& x, double& y, double& z) {
+    double u = 2.0 * col.r * col.a - 1.0;
+    double v = 2.0 * col.g * col.a - 1.0;
+    double w = 2.0 * col.b * col.a - 1.0;
+    double radius = std::max({std::fabs(u), std::fabs(v), std::fabs(w)});
+    double factor = radius > 0.0 ? radius / std::sqrt(u * u + v * v + w * w) : 0.0;
+    x = u * factor;
+    y = v * factor;
+    z = w * factor;
+}
+
+// Both spheres share the projection and tangential walk. Only the
+// conversion between a point in the ball and displayed RGB differs.
+static Col from_sphere(double x, double y, double z, double alpha, SphereWalk* walk,
+                       SphereWalkGuide const* guide, bool fast_gamut, bool rgb) {
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
     double r = std::sqrt(x * x + y * y + z * z);
     if (r < 1e-12) {
+        if (rgb) return Col(0.5, 0.5, 0.5, ca);
         double rl, gl, bl;
         oklab_to_linear_rgb(OKLAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
         return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
@@ -543,7 +572,13 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
         }
     }
 
-    double R = oklab_gamut_radius(dx, dy, dz);
+    if (rgb) {
+        double largest = std::max({std::fabs(dx), std::fabs(dy), std::fabs(dz)});
+        auto channel = [=](double d) { return 0.5 + 0.5 * r * (d / largest); };
+        return Col(channel(dx), channel(dy), channel(dz), ca);
+    }
+
+    double R = oklab_gamut_radius(dx, dy, dz, fast_gamut);
     double rad = r * R;
     double L = OKLAB_L_CENTER + rad * dx;
     double A = rad * dy / OKLAB_CHROMA_SCALE;
@@ -553,23 +588,71 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
     return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
 }
 
-void Col::to_space(double& c0, double& c1, double& c2) const {
+Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
+    return from_sphere(x, y, z, alpha, walk, guide, fast_gamut, false);
+}
+
+void Col::to_space(double& c0, double& c1, double& c2, bool fast_gamut) const {
     if (active_space == OklabSphere) {
-        to_oklab_sphere(c0, c1, c2);
+        to_oklab_sphere(c0, c1, c2, fast_gamut);
+    } else if (active_space == RgbWall) {
+        c0 = r * a;
+        c1 = g * a;
+        c2 = b * a;
+    } else if (active_space == RgbSphere) {
+        rgb_sphere(*this, c0, c1, c2);
     } else {
         to_lab(c0, c1, c2);
     }
 }
 
-Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
-    if (active_space == OklabSphere) {
-        return from_oklab_sphere(c0, c1, c2, alpha, walk, guide);
+void Col::to_metric(double& x, double& y, double& z, bool fast_gamut) const {
+    switch (metric()) {
+    case OklabSphereMetric:
+        to_oklab_sphere(x, y, z, fast_gamut);
+        break;
+    case RgbMetric:
+        x = r * a;
+        y = g * a;
+        z = b * a;
+        break;
+    case RgbSphereMetric:
+        rgb_sphere(*this, x, y, z);
+        break;
+    case OklabMetric:
+        // Keep the black-to-white span near 100 in the threshold controls.
+        rgb_to_oklab(r * a, g * a, b * a, x, y, z);
+        x *= 100.0;
+        y *= 100.0;
+        z *= 100.0;
+        break;
+    default:
+        to_lab(x, y, z);
     }
-    return from_lab(c0, c1, c2, alpha, walk, guide);
+}
+
+Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
+    if (spherical()) {
+        return from_sphere(c0, c1, c2, alpha, walk, guide, fast_gamut, active_space == RgbSphere);
+    }
+    if (active_space == RgbWall) {
+        // Preserve ordinary sRGB interpolation exactly, including cube faces.
+        // Extend the radial map past the wall without clipping channels first.
+        // Its radius is 1 + twice the largest channel excess, so the walk
+        // angle vanishes continuously at contact, including edges and corners.
+        if (!space_out_of_gamut(c0, c1, c2))
+            return Col(c0, c1, c2, std::clamp(alpha, 0.0, 1.0));
+        double x, y, z;
+        rgb_sphere(Col(c0, c1, c2), x, y, z);
+        return from_sphere(x, y, z, alpha, walk, guide, fast_gamut, true);
+    }
+    return from_lab(c0, c1, c2, alpha, walk, guide, fast_gamut);
 }
 
 bool Col::space_out_of_gamut(double c0, double c1, double c2) {
-    if (active_space == OklabSphere) {
+    if (active_space == RgbWall)
+        return c0 < 0 || c0 > 1 || c1 < 0 || c1 > 1 || c2 < 0 || c2 > 1;
+    if (spherical()) {
         return (c0 * c0 + c1 * c1 + c2 * c2) > 1.0;
     }
     double rl, gl, bl;
@@ -593,7 +676,7 @@ Col Col::lerp_space(Col const& c0, Col const& c1, double t, SphereWalk* walk) {
     );
 }
 
-Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, SphereWalkGuide const* guide) {
+Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
 
     double rl, gl, bl;
@@ -619,7 +702,7 @@ Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, 
     double dx = vx / r;
     double dy = vy / r;
     double dz = vz / r;
-    double R = lab_gamut_radius(dx, dy, dz);
+    double R = lab_gamut_radius(dx, dy, dz, fast_gamut);
     double denom = (active_space == CieLabRel) ? std::max(1.0, R) : LAB_WALK_NORM;
     double overshoot = (r > R) ? ((r - R) / denom) : 0.0;
 
@@ -643,7 +726,7 @@ Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, 
                 dx = nx / nl;
                 dy = ny / nl;
                 dz = nz / nl;
-                R = lab_gamut_radius(dx, dy, dz);
+                R = lab_gamut_radius(dx, dy, dz, fast_gamut);
             }
         }
     } else if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
@@ -680,7 +763,7 @@ Col Col::from_lab(double L, double A, double B, double alpha, SphereWalk* walk, 
                 dx = nx / nl;
                 dy = ny / nl;
                 dz = nz / nl;
-                R = lab_gamut_radius(dx, dy, dz);
+                R = lab_gamut_radius(dx, dy, dz, fast_gamut);
             }
         }
     }
@@ -723,9 +806,10 @@ double Col::dist_2015(Col const& s) const {
     );
 }
 
-// Perceptually uniform lightness normalized to [0, 1] (matches active_space)
+// Lightness in [0, 1]. RGB Sphere uses a weighted sRGB estimate.
 double Col::intensity() const {
-    if (active_space == OklabSphere) {
+    if (metric() == RgbSphereMetric || metric() == RgbMetric) return a * intensity_2015();
+    if (metric() == OklabSphereMetric || metric() == OklabMetric) {
         double L, A, B;
         rgb_to_oklab(r * a, g * a, b * a, L, A, B);
         return L < 0.0 ? 0.0 : (L > 1.0 ? 1.0 : L);
@@ -755,33 +839,15 @@ bool Col::operator==(Col const& b) const {
     return dist(b) < 0.0001;
 }
 
-// Perceptual color distance matching active_space:
-//  - OklabSphere: Euclidean distance in unit sphere B^3 scaled by 50 (diameter = 100.0, isotropic!)
-//  - CieLab:      CIE76 Delta E in CIELAB (~0..259 for sRGB)
+// Keep thresholds in the same units as color_to_line and the merge tests.
 double Col::dist(Col const& s) const {
-    double r1 = r * a, g1 = g * a, b1 = b * a;
-    double r2 = s.r * s.a, g2 = s.g * s.a, b2 = s.b * s.a;
-    if (r1 == r2 && g1 == g2 && b1 == b2)
+    if (r * a == s.r * s.a && g * a == s.g * s.a && b * a == s.b * s.a)
         return 0.0;
-
-    if (active_space == OklabSphere) {
-        double x1, y1, z1, x2, y2, z2;
-        to_oklab_sphere(x1, y1, z1);
-        s.to_oklab_sphere(x2, y2, z2);
-        double dx = x2 - x1;
-        double dy = y2 - y1;
-        double dz = z2 - z1;
-        return 50.0 * std::sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    double L1, A1, B1, L2, A2, B2;
-    rgb_to_lab(r1, g1, b1, L1, A1, B1);
-    rgb_to_lab(r2, g2, b2, L2, A2, B2);
-
-    double dL = L2 - L1;
-    double dA = A2 - A1;
-    double dB = B2 - B1;
-    return std::sqrt(dL * dL + dA * dA + dB * dB);
+    double x1, y1, z1, x2, y2, z2;
+    to_metric(x1, y1, z1);
+    s.to_metric(x2, y2, z2);
+    double dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+    return metric_scale() * std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 Col Col::h120() const {

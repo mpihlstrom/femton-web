@@ -42,15 +42,17 @@ struct Edge {
 
     mutable Col c;
 
-    // Phase-local scratch. Raw active-space coordinates during contour and
-    // harmonic passes. Lawson overwrites them with normalized coordinates.
+    // Contours and harmonic mixing use raw active-space coordinates.
+    // Lawson overwrites o, invalidating the Oklab cache.
     mutable double o[3];
+    double oklab_rgb[3] = {}; // Exact premultiplied input that produced o.
 
     Contour *cntr;
     int cntr_index;
     int8_t sx = 0; // Torus lattice shift from e->n to e->nxt->n in X (-1, 0, +1)
     int8_t sy = 0; // Torus lattice shift from e->n to e->nxt->n in Y (-1, 0, +1)
     bool contour_space_valid = false;
+    bool oklab_valid = false;
     bool delaunay_dirty = false; // Only used within one delaunify() call.
     mutable int scratch_stamp = 0;
     mutable int scratch_idx = -1;

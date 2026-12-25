@@ -4,6 +4,171 @@ This document gives a self-contained technical briefing for profiling and optimi
 
 ---
 
+## RGB mixing with a spherical boundary only
+
+Select **Color → Mix space → RGB (wall only)** (`triangulation.color_space = "rgb_wall"`). For CIE76 distances, set **Metric** to **CIELAB (CIE76)** (`color_metric = "cielab"`). Same as mix uses ordinary sRGB distance in this mode, normalized to 100 across the cube diagonal.
+
+The new mode uses unwarped premultiplied sRGB coordinates for mixing and contrast. In-gamut targets, including the boundary, pass through unchanged without drawing random numbers. For an overshoot, extend the radial RGB map beyond the cube before applying the existing sphere walk. With a target c, the radius is max |2c − 1| across channels. The angular step scales with the excess radius, twice the largest channel excess. With zero walk the projection follows the ray from mid-gray. Independent channel clipping would tend to concentrate colors at corners.
+
+For a fixed direction and walk sample the output approaches the contact color as overshoot tends to zero. The slope can change at contact and at ties between channels. This local property does not imply continuous trajectories across changes to sector boundaries, the random stream, thresholds or triangulation.
+
+### Checks with the main branch preset
+
+The merge from `origin/main` at `518c912` brought in the random Boids torus, seed 139, log-polar view, Brush changes and Hz controls. PNG export remains off on this branch so Max Hz applies to live runs. Zero means unlimited. The earlier benchmarks below used the previous Khalimsky torus configuration, available via `git show 05464a7:public/config.json`. The brush rule always uses the radius-limited Delaunay pass, including in fast mode.
+
+```bash
+npm run build:wasm -- --clean
+node scripts/test-determinism.mjs
+node scripts/bench-automata.mjs --space rgb_wall --metric cielab --walk 0.00758 --seed 132 --fast --warmup 0 --steps 4000 --activity 100 --metrics
+```
+
+Mean area-weighted corner statistics across all 40 sample pairs per run, seeds 132–135, CIELAB metric. See the activity definitions below. Large changes are over 0.1 in any sRGB channel on a matching triangle between consecutive steps. They include changes from the entire automaton.
+
+| Mix | Walk | Near cube corners | Changing | Large changes |
+|---|---:|---:|---:|---:|
+| RGB Sphere | 0.00758 | 0.22% | 15.1% | 0.0043% |
+| RGB (wall only) | 0.00758 | 0.65% | 16.4% | 0.0225% |
+| RGB Sphere | 0.02 | 0.23% | 23.3% | 0.0120% |
+| RGB (wall only) | 0.02 | 0.51% | 31.7% | 0.0315% |
+
+The native gamut test exercises 6,146 boundary samples, including edges and corners, at four overshoot sizes. A separate instrumented build compared each harmonic wall proposal with a zero-walk projection of the same target. In the eight wall-only runs, among 3,859,087 overshoots of at most 1/255 the maximum channel difference from the walk itself was 0.000264 (about 0.067 on an 8-bit scale). The maximum over all overshoots was 0.0293. All eight final mesh exports matched the uninstrumented build.
+
+## Independent mixing and measurement
+
+**Color → Mix space** (`triangulation.color_space`) controls interpolation, harmonic color increments, projection and the boundary walk. It affects interior colors too. **Color → Metric** (`triangulation.color_metric`) controls contour detection, merge thresholds and guards, brush comparisons, normal and planarity tests, and Beltrami weights. The two paths meet at stored sRGB colors. A frozen mesh therefore has the same contours at a fixed metric across all mix spaces. Once mixing runs, the resulting colors feed back into the geometry.
+
+| Metric setting | Config value | Distance |
+|---|---|---|
+| Same as mix | `same` or omitted | Follow the mix space, preserving old presets |
+| CIELAB | `cielab` | CIE76, shared by both CIELAB walk policies |
+| Oklab | `oklab` | Euclidean Oklab × 100, without spherical distortion |
+| Oklab Sphere | `oklab_sphere` | Ball distance × 50 |
+| RGB Sphere | `rgb_sphere` | Ball distance × 50 |
+| RGB | `rgb` | Euclidean sRGB × 100 / √3 |
+
+Matching black-to-white spans does not make thresholds equivalent for all colors. When changing the metric, check Contour ΔE, Merge ΔE and color z-scale. The harmonic pass only reuses contour coordinates when the two spaces use the same coordinates. With different coordinates and the optional merge clamp enabled, the original quadratic intersection is invalid. The implementation checks the post-walk proposal against the original neighbors and, when needed, bisects the sRGB segment back toward the original color for 12 iterations. This keeps the accepted endpoint within the metric threshold without drawing more random numbers. It can alter the direction of a guarded step.
+
+```bash
+node scripts/test-determinism.mjs
+node scripts/bench-automata.mjs --fast --space rgb_sphere --metric cielab --walk 0.02 --warmup 0 --steps 4000 --seed 132 --activity 100 --metrics
+```
+
+Mean ms/step over four Chromium runs with the small mesh protocol below, including live rendering. All started from the same 485-node state. The final node counts differ because the rules alter the trajectory.
+
+| Mix | Metric | Harmonic | Contours | Total | Final nodes |
+|---|---|---:|---:|---:|---:|
+| CIELAB Rel | CIELAB | 0.859 | 0.276 | 2.027 | 652 |
+| RGB Sphere | RGB Sphere | 0.710 | 0.206 | 1.761 | 594 |
+| RGB Sphere | CIELAB | 0.725 | 0.266 | 1.824 | 622 |
+| RGB Sphere | Oklab | 0.708 | 0.262 | 1.778 | 598 |
+
+With RGB Sphere mixing and CIELAB measurements, the four-seed activity test below gave 0.40% near cube corners and 15.7% changing at walk 0.00758. At walk 0.02 the corresponding figures were 0.29% and 26.6%.
+
+## Phase 2 follow-up on harmonic color and attractors
+
+Contrast can push independently clamped RGB channels to the eight cube corners, where many colors settle and stay. The design goal is to keep the full sRGB gamut accessible and sustain motion. A spherical boundary removes the geometric corners. Overshoot can then drive a coherent tangential walk. The shape and the strength of the walk can be tested independently.
+
+- **Oklab Sphere with fast automata** uses the verified radius prediction described below in both directions. Contour refreshes can reuse Oklab coordinates across passes and redraws if all three premultiplied sRGB inputs match exactly. Lawson invalidates the cache before using the same scratch coordinates. The key costs three doubles per half-edge in all modes. Keeping RGB authoritative preserves the existing tools, renderer and file format. Over 1,000,001 test directions the largest fast vs original channel difference was 2.37e-14 and both poles matched.
+- **RGB Sphere** is available under Color → Mix space or as `triangulation.color_space = "rgb_sphere"` with either automata mode. Center premultiplied sRGB at mid-gray with `v = 2 rgb − 1`. Preserve direction and set the ball radius to the largest absolute component of v. The inverse scales the unit direction by the radius divided by its largest absolute component. Handle the center separately. Every cube face maps to the sphere. This avoids gamut searches and gamma conversions but changes the spacing of colors. Contour distances follow this mapping when Metric is set to Same as mix. Both spheres use the same tangent walk and distance scale of 50 per unit radius. The shipped config still uses CIELAB Rel.
+
+### Browser timings
+
+Mean milliseconds per simulation step over four runs in alternating order, Chromium with WebGL on RTX 4080, seed 132, fast automata, live rendering without PNG export. Display draws follow the browser cadence. Each test started from the same exported state within its mesh group after 200 or 8 warmup steps in CIELAB Rel. The config mesh had 485 nodes at the switch and ran 250 timed steps. The saved torus had 14,881 nodes at the switch and ran 12. The previous binary was the first Phase 2 implementation.
+
+| Space | Config mix | Config contours | Config total | Torus mix | Torus contours | Torus total |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous Oklab Sphere | 0.883 | 0.779 | 2.674 | 55.60 | 44.40 | 186.13 |
+| Oklab Sphere | 0.812 | 0.378 | 2.133 | 52.98 | 25.69 | 150.42 |
+| RGB Sphere | 0.746 | 0.218 | 1.894 | 49.60 | 19.40 | 139.45 |
+| CIELAB Rel | 0.854 | 0.280 | 2.028 | 50.27 | 22.35 | 146.01 |
+
+The two Oklab implementations produced byte-identical final screenshots on both workloads. Most of the saving came from contour conversion and frame preparation. In a separate Node check, reloading the same 20 small snapshots six times each gave median harmonic times of 0.927, 0.859, 0.745 and 0.908 ms in table order. RGB Sphere ended the browser runs with 594 and 13,539 nodes vs 649 and 13,622 for Oklab. The timing advantage can disappear on longer runs as mesh sizes diverge.
+
+### Color activity
+
+Use the Node harness after building WASM. Vary `--space`, `--seed` and `--walk` independently. Sampling packs two adjacent frames outside the step timer. Leave `--activity` off when benchmarking speed.
+
+```bash
+node scripts/bench-automata.mjs --fast --warmup 0 --steps 4000 --seed 132 --space rgb_sphere --walk 0.02 --activity 100 --metrics
+```
+
+Mean of the last ten samples (steps 3100–4000) for each of seeds 132–135. Each triangle contributes its area once, split equally between corners, excluding periodic duplicates. Near a cube corner means every channel is within 0.05 of either endpoint. Effective bins is the exponential of Shannon entropy in an 8×8×8 sRGB histogram. Changing means a channel changed by more than 1/255 in one step, restricted to triangles with matching ID and ordered node IDs (about 90% by area). These measure corner colors before rasterization. A larger changing fraction can include jitter. The cube control used a temporary build with centered sRGB and independent channel clipping without a walk.
+
+| Space | Walk | Near cube corners | Effective bins | Changing |
+|---|---:|---:|---:|---:|
+| Clipped RGB cube | 0 | 78.42% | 9.1 | 9.3% |
+| CIELAB Rel | 0.00758 | 0.32% | 84.8 | 18.6% |
+| Oklab Sphere | 0.00758 | 0.74% | 72.6 | 14.5% |
+| Oklab Sphere | 0.05 | 0.38% | 66.3 | 37.7% |
+| RGB Sphere | 0 | 0.26% | 87.1 | 11.3% |
+| RGB Sphere | 0.00758 | 0.18% | 85.8 | 12.1% |
+| RGB Sphere | 0.02 | 0.18% | 91.4 | 28.4% |
+| RGB Sphere | 0.05 | 0.21% | 87.5 | 50.1% |
+| RGB Sphere | 0.5 | 0.29% | 114.4 | 84.5% |
+
+Over the last 1,000 steps of 12,000-step runs with seeds 132 and 133 at walk 0.00758, corner weights were 0.37% for RGB Sphere and 0.78% for Oklab Sphere. Changing fractions were 13.8% and 17.3%. These checks would reveal collapse to the cube corners but cannot exclude all local attractors.
+
+## Phase 2 on top of `05464a7`
+
+Enable **fast automata** in the Automata panel, or set `triangulation.fast_automata` to `true`. The shipped config stays in Phase 1 mode. The switch affects subsequent steps. To compare runs, restart from the same mesh and seed. Turning the switch off mid-run cannot undo divergence.
+
+### Changes and limits
+
+- Concur and Consec keep their existing motion solvers. Their Phase 1 costs were similar. Both modes retain the exact integer predicates, torus shifts, synchronous color snapshot and original alpha and walk rules. Refraction and short-edge merging still run every enabled step.
+- For mean-value weights that only need the half-angle tangent, select the stable half-angle identity from the dot product sign. Keep the angular cap and use the original trigonometry wherever angles are needed, including one-line tips.
+- For CIELAB and CIELAB Rel harmonic projection, two nearby samples predict a crossing of the sRGB cube. Accept a bin on the original ten-bisection grid only after checking both endpoints. Otherwise run the original search. This reuses the 65×65 table. The original Phase 2 version kept the previous OklabSphere search. See the follow-up above.
+- On a torus with color-only contours, a fresh jump above twice Merge ΔE rules out any common mean within tolerance of both corners. A jump above Merge ΔE also rules out a constrained diagonal flip. Changed stars fall back to the full tests.
+- Delaunay retains sweep order, shares failed tests between twins, revisits changed quads and retries blocked torus diagonals. It stops after at most eight sweeps per step. Some work can carry over to the next step. A separate local queue gave similar timings and changed the flip order earlier, so the ordered version was retained. Manual Delaunay commands still use the original solver.
+
+### Reproduction
+
+```bash
+npm run build:wasm -- --clean
+node scripts/bench-automata.mjs --no-fast --profile --metrics --steps 200
+node scripts/bench-automata.mjs --fast --profile --metrics --steps 200
+node scripts/bench-automata.mjs --fast --warmup 0 --steps 2000 --seed 132 --verify-each
+for seed in $(seq 132 147); do
+  for mode in --no-fast --fast; do
+    node scripts/bench-automata.mjs "$mode" --warmup 0 --steps 2000 --seed "$seed" --metrics
+  done
+done
+g++ -std=c++17 -O3 -ffunction-sections -Wl,--gc-sections -Iwasm/src -Iwasm/include \
+  scripts/test-gamut.cpp wasm/src/common/color.cpp -o .wasm-build/test-gamut
+.wasm-build/test-gamut
+```
+
+Use `--no-fast` with `--reference` for Phase 1 parity. `--verify-each` checks the mesh and packed surface after every step including warmup. Keep it off for timing. The two Delaunay violation counts measure positive in-circle tests before checking color continuity, planarity or torus restrictions, so constrained meshes can legitimately have nonzero counts.
+
+### Measurements
+
+Median ms/step of three fresh Node processes per column, alternating order, five warmup steps, seed 132, Concur, `--profile --metrics`. Measurements exclude rendering, export and final checks. The last column compares modes within the same build.
+
+| Mesh | Initial nodes | Timed steps | Phase 1 binary | Fast off | Fast on | Time saved |
+|---|---:|---:|---:|---:|---:|---:|
+| Config | 396 | 200 | 1.929 | 1.945 | 1.511 | 22% |
+| Small | 2,414 | 200 | 10.310 | 10.312 | 8.651 | 16% |
+| Large | 25,659 | 12 | 171.075 | 159.094 | 145.509 | 9% |
+| Local `data/frames/run-20261215-132555.qua` | 17,461 | 12 | 113.653 | 103.047 | 84.312 | 18% |
+
+On the config run, harmonic color went from 0.968 to 0.740 ms, decimation from 0.150 to 0.048 ms and Delaunay from 0.226 to 0.133 ms. The two larger cases have high variance during rapid decimation. Large ranged from 150–195 ms off and 140–154 ms on. All four short comparisons matched final node counts, both Delaunay violation counts and the five visual metrics to reported precision.
+
+### Visual and numerical checks
+
+Each value below averages the final frame of 16 generated runs per mode, seeds 132–147, 2,000 steps each. The harness counts triangles once across seam copies and weights corner statistics by triangle area. Brightness is the mean of sRGB channels, chroma is their range, and gradient is mean Euclidean sRGB distance along triangle sides. Contour length is in mesh units. These are diagnostics for changes in appearance.
+
+| Metric | Fast off | Fast on |
+|---|---:|---:|
+| Nodes | 1,053 | 1,047 |
+| Total contour length | 7,197,851 | 7,225,490 |
+| Brightness | 0.450 | 0.453 |
+| Chroma | 0.478 | 0.456 |
+| Gradient | 0.689 | 0.694 |
+| Near black or white (all channels below 0.02 or above 0.98) | 0.001% | 0.015% |
+
+Individual trajectories diverged. Seed 132 ended with 922 vs 1,279 nodes. Both browser renders still showed curved contours and smooth interior gradients. The lower mean chroma merits watching on longer runs. Seed 147 accounted for most of the near-pole weight in fast mode. This sample cannot establish long-term equivalence.
+
+The standalone test compared 2,000,001 CIELAB projections including both poles. The poles matched exactly and the largest sRGB channel difference was 1.44e-14 or less. All 24 Phase 1 regression cases matched with fast mode off. All 24 fast cases passed mesh and color checks. Per-step checks also passed on 2,000 fast config steps and 1,000 fast OklabSphere steps.
+
 ## Phase 1 update on top of `0051a90`
 
 The sections below describe the earlier baseline. For new comparisons use the Node harness from the repo root. It reads the current `public/config.json` including the brush parameters used by the automaton. No browser, frame packing, verification or file export runs inside the step timer.
@@ -134,8 +299,9 @@ While the original `femton` attached a single flat color to each triangle (`Tri:
 - **Directed half-edge contours (`edge.h`, `canvas.cpp`):**
   - `e->line()` is `e->w > 0.0` (cached by `color_to_line()` when `half_edge_color_dist(e) > color_dist_th`, or when `line_normal && edge_normal_crease(e)`).
   - `e->quasi_line()` is `e->w > 0.0 || e->j->w > 0.0`.
-- **Three perceptual color spaces (`wasm/src/common/color.h`, `color.cpp`):**
+- **Color spaces (`wasm/src/common/color.h`, `color.cpp`):**
   - `Col::OklabSphere` (`1`): Radial bijection from the Oklab sRGB gamut onto the unit ball $B^3$ (65×65 octahedral LUT + 10-step bisection polish) with overshoot-proportional tangent walk (`SphereWalk` / sector-coherent `SphereWalkGuide`).
+  - `Col::RgbSphere` (`3`) maps sRGB radially to the unit ball with the same overshoot walk as Oklab Sphere.
   - `Col::CieLab` (`0`, `CIELAB (ΔE /50)`): True CIE76 $\Delta E$ inside sRGB; out-of-gamut colors project along the star-shaped ray from `(50, 0, 0)` onto a 65×65 octahedral sRGB gamut LUT (+ 10-step polish) and drift tangentially with `overshoot = (r - R) / 50`.
   - `Col::CieLabRel` (`2`, `CIELAB (rel /R)` — **active in `public/config.json`**): Same as `CieLab` with relative overshoot `(r - R) / R`.
 

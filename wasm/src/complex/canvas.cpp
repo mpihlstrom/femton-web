@@ -12,9 +12,11 @@ void Complex::color_to_line(bool dirty_only) {
     // colors and adjacency within its origin star. Padding and normal-based
     // weights can also depend on neighboring stars, so always rebuild those.
     dirty_only = dirty_only && torus_mode && !line_normal;
-    const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const double space_scale = Col::metric_scale();
     const double th_scaled = color_dist_th / space_scale;
     const double th_sq = th_scaled * th_scaled;
+
+    const bool reuse = fast_automata && Col::metric() == Col::OklabSphereMetric;
 
     // Visit per node so each half-edge's color-space conversion runs AT MOST ONCE
     // (instead of twice), and flat-colored adjacent half-edges skip conversion completely.
@@ -22,11 +24,16 @@ void Complex::color_to_line(bool dirty_only) {
         if (n->invalid() || (dirty_only && !n->contours_dirty)) continue;
         n->contours_dirty = false;
 
-        // A star update invalidates both sides of each directed comparison.
-        // Leave unchanged stars intact between the entry and motion passes.
+        // The contour itself still needs both neighbors. Only reuse the
+        // point conversion, including across redraws, when its full input
+        // matches. Flips and tools can reassign colors between passes.
         Edge* previous = nullptr;
         for (auto e : *n) {
-            e->contour_space_valid = false;
+            e->contour_space_valid = reuse && e->oklab_valid &&
+                e->c.r * e->c.a == e->oklab_rgb[0] &&
+                e->c.g * e->c.a == e->oklab_rgb[1] &&
+                e->c.b * e->c.a == e->oklab_rgb[2];
+            e->oklab_valid = e->contour_space_valid;
             previous = e;
         }
         for (auto e : *n) {
@@ -52,17 +59,23 @@ void Complex::color_to_line(bool dirty_only) {
                 c1.g * c1.a == c2.g * c2.a &&
                 c1.b * c1.a == c2.b * c2.a) {
                 // Both transforms depend only on premultiplied RGB.
-                if (sp->contour_space_valid) {
+                if (!e->contour_space_valid && sp->contour_space_valid) {
                     std::copy_n(sp->o, 3, e->o);
                     e->contour_space_valid = true;
                 }
                 e->w = 0.0;
                 continue;
             }
-            auto convert = [](Edge* h) {
+            auto convert = [reuse](Edge* h) {
                 if (!h->contour_space_valid) {
-                    h->c.to_space(h->o[0], h->o[1], h->o[2]);
+                    h->c.to_metric(h->o[0], h->o[1], h->o[2], reuse);
                     h->contour_space_valid = true;
+                    if (reuse) {
+                        h->oklab_valid = true;
+                        h->oklab_rgb[0] = h->c.r * h->c.a;
+                        h->oklab_rgb[1] = h->c.g * h->c.a;
+                        h->oklab_rgb[2] = h->c.b * h->c.a;
+                    }
                 }
             };
             convert(e);
@@ -89,7 +102,7 @@ void Complex::color_to_line(bool dirty_only) {
     }
 }
 
-bool Complex::can_merge_star(Node* n) const
+bool Complex::can_merge_star(Node* n, bool check_contours) const
 {
     if (!n || n->invalid() || n->type == Node::Corner || n->type == Node::Padding)
         return false;
@@ -100,6 +113,9 @@ bool Complex::can_merge_star(Node* n) const
     int deg = 0;
     for (auto e : *n) {
         if (!e->t || e->t->invalid()) continue;
+        // A common mean within Merge ΔE of both corners is impossible
+        // across a larger jump. Only use fresh color-based weights.
+        if (check_contours && e->w > 2.0 * merge_color_dist_th) return false;
         if (deg < 32) {
             stack_star[deg++] = e;
         } else {
@@ -155,7 +171,7 @@ bool Complex::can_merge_star(Node* n) const
     double ar = avg_col.r * avg_col.a, ag = avg_col.g * avg_col.a, ab = avg_col.b * avg_col.a;
     bool avg_space_ready = false;
     double avg0 = 0.0, avg1 = 0.0, avg2 = 0.0;
-    const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const double space_scale = Col::metric_scale();
     const double th_scaled = merge_color_dist_th / space_scale;
     const double th_sq = th_scaled * th_scaled;
 
@@ -164,11 +180,11 @@ bool Complex::can_merge_star(Node* n) const
         double er = ec.r * ec.a, eg = ec.g * ec.a, eb = ec.b * ec.a;
         if (er == ar && eg == ag && eb == ab) continue;
         if (!avg_space_ready) {
-            avg_col.to_space(avg0, avg1, avg2);
+            avg_col.to_metric(avg0, avg1, avg2);
             avg_space_ready = true;
         }
         double c0, c1, c2;
-        ec.to_space(c0, c1, c2);
+        ec.to_metric(c0, c1, c2);
         double d0 = c0 - avg0, d1 = c1 - avg1, d2 = c2 - avg2;
         if (d0 * d0 + d1 * d1 + d2 * d2 > th_sq)
             return false;
@@ -182,7 +198,7 @@ bool Complex::can_merge_star(Node* n) const
     if (zscale < 1e-12)
         return false;
     const double inv_z = 1.0 / zscale;
-    const double ch_scale = (Col::active_space == Col::OklabSphere) ? 0.5 : 0.01;
+    const double ch_scale = Col::metric_scale() * 0.01;
 
     auto tri_cross_3 = [this, inv_z, ch_scale](Edge* e, Vec3 out_cp[3]) -> bool {
         if (!e || !e->t || e->t->invalid()) return false;
@@ -193,9 +209,9 @@ bool Complex::can_merge_star(Node* n) const
         if (ef.dot() < 1e-24 || ge.dot() < 1e-24) return false;
 
         double ce[3], cf[3], cg[3];
-        e->c.to_space(ce[0], ce[1], ce[2]);
-        f->c.to_space(cf[0], cf[1], cf[2]);
-        g->c.to_space(cg[0], cg[1], cg[2]);
+        e->c.to_metric(ce[0], ce[1], ce[2]);
+        f->c.to_metric(cf[0], cf[1], cf[2]);
+        g->c.to_metric(cg[0], cg[1], cg[2]);
 
         for (int k = 0; k < 3; ++k) {
             double ie = ce[k] * ch_scale;
@@ -955,9 +971,9 @@ void Complex::minlengthmerge(Node& n) {
     }
 }
 
-void Complex::decimate(Node& n) {
+void Complex::decimate(Node& n, bool check_contours) {
     if (n.invalid() || n.type == Node::Corner) return;
-    if (!can_merge_star(&n)) return;
+    if (!can_merge_star(&n, check_contours)) return;
 
     Edge* mergee = nullptr;
     if (n.type == Node::Border) {
@@ -982,8 +998,8 @@ void Complex::decimate(Node& n) {
 
 static inline void col_to_norm_space(Col const& col, double out[3]) {
     double c0, c1, c2;
-    col.to_space(c0, c1, c2);
-    const double s = (Col::active_space == Col::OklabSphere) ? 0.5 : 0.01;
+    col.to_metric(c0, c1, c2);
+    const double s = Col::metric_scale() * 0.01;
     out[0] = c0 * s;
     out[1] = c1 * s;
     out[2] = c2 * s;
@@ -1040,7 +1056,7 @@ bool Complex::quad_is_planar(Edge const* e) const {
 
     // Continuity check across the shared edge e using Merge ΔE (merge_color_dist_th),
     // matching decimate's threshold instead of Contour ΔE (color_dist_th).
-    // In col_to_norm_space, both OklabSphere (*0.5) and CIELAB (*0.01) map ΔE distance by *0.01.
+    // In col_to_norm_space, both spheres (*0.5) and CIELAB (*0.01) map ΔE distance by *0.01.
     const double merge_th_norm = merge_color_dist_th * 0.01;
     const double merge_th_sq = merge_th_norm * merge_th_norm;
     double dA0 = cA1[0] - cA2[0], dA1 = cA1[1] - cA2[1], dA2 = cA1[2] - cA2[2];
@@ -1251,6 +1267,7 @@ double Complex::ddt_flip(Edge* e, bool naive) {
 
 int Complex::lawson_simple(bool naive) {
     for (auto t : ts) {
+        t->a.oklab_valid = t->b.oklab_valid = t->c.oklab_valid = false;
         col_to_norm_space(t->a.c, t->a.o);
         col_to_norm_space(t->b.c, t->b.o);
         col_to_norm_space(t->c.c, t->c.o);
@@ -1266,6 +1283,7 @@ int Complex::lawson_simple(bool naive) {
 
 int Complex::lawson(bool naive, double slack, int max_passes) {
     for (auto t : ts) {
+        t->a.oklab_valid = t->b.oklab_valid = t->c.oklab_valid = false;
         col_to_norm_space(t->a.c, t->a.o);
         col_to_norm_space(t->b.c, t->b.o);
         col_to_norm_space(t->c.c, t->c.o);
@@ -2051,6 +2069,52 @@ void Complex::automata_boids(AutomataProfile& profile) {
     }
 }
 
+// A straight mixing ray is generally curved in a different metric.
+// Check the actual proposed color (including the walk) against both
+// original neighbors. If needed, back off along the in-gamut RGB segment.
+// Defer writes so neither the snapshot nor the random stream is resampled.
+namespace {
+struct ColorWriteback {
+    double threshold;
+    std::vector<std::pair<Edge*, Col>> pending;
+
+    explicit ColorWriteback(double limit) : threshold(limit) {}
+
+    template<class Delta>
+    void write(Delta const& sd, Col const& proposed) {
+        Edge* e = sd.e;
+        if (threshold <= 0.0) {
+            e->c = proposed;
+            return;
+        }
+        auto protected_neighbor = [&](Edge const* nb) -> Col const* {
+            if (!nb || !nb->t || nb->t->invalid() || nb->t->type == Tri::Padding) return nullptr;
+            return e->c.dist(nb->c) < threshold ? &nb->c : nullptr;
+        };
+        auto left = sd.clamp_left && e->prv ? protected_neighbor(e->prv->j) : nullptr;
+        auto right = sd.clamp_right ? protected_neighbor(e->sprv()) : nullptr;
+        auto within = [&](Col const& col) {
+            return (!left || col.dist(*left) <= threshold) && (!right || col.dist(*right) <= threshold);
+        };
+        if (within(proposed)) {
+            pending.emplace_back(e, proposed);
+            return;
+        }
+        double lo = 0.0, hi = 1.0;
+        for (int i = 0; i < 12; ++i) {
+            double mid = (lo + hi) * 0.5;
+            if (within(Col::lerp(e->c, proposed, mid))) lo = mid;
+            else hi = mid;
+        }
+        pending.emplace_back(e, Col::lerp(e->c, proposed, lo));
+    }
+
+    void commit() const {
+        for (auto const& item : pending) item.first->c = item.second;
+    }
+};
+}
+
 void Complex::apply_line_color_rule() {
     double f1 = std::max(-1.0, std::min(1.0, line_blend_1));
     double f2 = std::max(-1.0, std::min(1.0, line_blend_2));
@@ -2227,8 +2291,10 @@ void Complex::apply_line_color_rule() {
     // Pass 2b (Merge ΔE clamp guard): if a transverse neighbor satisfied dist < merge_color_dist_th
     // before mixing, clamp the mixing ray (base + t * delta) so dist <= merge_color_dist_th holds.
     // Evaluated against unmodified neighbor colors before any e->c is written.
-    if (do_de_clamp && merge_color_dist_th > 0.0) {
-        const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const bool clamp_merge = do_de_clamp && merge_color_dist_th > 0.0;
+    ColorWriteback output(clamp_merge && !Col::shared_coordinates() ? merge_color_dist_th : 0.0);
+    if (clamp_merge && Col::shared_coordinates()) {
+        const double space_scale = Col::metric_scale();
         const double R = merge_color_dist_th / space_scale;
         const double R_sq = R * R;
 
@@ -2283,17 +2349,18 @@ void Complex::apply_line_color_rule() {
     for (auto const& sd : delta_list) {
         Edge* e = sd.e;
         if (!e || !e->t || e->t->invalid()) continue;
-        e->c = Col::from_space(
+        output.write(sd, Col::from_space(
             sd.base0 + sd.c0,
             sd.base1 + sd.c1,
             sd.base2 + sd.c2,
             e->c.a + sd.a,
             &sphere_walk
-        );
+        ));
     }
+    output.commit();
 }
 
-void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
+void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     const double c_contrast     = std::max(-1.0, std::min(1.0, harmonic_contrast));
     const double c_contrast_len = std::max(-10.0, std::min(10.0, harmonic_contrast_len));
     const int contrast_len_mode = (harmonic_contrast_len_mode >= 0 && harmonic_contrast_len_mode <= 3)
@@ -2318,7 +2385,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
     const bool do_len_guard = (guard & 1) != 0;
     const bool do_de_clamp  = (guard & 2) != 0;
 
-    const double space_scale = (Col::active_space == Col::OklabSphere) ? 50.0 : 1.0;
+    const double space_scale = Col::metric_scale();
 
     static std::vector<Node*> orig_nodes;
     orig_nodes.clear();
@@ -2384,11 +2451,14 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
     delta_list.clear();
     int next_sector_id = 0;
 
-    auto base_color = [reuse_contours](Edge const* e, double& x, double& y, double& z) {
+    // Edge::o holds metric coordinates. Only blend them in a matching space.
+    const bool shared = Col::shared_coordinates();
+    reuse_contours = reuse_contours && shared;
+    auto base_color = [reuse_contours, fast](Edge const* e, double& x, double& y, double& z) {
         if (reuse_contours && e->contour_space_valid) {
             x = e->o[0]; y = e->o[1]; z = e->o[2];
         } else {
-            e->c.to_space(x, y, z);
+            e->c.to_space(x, y, z, fast);
         }
     };
 
@@ -2433,6 +2503,18 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
         } else {
             base_color(e, b0, b1, b2);
         }
+    };
+
+    // Beltrami weights describe the color surface, while the weighted
+    // increments themselves must stay in the mixing space.
+    auto metric_delta_sq = [&](Edge const* a, Edge const* b, double x, double y, double z) {
+        if (!shared) {
+            double u, v, w;
+            a->c.to_metric(x, y, z);
+            b->c.to_metric(u, v, w);
+            x -= u; y -= v; z -= w;
+        }
+        return x * x + y * y + z * z;
     };
 
     struct OppColor {
@@ -2749,7 +2831,8 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
             // Contour boundary rays use inverse lengths directly. A wedge
             // bounded by two contours contributes no interior half-weights.
             const bool use_weights = need_weights && !(is_line[i] && is_line[i + 1 == deg ? 0 : i + 1]);
-            if ((need_angles || (use_weights && harmonic_laplace_weight == 0)) &&
+            const bool direct_half = fast && !need_angles && area2 > 0.0;
+            if ((need_angles || (!direct_half && use_weights && harmonic_laplace_weight == 0)) &&
                 lab > 1e-12 && lac > 1e-12) {
                 double inv = 1.0 / (lab * lac);
                 double sin_t = std::max(0.0, area2 * inv);
@@ -2764,8 +2847,15 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
             if (use_weights) {
                 if (harmonic_laplace_weight == 0) {
                     // Mean Value Coordinates (Floater 2003): tan(theta/2) / |edge|, strictly positive & exact linear precision
-                    double th_safe = std::min(theta[i], PI - 1e-6);
-                    double tan_h = std::tan(0.5 * th_safe);
+                    double tan_h;
+                    if (direct_half) {
+                        // Select the half-angle identity without cancellation near 0 or π.
+                        double dot = ab.x * ac.x + ab.y * ac.y;
+                        tan_h = dot >= 0.0 ? area2 / (lab * lac + dot) : (lab * lac - dot) / area2;
+                        tan_h = std::min(tan_h, std::tan(0.5 * (PI - 1e-6)));
+                    } else {
+                        tan_h = std::tan(0.5 * std::min(theta[i], PI - 1e-6));
+                    }
                     cot_ab[i] = (lab > 1e-12) ? (tan_h / lab) : 0.0;
                     cot_ca[i] = (lac > 1e-12) ? (tan_h / lac) : 0.0;
                 } else if (harmonic_laplace_weight == 3) {
@@ -2775,11 +2865,18 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
                 } else if (harmonic_laplace_weight == 2) {
                     // 5D Beltrami operator (Desbrun et al. 2000, Eq. 14): cotangents in (x, y, zscale*c0, zscale*c1, zscale*c2)
                     const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                    const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
+                    const double cs = Col::metric_scale() * 0.01 * zscale;
                     Vec2 bc = Vec2(edge_vec_i(e->nxt));
+                    double a0 = s0[i], a1 = s1[i], a2 = s2[i];
                     double b0, b1, b2, c0, c1, c2;
-                    read_base(e->nxt, b0, b1, b2);
-                    read_base(e->prv, c0, c1, c2);
+                    if (shared) {
+                        read_base(e->nxt, b0, b1, b2);
+                        read_base(e->prv, c0, c1, c2);
+                    } else {
+                        e->c.to_metric(a0, a1, a2);
+                        e->nxt->c.to_metric(b0, b1, b2);
+                        e->prv->c.to_metric(c0, c1, c2);
+                    }
                     auto cot5 = [](double const u[5], double const v[5]) -> double {
                         double uu = 0.0, vv = 0.0, uv = 0.0;
                         for (int d = 0; d < 5; ++d) {
@@ -2791,10 +2888,10 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
                         if (det2 <= 1e-24) return 0.0;
                         return uv / std::sqrt(det2);
                     };
-                    double uCA[5] = { ca.x, ca.y, cs * (s0[i] - c0), cs * (s1[i] - c1), cs * (s2[i] - c2) };
+                    double uCA[5] = { ca.x, ca.y, cs * (a0 - c0), cs * (a1 - c1), cs * (a2 - c2) };
                     double uCB[5] = { -bc.x, -bc.y, cs * (b0 - c0), cs * (b1 - c1), cs * (b2 - c2) };
                     double uBC[5] = { bc.x, bc.y, cs * (c0 - b0), cs * (c1 - b1), cs * (c2 - b2) };
-                    double uBA[5] = { -ab.x, -ab.y, cs * (s0[i] - b0), cs * (s1[i] - b1), cs * (s2[i] - b2) };
+                    double uBA[5] = { -ab.x, -ab.y, cs * (a0 - b0), cs * (a1 - b1), cs * (a2 - b2) };
                     cot_ab[i] = 0.5 * cot5(uCA, uCB);
                     cot_ca[i] = 0.5 * cot5(uBC, uBA);
                 } else {
@@ -3147,9 +3244,9 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
                                 double l2 = Vec2(edge_vec_i(star[k0])).dot();
                                 if (harmonic_laplace_weight == 2) {
                                     const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                                    const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
+                                    const double cs = Col::metric_scale() * 0.01 * zscale;
                                     double dc0 = b0 - s0[k0], dc1 = b1 - s1[k0], dc2 = b2 - s2[k0];
-                                    l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
+                                    l2 += cs * cs * metric_delta_sq(e_nxt, star[k0], dc0, dc1, dc2);
                                 }
                                 double w0 = 1.0 / std::max(1.0, std::sqrt(l2));
                                 if (w0 > 1e-12) {
@@ -3254,9 +3351,9 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
                                 double l2 = Vec2(edge_vec_i(e_prv)).dot();
                                 if (harmonic_laplace_weight == 2) {
                                     const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                                    const double cs = (Col::active_space == Col::OklabSphere) ? (0.5 * zscale) : (0.01 * zscale);
+                                    const double cs = Col::metric_scale() * 0.01 * zscale;
                                     double dc0 = b0 - s0[kL], dc1 = b1 - s1[kL], dc2 = b2 - s2[kL];
-                                    l2 += cs * cs * (dc0 * dc0 + dc1 * dc1 + dc2 * dc2);
+                                    l2 += cs * cs * metric_delta_sq(e_prv, star[kL], dc0, dc1, dc2);
                                 }
                                 double wL = 1.0 / std::max(1.0, std::sqrt(l2));
                                 if (wL > 1e-12) {
@@ -3320,7 +3417,9 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
     }
 
     // Pass 2b (Merge ΔE clamp guard): identical to apply_line_color_rule()
-    if (do_de_clamp && merge_color_dist_th > 0.0) {
+    const bool clamp_merge = do_de_clamp && merge_color_dist_th > 0.0;
+    ColorWriteback output(clamp_merge && !Col::shared_coordinates() ? merge_color_dist_th : 0.0);
+    if (clamp_merge && Col::shared_coordinates()) {
         const double R = merge_color_dist_th / space_scale;
         const double R_sq = R * R;
 
@@ -3398,7 +3497,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
         const double target[] = {nx, ny, nz, alpha};
         if (use_coherent_walk && sd.sector_id >= 0 && sd.sector_id == previous_sector &&
             std::memcmp(target, previous_target, sizeof(target)) == 0) {
-            e->c = previous_color;
+            output.write(sd, previous_color);
             continue;
         }
         if (use_coherent_walk && sd.sector_id >= 0 && Col::space_out_of_gamut(nx, ny, nz)) {
@@ -3416,14 +3515,15 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours) {
                 };
                 sec_ready[sid] = 1;
             }
-            e->c = Col::from_space(nx, ny, nz, alpha, nullptr, &sec_guides[sid]);
+            previous_color = Col::from_space(nx, ny, nz, alpha, nullptr, &sec_guides[sid], fast);
         } else {
-            e->c = Col::from_space(nx, ny, nz, alpha, &sphere_walk);
+            previous_color = Col::from_space(nx, ny, nz, alpha, &sphere_walk, nullptr, fast);
         }
         previous_sector = sd.sector_id;
         std::copy_n(target, 4, previous_target);
-        previous_color = e->c;
+        output.write(sd, previous_color);
     }
+    output.commit();
 }
 void Complex::apply_radial_push() {
     if (automata_radial_push == 0.0) return;
@@ -3564,7 +3664,7 @@ bool Complex::automata(double* phase_ms)
             refresh_contours();
         }
         if (do_harmonic_color) {
-            apply_harmonic_star_color_rule(true);
+            apply_harmonic_star_color_rule(true, fast_automata);
             profile.finish(AutomataProfile::Color);
             refresh_contours();
         }
@@ -3578,7 +3678,7 @@ bool Complex::automata(double* phase_ms)
             if (n->invalid()) continue;
             if (automata_scope.active && !automata_scope.contains(*this, n)) continue;
             minlengthmerge(*n);
-            decimate(*n);
+            decimate(*n, fast_automata && torus_mode && !line_normal && !n->contours_dirty);
         }
         profile.finish(AutomataProfile::Decimate);
         refresh_contours(true);
@@ -3604,6 +3704,8 @@ bool Complex::automata(double* phase_ms)
     if (delaunay_mode != 2) {
         if (automata_scope.active) {
             delaunify_in_scope(delaunay_mode == 1);
+        } else if (fast_automata) {
+            delaunify_bounded(delaunay_mode == 1);
         } else {
             delaunify(delaunay_mode == 1);
         }
@@ -3711,6 +3813,36 @@ bool Complex::flip_delaunay(Edge* e, bool constrained) {
     ++last_delaunay_flips;
     ++total_delaunay_flips;
     return true;
+}
+
+void Complex::delaunify_bounded(bool constrained) {
+    // Preserve scan order. A failed symmetric test also clears the twin
+    // until either incident triangle changes. A blocked torus diagonal
+    // remains dirty because a distant flip may unblock it.
+    for (auto t : ts) t->a.delaunay_dirty = t->b.delaunay_dirty = t->c.delaunay_dirty = true;
+    const bool check_contours = constrained && torus_mode && !line_normal;
+    // Bound the tail on difficult meshes. Any unfinished work is
+    // reconsidered from scratch after the next automata step.
+    for (int pass = 0; pass < 8; ++pass) {
+        bool flipped = false;
+        for (auto t : ts) {
+            for (Edge* e : {&t->a, &t->b, &t->c}) {
+                if (!e->delaunay_dirty || !e->j) continue;
+                Edge* j = e->j;
+                // A fresh jump above Merge ΔE already fails quad_is_planar.
+                if (check_contours &&
+                    ((e->w > merge_color_dist_th + 1e-9 && !e->n->contours_dirty) ||
+                     (j->w > merge_color_dist_th + 1e-9 && !j->n->contours_dirty))) {
+                    e->delaunay_dirty = j->delaunay_dirty = false;
+                } else if (flip_delaunay(e, constrained)) {
+                    flipped = true;
+                } else {
+                    j->delaunay_dirty = e->delaunay_dirty;
+                }
+            }
+        }
+        if (!flipped) break;
+    }
 }
 
 void Complex::delaunify(bool constrained) {
