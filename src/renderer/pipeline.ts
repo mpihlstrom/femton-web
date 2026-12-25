@@ -5,6 +5,7 @@ import {
   createTexture2D,
 } from './gl';
 import {
+  ACCUM_FRAG,
   COMPOSITION_FRAG,
   CONTROLNET_FRAG,
   CONTROLNET_VERT,
@@ -72,6 +73,7 @@ export class FemtonRenderer {
   private gaussianProg: WebGLProgram;
   private paintingProg: WebGLProgram;
   private compositionProg: WebGLProgram;
+  private accumProg: WebGLProgram;
 
   private surfaceVbo: WebGLBuffer;
   private edgesVbo: WebGLBuffer;
@@ -99,6 +101,7 @@ export class FemtonRenderer {
 
   private maxTexSize = 4096;
   private anisoExt: EXT_texture_filter_anisotropic | null = null;
+  private floatBufExt: unknown = null;
   private maxAniso = 1;
   private lpW = 0;
   private lpH = 0;
@@ -107,6 +110,10 @@ export class FemtonRenderer {
   private lpEdgesFbo?: PassFbo;
   private lpControlNetFbo?: PassFbo;
   private lpNodesFbo?: PassFbo;
+  private accumSrcFbo?: PassFbo;
+  private accumFbo0?: PassFbo;
+  private accumFbo1?: PassFbo;
+  private accumPing = 0;
 
   private u32ReadBuf = new Uint32Array(4);
   private u16ReadBuf = new Uint16Array(4);
@@ -125,6 +132,7 @@ export class FemtonRenderer {
     this.gl = gl;
     this.maxTexSize = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096;
     this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
+    this.floatBufExt = gl.getExtension('EXT_color_buffer_float');
     if (this.anisoExt) {
       this.maxAniso = Math.min(16, (gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) || 1);
     }
@@ -136,6 +144,7 @@ export class FemtonRenderer {
     this.gaussianProg = createProgram(gl, FULLSCREEN_VERT, GAUSSIAN_FRAG);
     this.paintingProg = createProgram(gl, FULLSCREEN_VERT, PAINTING_FRAG);
     this.compositionProg = createProgram(gl, FULLSCREEN_VERT, COMPOSITION_FRAG);
+    this.accumProg = createProgram(gl, FULLSCREEN_VERT, ACCUM_FRAG);
 
     this.surfaceVbo = gl.createBuffer()!;
     this.edgesVbo = gl.createBuffer()!;
@@ -454,6 +463,83 @@ export class FemtonRenderer {
     this.gaussianVFbo = this.createPassFbo({ color2: true, color2AtLoc1: true });
     this.paintingFbo = this.createPassFbo({});
     this.destroyLogPolarFbos();
+    this.destroyAccumFbos();
+  }
+
+  private destroyAccumFbos(): void {
+    this.destroyFbo(this.accumSrcFbo);
+    this.destroyFbo(this.accumFbo0);
+    this.destroyFbo(this.accumFbo1);
+    this.accumSrcFbo = undefined;
+    this.accumFbo0 = undefined;
+    this.accumFbo1 = undefined;
+  }
+
+  private createFloatAccumFbo(): PassFbo {
+    const gl = this.gl;
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const color = createTexture2D(gl, this.width, this.height, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.NEAREST);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(color);
+      throw new Error(`Incomplete RGBA16F accum framebuffer: 0x${status.toString(16)}`);
+    }
+    return { fbo, color };
+  }
+
+  supportsGpuAccum(): boolean {
+    return Boolean(this.floatBufExt);
+  }
+
+  // Renders one sub-frame into a GPU RGBA16F running-sum accumulator.
+  // On stepIndex === totalSteps - 1, resolves the exact 1/totalSteps average
+  // directly into the default framebuffer (ready for a single readPixels).
+  renderAccumulateStep(
+    engine: FemtonEngine,
+    settings: RenderSettings,
+    stepIndex: number,
+    totalSteps: number,
+    frameAspectOverride?: number
+  ): boolean {
+    if (!this.floatBufExt) return false;
+    try {
+      this.accumSrcFbo ??= this.createPassFbo({});
+      this.accumFbo0 ??= this.createFloatAccumFbo();
+      this.accumFbo1 ??= this.createFloatAccumFbo();
+    } catch {
+      this.floatBufExt = null;
+      this.destroyAccumFbos();
+      return false;
+    }
+
+    this.render(engine, settings, false, frameAspectOverride, this.accumSrcFbo.fbo);
+
+    const gl = this.gl;
+    const isFirst = stepIndex === 0;
+    const isLast = stepIndex >= totalSteps - 1;
+    if (isFirst) this.accumPing = 0;
+
+    const prevFbo = this.accumPing === 0 ? this.accumFbo0 : this.accumFbo1;
+    const nextFbo = this.accumPing === 0 ? this.accumFbo1 : this.accumFbo0;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : nextFbo.fbo);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(this.accumProg);
+    this.bindTex(this.accumProg, 'prev_accum', 0, prevFbo.color);
+    this.bindTex(this.accumProg, 'curr_frame', 1, this.accumSrcFbo.color);
+    gl.uniform1i(gl.getUniformLocation(this.accumProg, 'is_first'), isFirst ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.accumProg, 'scale'), isLast ? (1.0 / totalSteps) : 1.0);
+    gl.bindVertexArray(this.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+
+    if (!isLast) this.accumPing ^= 1;
+    return true;
   }
 
   uploadMesh(
@@ -481,15 +567,26 @@ export class FemtonRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
-  render(engine: FemtonEngine, settings: RenderSettings, includeCursor = true): void {
+  render(
+    engine: FemtonEngine,
+    settings: RenderSettings,
+    includeCursor = true,
+    frameAspectOverride?: number,
+    targetFbo: WebGLFramebuffer | null = null
+  ): void {
     const gl = this.gl;
     const cam = engine.getCamera();
     const isLogPolar = settings.projection === 'log_polar';
     const isTiled = !isLogPolar && settings.tileTorus && engine.isTorus();
     const useTorusFbo = isLogPolar || isTiled;
-    const aspect = this.width / this.height;
-    const halfWidth = useTorusFbo ? cam.canvasX : Math.max(cam.canvasX, cam.canvasY * aspect);
-    const halfHeight = useTorusFbo ? cam.canvasY : halfWidth / aspect;
+    const outAspect = this.width / this.height;
+    const frameAsp = (frameAspectOverride && frameAspectOverride > 0) ? frameAspectOverride : outAspect;
+    const cropScaleX = outAspect < frameAsp ? outAspect / frameAsp : 1.0;
+    const cropScaleY = outAspect > frameAsp ? frameAsp / outAspect : 1.0;
+    const frameHalfW = Math.max(cam.canvasX, cam.canvasY * frameAsp);
+    const frameHalfH = frameHalfW / frameAsp;
+    const halfWidth = useTorusFbo ? cam.canvasX : frameHalfW * cropScaleX;
+    const halfHeight = useTorusFbo ? cam.canvasY : frameHalfH * cropScaleY;
     const proj = createOrthoMatrix(-halfWidth, halfWidth, -halfHeight, halfHeight, -cam.canvasX * 10, cam.canvasX * 10);
     const mv = useTorusFbo
       ? createModelViewMatrix(0, 0, 0, 1.0)
@@ -670,7 +767,7 @@ export class FemtonRenderer {
     if (!useTorusFbo && settings.surface && settings.gaussian) this.configureSampling(this.gaussianVFbo.color, false);
     if (!useTorusFbo && settings.surface && settings.painting) this.configureSampling(this.paintingFbo.color, false);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(0.06, 0.06, 0.07, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -708,6 +805,8 @@ export class FemtonRenderer {
     const lpFitMode = settings.logPolarFit === 'stretch' ? 2 : (settings.logPolarFit === 'radial' ? 1 : 0);
     const lpFitPow = Math.max(0.05, Math.min(8.0, settings.logPolarFitPow || 1.0));
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'projection_mode'), isLogPolar ? 1 : (isTiled ? 2 : 0));
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'frame_aspect'), frameAsp);
+    gl.uniform2f(gl.getUniformLocation(this.compositionProg, 'crop_scale'), cropScaleX, cropScaleY);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_sectors'), sectors);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rings'), rings);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_twist'), twist);
@@ -870,6 +969,12 @@ export class FemtonRenderer {
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
     gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, target);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  readDefaultFramebufferInto(target: Uint8Array): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, target);
   }
 
   getSize(): { width: number; height: number } {

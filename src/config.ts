@@ -72,9 +72,16 @@ export interface FemtonConfig {
     };
     delaunay_mode?: 'unconstrained' | 'constrained' | 'none';
     save_frames?: boolean;
+    save_video?: boolean;
+    video_fps?: number;
+    video_crf?: number;
+    video_speed?: number;
+    video_blend?: boolean;
     run_frames?: number;
     automata_max_hz?: number;
     png_size?: number;
+    png_width?: number;
+    png_height?: number;
     contour_delta_e?: number;
     merge_delta_e?: number;
     merge_cos?: number;

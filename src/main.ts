@@ -249,7 +249,12 @@ async function boot() {
   const configJsonError = document.getElementById('config-json-error') as HTMLDivElement;
 
   const brushSettings = document.getElementById('brush-settings')!;
-  const pngSize = document.getElementById('png-size') as HTMLInputElement;
+  const pngWidth = document.getElementById('png-width') as HTMLInputElement;
+  const pngHeight = document.getElementById('png-height') as HTMLInputElement;
+  const inputVideoFps = document.getElementById('video-fps') as HTMLInputElement;
+  const inputVideoCrf = document.getElementById('video-crf') as HTMLInputElement;
+  const inputVideoSpeed = document.getElementById('video-speed') as HTMLInputElement;
+  const cbVideoBlend = document.getElementById('cb-video-blend') as HTMLInputElement;
   type MeshSource =
     | { kind: 'blank' }
     | { kind: 'bw_torus'; subdivide: boolean }
@@ -320,7 +325,7 @@ async function boot() {
   };
   const scheduleRunStep = () => {
     if (!autoIterate || stepQueued || savingFrame) return;
-    if (!cbSaveFrames.checked && automataMaxHz > 0) {
+    if (!cbSaveFrames.checked && !cbSaveVideo.checked && automataMaxHz > 0) {
       const minInterval = 1000 / automataMaxHz;
       const wait = Math.ceil(lastAutoStepMs + minInterval - performance.now());
       if (wait > 0) {
@@ -348,7 +353,9 @@ async function boot() {
   const sliderBrushTimerHz = document.getElementById('slider-brush-timer-hz') as HTMLInputElement;
   const valBrushTimerHz = document.getElementById('val-brush-timer-hz') as HTMLElement;
   const cbSaveFrames = document.getElementById('cb-save-frames') as HTMLInputElement;
+  const cbSaveVideo = document.getElementById('cb-save-video') as HTMLInputElement;
   const btnPickFrameDir = document.getElementById('btn-pick-frame-dir') as HTMLButtonElement;
+  const isRecordingFrames = () => cbSaveFrames.checked || cbSaveVideo.checked;
   const statusHint = document.getElementById('status-hint') as HTMLElement;
   const defaultStatusHint = statusHint?.textContent || '';
 
@@ -395,11 +402,12 @@ async function boot() {
   };
 
   const syncRunUI = () => {
-    const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+    const recording = isRecordingFrames();
+    const count = recording ? savedFramesInRun : runStepsInRun;
     if (autoIterate) {
       btnRunAutomata.textContent = runFrameTarget > 0
         ? `Pause (Q) · ${count}/${runFrameTarget}`
-        : (cbSaveFrames.checked ? `Pause (Q) · ${count}` : 'Pause (Q)');
+        : (recording ? `Pause (Q) · ${count}` : 'Pause (Q)');
     } else if (runPaused) {
       btnRunAutomata.textContent = runFrameTarget > 0
         ? `Resume (Q) · ${count}/${runFrameTarget}`
@@ -411,6 +419,9 @@ async function boot() {
     syncBgKeepAlive();
   };
 
+  let finishVideoRecording = async (_showStatus = true): Promise<void> => {};
+  let flushVideoInFlight = async (): Promise<void> => {};
+
   const stopRun = () => {
     ++runGeneration;
     clearScheduledRunStep();
@@ -421,6 +432,7 @@ async function boot() {
     savedFramesInRun = 0;
     runFrameTarget = 0;
     pendingSaveFrame = false;
+    void finishVideoRecording(true);
     syncRunUI();
   };
 
@@ -430,8 +442,9 @@ async function boot() {
     autoIterate = false;
     runPaused = true;
     pendingSaveFrame = false;
+    void flushVideoInFlight();
     if (statusHint) {
-      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
       statusHint.textContent = statusMsg || (currentRunId
         ? `Paused at ${count} frames (${currentRunId})`
         : `Paused at ${count} frames`);
@@ -443,7 +456,7 @@ async function boot() {
     const v = getRunFramesLimit();
     inputRunFrames.value = String(v);
     if (autoIterate || runPaused) {
-      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
       if (v === 0) runFrameTarget = 0;
       else if (count < v) runFrameTarget = v;
     }
@@ -476,14 +489,14 @@ async function boot() {
       return;
     }
     if (runPaused) {
-      // Resume in the same run folder without duplicating the last saved frame
+      // Resume in the same run folder / MP4 session without duplicating the last saved frame
       autoIterate = true;
       runPaused = false;
-      if (cbSaveFrames.checked && !currentRunId) {
+      if (isRecordingFrames() && !currentRunId) {
         currentRunId = makeRunId();
       }
       const limit = getRunFramesLimit();
-      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
+      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
       if (limit === 0) {
         runFrameTarget = 0;
       } else if (runFrameTarget === 0 || count >= runFrameTarget) {
@@ -493,7 +506,7 @@ async function boot() {
       scheduleRunStep();
       return;
     }
-    // Start a fresh run session (new folder)
+    // Start a fresh run session (new folder or MP4 file)
     ++runGeneration;
     autoIterate = true;
     runPaused = false;
@@ -501,7 +514,7 @@ async function boot() {
     runStepsInRun = 0;
     savedFramesInRun = 0;
     runFrameTarget = getRunFramesLimit();
-    if (cbSaveFrames.checked) {
+    if (isRecordingFrames()) {
       pendingSaveFrame = true;
       frameNeedsRender = true;
     }
@@ -1998,8 +2011,10 @@ async function boot() {
   const pngCanvas = document.createElement('canvas');
   let pngRenderer: FemtonRenderer | undefined;
   const displayGl = canvas.getContext('webgl2')!;
-  pngSize.max = String(Math.min(displayGl.getParameter(displayGl.MAX_TEXTURE_SIZE),
+  const maxPngDim = String(Math.min(displayGl.getParameter(displayGl.MAX_TEXTURE_SIZE),
     displayGl.getParameter(displayGl.MAX_RENDERBUFFER_SIZE), ...displayGl.getParameter(displayGl.MAX_VIEWPORT_DIMS)));
+  pngWidth.max = maxPngDim;
+  pngHeight.max = maxPngDim;
 
   const uploadPreparedMesh = (target: FemtonRenderer) => {
     const frame = engine.getPreparedFrame();
@@ -2022,24 +2037,16 @@ async function boot() {
 
   const canvasToPngBlob = async (): Promise<Blob | null> => {
     try {
-      if (!pngSize.checkValidity()) throw new Error(pngSize.validationMessage);
-      const size = pngSize.valueAsNumber;
-      const ratio = frameAspectRatio(frameAspect);
-      const maxDim = Number(pngSize.max) || 8192;
-      let exportW = size;
-      let exportH = size;
-      if (ratio < 1.0) {
-        exportW = size;
-        exportH = Math.round(size / ratio);
-      } else if (ratio > 1.0) {
-        exportH = size;
-        exportW = Math.round(size * ratio);
-      }
-      if (exportW > maxDim || exportH > maxDim) {
-        const s = maxDim / Math.max(exportW, exportH);
-        exportW = Math.max(1, Math.floor(exportW * s));
-        exportH = Math.max(1, Math.floor(exportH * s));
-      }
+      if (!pngWidth.checkValidity()) throw new Error(pngWidth.validationMessage);
+      if (!pngHeight.checkValidity()) throw new Error(pngHeight.validationMessage);
+      const exportW = Math.floor(pngWidth.valueAsNumber);
+      const exportH = Math.floor(pngHeight.valueAsNumber);
+      const cam = engine.getCamera();
+      const liveFrameAspect = frameAspect !== '1:1'
+        ? frameAspectRatio(frameAspect)
+        : ((settings.projection === 'log_polar' || (settings.tileTorus && engine.isTorus()))
+            ? 1.0
+            : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0));
       if (pngCanvas.width !== exportW || pngCanvas.height !== exportH) {
         pngCanvas.width = exportW;
         pngCanvas.height = exportH;
@@ -2048,7 +2055,7 @@ async function boot() {
       pngRenderer.resize(exportW, exportH);
       if (meshNeedsUpload) updateDisplayMesh();
       uploadPreparedMesh(pngRenderer);
-      pngRenderer.render(engine, settings, false);
+      pngRenderer.render(engine, settings, false, liveFrameAspect);
       const blob = await new Promise<Blob | null>(resolve => pngCanvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG encoding failed');
       return blob;
@@ -2129,10 +2136,261 @@ async function boot() {
     }
   });
 
+  // Direct raw WebGL -> ffmpeg MP4 recording (double-buffered, 1 frame in-flight over localhost)
+  let videoSessionId: string | null = null;
+  let videoSessionPath = '';
+  let videoSessionW = 0;
+  let videoSessionH = 0;
+  let videoPixelBufs: [Uint8Array, Uint8Array] | null = null;
+  let videoBufIdx = 0;
+  let videoInFlight: Promise<void> | null = null;
+  let videoUploadError: string | null = null;
+  let videoStartTimeMs = 0;
+
+  const getVideoFps = (): number => {
+    const v = Math.round(Number(inputVideoFps?.value ?? 60));
+    return Number.isFinite(v) ? Math.max(1, Math.min(240, v)) : 60;
+  };
+  const getVideoCrf = (): number => {
+    const v = Math.round(Number(inputVideoCrf?.value ?? 14));
+    return Number.isFinite(v) ? Math.max(0, Math.min(51, v)) : 14;
+  };
+  const getVideoSpeed = (): number => {
+    const v = Math.round(Number(inputVideoSpeed?.value ?? 1));
+    return Number.isFinite(v) ? Math.max(1, Math.min(64, v)) : 1;
+  };
+  let videoCpuAccumBuf: Uint32Array | null = null;
+  let videoCpuTmpBuf: Uint8Array | null = null;
+
+  flushVideoInFlight = async () => {
+    if (videoInFlight) {
+      await videoInFlight;
+      videoInFlight = null;
+    }
+  };
+
+  finishVideoRecording = async (showStatus = true) => {
+    await flushVideoInFlight();
+    const id = videoSessionId;
+    if (!id) return;
+    videoSessionId = null;
+    videoSessionW = 0;
+    videoSessionH = 0;
+    const savedPath = videoSessionPath;
+    videoSessionPath = '';
+    try {
+      const res = await fetch(`/api/video/finish?id=${encodeURIComponent(id)}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        if (showStatus && statusHint) statusHint.textContent = `MP4 finalize error: ${data.error || res.statusText}`;
+        return;
+      }
+      if (showStatus && statusHint && !data.alreadyClosed) {
+        const mb = ((Number(data.bytes) || 0) / (1024 * 1024)).toFixed(2);
+        statusHint.textContent = `Saved MP4: ${data.path || savedPath} (${data.frames} frames · ${mb} MB)`;
+      }
+    } catch (err) {
+      if (showStatus && statusHint) statusHint.textContent = `MP4 finalize failed: ${String(err)}`;
+    }
+  };
+
+  const startVideoSessionIfNeeded = async (exportW: number, exportH: number): Promise<boolean> => {
+    if (videoSessionId && videoSessionW === exportW && videoSessionH === exportH) {
+      return true;
+    }
+    if (videoSessionId) {
+      await finishVideoRecording(false);
+    }
+    const runId = currentRunId || makeRunId();
+    const fps = getVideoFps();
+    const crf = getVideoCrf();
+    const res = await fetch('/api/video/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run: runId, width: exportW, height: exportH, fps, crf, preset: 'veryfast' }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    videoSessionId = data.id;
+    videoSessionPath = data.path;
+    videoSessionW = exportW;
+    videoSessionH = exportH;
+    videoUploadError = null;
+    videoStartTimeMs = performance.now();
+    const byteLen = exportW * exportH * 4;
+    if (!videoPixelBufs || videoPixelBufs[0].length !== byteLen) {
+      videoPixelBufs = [new Uint8Array(byteLen), new Uint8Array(byteLen)];
+      videoBufIdx = 0;
+    }
+    return true;
+  };
+
+  const captureAndSendVideoFrame = async (includeInitialState: boolean): Promise<string | undefined> => {
+    try {
+      if (videoUploadError) {
+        const err = videoUploadError;
+        videoUploadError = null;
+        throw new Error(err);
+      }
+      if (!pngWidth.checkValidity()) throw new Error(pngWidth.validationMessage);
+      if (!pngHeight.checkValidity()) throw new Error(pngHeight.validationMessage);
+      const exportW = Math.floor(pngWidth.valueAsNumber);
+      const exportH = Math.floor(pngHeight.valueAsNumber);
+      if ((exportW & 1) !== 0 || (exportH & 1) !== 0) {
+        throw new Error(`MP4 requires even Width & Height (got ${exportW}×${exportH})`);
+      }
+      await startVideoSessionIfNeeded(exportW, exportH);
+
+      const cam = engine.getCamera();
+      const liveFrameAspect = frameAspect !== '1:1'
+        ? frameAspectRatio(frameAspect)
+        : ((settings.projection === 'log_polar' || (settings.tileTorus && engine.isTorus()))
+            ? 1.0
+            : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0));
+      if (pngCanvas.width !== exportW || pngCanvas.height !== exportH) {
+        pngCanvas.width = exportW;
+        pngCanvas.height = exportH;
+      }
+      pngRenderer ??= new FemtonRenderer(pngCanvas);
+      pngRenderer.resize(exportW, exportH);
+
+      const speed = getVideoSpeed();
+      const blend = speed > 1 && Boolean(cbVideoBlend?.checked);
+      const buf = videoPixelBufs![videoBufIdx];
+
+      if (blend) {
+        const useGpuAccum = pngRenderer.supportsGpuAccum();
+        const byteLen = exportW * exportH * 4;
+        if (!useGpuAccum) {
+          if (!videoCpuAccumBuf || videoCpuAccumBuf.length !== byteLen) {
+            videoCpuAccumBuf = new Uint32Array(byteLen);
+            videoCpuTmpBuf = new Uint8Array(byteLen);
+          } else {
+            videoCpuAccumBuf.fill(0);
+          }
+        }
+        let gpuOk = useGpuAccum;
+        for (let k = 0; k < speed; ++k) {
+          if (k > 0 || !includeInitialState) {
+            lastAutoStepMs = performance.now();
+            engine.automata();
+            ++runStepsInRun;
+            meshNeedsUpload = true;
+          }
+          if (k === speed - 1) {
+            if (meshNeedsUpload) updateDisplayMesh();
+          } else {
+            engine.prepareFrame();
+          }
+          uploadPreparedMesh(pngRenderer);
+          if (gpuOk) {
+            gpuOk = pngRenderer.renderAccumulateStep(engine, settings, k, speed, liveFrameAspect);
+            if (!gpuOk) {
+              // Rare fallback if RGBA16F framebuffer failed at runtime: re-render current frame to CPU accum
+              if (!videoCpuAccumBuf || videoCpuAccumBuf.length !== byteLen) {
+                videoCpuAccumBuf = new Uint32Array(byteLen);
+                videoCpuTmpBuf = new Uint8Array(byteLen);
+              } else {
+                videoCpuAccumBuf.fill(0);
+              }
+            }
+          }
+          if (!gpuOk) {
+            pngRenderer.render(engine, settings, false, liveFrameAspect);
+            pngRenderer.readDefaultFramebufferInto(videoCpuTmpBuf!);
+            const acc = videoCpuAccumBuf!;
+            const tmp = videoCpuTmpBuf!;
+            for (let i = 0; i < byteLen; ++i) acc[i] += tmp[i];
+          }
+        }
+        if (gpuOk) {
+          pngRenderer.readDefaultFramebufferInto(buf);
+        } else {
+          const acc = videoCpuAccumBuf!;
+          const half = speed >> 1;
+          for (let i = 0; i < byteLen; ++i) buf[i] = Math.floor((acc[i] + half) / speed);
+        }
+      } else {
+        if (!includeInitialState) {
+          for (let k = 0; k < speed; ++k) {
+            lastAutoStepMs = performance.now();
+            engine.automata();
+            ++runStepsInRun;
+          }
+          markDirty(true);
+        }
+        if (meshNeedsUpload) updateDisplayMesh();
+        uploadPreparedMesh(pngRenderer);
+        pngRenderer.render(engine, settings, false, liveFrameAspect);
+        pngRenderer.readDefaultFramebufferInto(buf);
+      }
+
+      // Await the previous in-flight HTTP/ffmpeg frame write before queuing the next one
+      // (keeps at most 1 frame in-flight while overlapping simulation + GPU render with ffmpeg encoding).
+      await flushVideoInFlight();
+      if (videoUploadError) {
+        const err = videoUploadError;
+        videoUploadError = null;
+        throw new Error(err);
+      }
+
+      const sid = videoSessionId;
+      if (!sid) return undefined;
+      videoBufIdx ^= 1;
+      videoInFlight = fetch(`/api/video/frame?id=${encodeURIComponent(sid)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: buf as unknown as BodyInit,
+      }).then(async (res) => {
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try {
+            const d = await res.json();
+            if (d?.error) msg = d.error;
+          } catch {
+            // ignore
+          }
+          videoUploadError = msg;
+        }
+      }).catch((err) => {
+        videoUploadError = String(err);
+      });
+
+      return videoSessionPath;
+    } catch (error) {
+      autoIterate = false;
+      pendingSaveFrame = false;
+      void finishVideoRecording(false);
+      syncRunUI();
+      statusHint.textContent = `MP4 export failed: ${error}`;
+      return undefined;
+    }
+  };
+
   cbSaveFrames?.addEventListener('change', () => {
+    if (cbSaveFrames.checked && cbSaveVideo.checked) {
+      cbSaveVideo.checked = false;
+      void finishVideoRecording(true);
+    }
     if (!cbSaveFrames.checked) {
       pendingSaveFrame = false;
       if (statusHint) statusHint.textContent = defaultStatusHint;
+    } else if (autoIterate && !currentRunId) {
+      currentRunId = makeRunId();
+      savedFramesInRun = 0;
+    }
+    syncRunUI();
+  });
+
+  cbSaveVideo?.addEventListener('change', () => {
+    if (cbSaveVideo.checked && cbSaveFrames.checked) {
+      cbSaveFrames.checked = false;
+    }
+    if (!cbSaveVideo.checked) {
+      pendingSaveFrame = false;
+      void finishVideoRecording(true);
     } else if (autoIterate && !currentRunId) {
       currentRunId = makeRunId();
       savedFramesInRun = 0;
@@ -2271,9 +2529,15 @@ async function boot() {
         fast_automata: cbFastAutomata.checked,
         delaunay_mode: delaunayModeToString(engine.getDelaunayMode()),
         save_frames: cbSaveFrames.checked,
+        save_video: cbSaveVideo.checked,
+        video_fps: getVideoFps(),
+        video_crf: getVideoCrf(),
+        video_speed: getVideoSpeed(),
+        video_blend: Boolean(cbVideoBlend?.checked),
         run_frames: getRunFramesLimit(),
         automata_max_hz: automataMaxHz,
-        png_size: pngSize.checkValidity() ? pngSize.valueAsNumber : 1080,
+        png_width: pngWidth.checkValidity() ? Math.floor(pngWidth.valueAsNumber) : 1080,
+        png_height: pngHeight.checkValidity() ? Math.floor(pngHeight.valueAsNumber) : 1080,
         contour_delta_e: roundNum(engine.getColorDistTh(), 4),
         merge_delta_e: roundNum(engine.getMergeColorDistTh(), 4),
         merge_cos: roundNum(engine.getMergeCosThresh(), 6),
@@ -2646,13 +2910,41 @@ async function boot() {
         selectDelaunayMode.value = String(legacyDm);
         engine.setDelaunayMode(legacyDm);
       }
-      if (typeof t.png_size === 'number' && Number.isInteger(t.png_size) && t.png_size > 0 && t.png_size <= Number(pngSize.max)) {
-        pngSize.value = String(t.png_size);
+      const maxDimNum = Number(maxPngDim) || 8192;
+      const validDim = (v: unknown): v is number =>
+        typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= maxDimNum;
+      if (validDim(t.png_width)) {
+        pngWidth.value = String(t.png_width);
+      } else if (validDim(t.png_size)) {
+        pngWidth.value = String(t.png_size);
+      }
+      if (validDim(t.png_height)) {
+        pngHeight.value = String(t.png_height);
+      } else if (validDim(t.png_size)) {
+        pngHeight.value = String(t.png_size);
       }
       if (typeof t.save_frames === 'boolean') {
         cbSaveFrames.checked = t.save_frames;
-        if (!t.save_frames) pendingSaveFrame = false;
+        if (!t.save_frames && !cbSaveVideo.checked) pendingSaveFrame = false;
         syncRunUI();
+      }
+      if (typeof t.save_video === 'boolean') {
+        cbSaveVideo.checked = t.save_video;
+        if (cbSaveVideo.checked) cbSaveFrames.checked = false;
+        if (!cbSaveVideo.checked) void finishVideoRecording(false);
+        syncRunUI();
+      }
+      if (typeof t.video_fps === 'number' && Number.isFinite(t.video_fps) && t.video_fps >= 1 && t.video_fps <= 240) {
+        inputVideoFps.value = String(Math.round(t.video_fps));
+      }
+      if (typeof t.video_crf === 'number' && Number.isFinite(t.video_crf) && t.video_crf >= 0 && t.video_crf <= 51) {
+        inputVideoCrf.value = String(Math.round(t.video_crf));
+      }
+      if (typeof t.video_speed === 'number' && Number.isFinite(t.video_speed) && t.video_speed >= 1 && t.video_speed <= 64) {
+        inputVideoSpeed.value = String(Math.round(t.video_speed));
+      }
+      if (typeof t.video_blend === 'boolean') {
+        cbVideoBlend.checked = t.video_blend;
       }
       if (typeof t.run_frames === 'number' && Number.isFinite(t.run_frames) && t.run_frames >= 0) {
         inputRunFrames.value = String(Math.floor(t.run_frames));
@@ -3319,6 +3611,36 @@ async function boot() {
   runChannel.port1.onmessage = async () => {
     stepQueued = false;
     if (!autoIterate || savingFrame) return;
+    if (cbSaveVideo.checked) {
+      const btns = engine.getMouseButtons();
+      if (!pendingSaveFrame && engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return;
+      const includeInitial = pendingSaveFrame;
+      pendingSaveFrame = false;
+      savingFrame = true;
+      const generation = runGeneration;
+      try {
+        const savedPath = await captureAndSendVideoFrame(includeInitial);
+        if (savedPath && generation === runGeneration) {
+          ++savedFramesInRun;
+          const elapsedSec = Math.max(0.001, (performance.now() - videoStartTimeMs) / 1000);
+          const recFps = (savedFramesInRun / elapsedSec).toFixed(1);
+          const sp = getVideoSpeed();
+          const modeLabel = sp > 1 ? ` · ${sp}×${cbVideoBlend?.checked ? ' blend' : ''}` : '';
+          statusHint.textContent = `Recording ${savedPath} (${savedFramesInRun} frames${modeLabel} · ${recFps} fps)`;
+          if (autoIterate && runFrameTarget > 0 && savedFramesInRun >= runFrameTarget) {
+            pauseRun(`Finalizing ${savedPath} (${savedFramesInRun} frames)...`);
+            void finishVideoRecording(true);
+          } else {
+            syncRunUI();
+          }
+        }
+      } finally {
+        savingFrame = false;
+      }
+      scheduleRunStep();
+      return;
+    }
+
     if (!pendingSaveFrame) {
       const btns = engine.getMouseButtons();
       if (engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return; // Pointer release restarts the loop.
@@ -3371,13 +3693,18 @@ async function boot() {
       renderer.render(engine, settings, true);
       frameNeedsRender = false;
       syncStatsUI();
-      if (autoIterate && !cbSaveFrames.checked) syncRunUI();
+      if (autoIterate && !isRecordingFrames()) syncRunUI();
     }
     requestAnimationFrame(tick);
   };
 
   requestAnimationFrame(tick);
-  window.addEventListener('beforeunload', () => void keepAliveCtx?.close());
+  window.addEventListener('beforeunload', () => {
+    if (videoSessionId) {
+      navigator.sendBeacon(`/api/video/finish?id=${encodeURIComponent(videoSessionId)}`);
+    }
+    void keepAliveCtx?.close();
+  });
 }
 
 boot().catch((err) => {

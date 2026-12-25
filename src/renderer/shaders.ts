@@ -581,6 +581,8 @@ uniform int mouse_left;
 uniform int mouse_right;
 
 uniform int projection_mode;
+uniform float frame_aspect;
+uniform vec2 crop_scale;
 uniform int log_polar_sectors;
 uniform float log_polar_rings;
 uniform int log_polar_twist;
@@ -620,16 +622,20 @@ void main() {
     bool use_grad = false;
 
     if (projection_mode == 1) {
-        float min_dim = float(min(W, H));
-        vec2 raw_scale = vec2(float(W) / min_dim, float(H) / min_dim);
+        vec2 frame_pos = v_position * crop_scale;
+        float fa = max(frame_aspect, 0.01);
+        vec2 raw_scale = (fa >= 1.0) ? vec2(fa, 1.0) : vec2(1.0, 1.0 / fa);
         float max_s = max(raw_scale.x, raw_scale.y);
-        vec2 aspect_p = v_position * raw_scale;
+        vec2 aspect_p;
         if (log_polar_fit == 2) {
-            aspect_p = v_position * max_s;
+            aspect_p = frame_pos * max_s;
         } else if (log_polar_fit == 1 && max_s > 1.0001) {
-            float u2 = clamp(0.5 * dot(v_position, v_position), 0.0, 1.0);
+            float u2 = clamp(0.5 * dot(frame_pos, frame_pos), 0.0, 1.0);
             float w = pow(u2, max(0.05, log_polar_fit_pow));
-            aspect_p = v_position * mix(raw_scale, vec2(max_s), w);
+            aspect_p = frame_pos * mix(raw_scale, vec2(max_s), w);
+        } else {
+            vec2 crop_fit = (fa >= 1.0) ? vec2(1.0, 1.0 / fa) : vec2(fa, 1.0);
+            aspect_p = frame_pos * crop_fit;
         }
         float r2 = max(dot(aspect_p, aspect_p), 1e-12);
         float log_r = 0.5 * log(r2);
@@ -657,8 +663,10 @@ void main() {
         dUVdy = vec2(dot(gU, dpdy), dot(gV, dpdy));
         use_grad = true;
     } else if (projection_mode == 2) {
-        float min_dim = float(min(W, H));
-        vec2 aspect_p = v_position * vec2(float(W) / min_dim, float(H) / min_dim);
+        vec2 frame_pos = v_position * crop_scale;
+        float fa = max(frame_aspect, 0.01);
+        vec2 crop_fit = (fa >= 1.0) ? vec2(1.0, 1.0 / fa) : vec2(fa, 1.0);
+        vec2 aspect_p = frame_pos * crop_fit;
         vec2 sp = aspect_p / max(tile_cam_zoom, 0.001);
         float cr = cos(tile_cam_rot);
         float sr = sin(tile_cam_rot);
@@ -742,5 +750,24 @@ void main() {
             f_color = vec4(rn, gn, bn, 1.0);
         }
     }
+}
+`;
+
+export const ACCUM_FRAG = `#version 300 es
+precision highp float;
+
+uniform sampler2D prev_accum;
+uniform sampler2D curr_frame;
+uniform int is_first;
+uniform float scale;
+
+in vec2 v_position;
+layout(location = 0) out vec4 f_color;
+
+void main() {
+    vec2 uv = (v_position + vec2(1.0, 1.0)) * 0.5;
+    vec4 cur = texture(curr_frame, uv);
+    vec4 sum = (is_first == 1) ? cur : (texture(prev_accum, uv) + cur);
+    f_color = vec4(sum.rgb * scale, 1.0);
 }
 `;

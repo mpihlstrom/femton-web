@@ -172,6 +172,7 @@
             <div class="check-grid">
               <label title="Speed up harmonic mixing and cap Delaunay at eight passes per step. Results can differ from standard mode even with the same seed."><input id="cb-fast-automata" type="checkbox" /> fast automata</label>
               <label title="Automatically save every Run step as a PNG (data/frames/<run>/frame_NNNN.png, or custom Dir)"><input id="cb-save-frames" type="checkbox" /> save png</label>
+              <label title="Stream raw GPU frames directly to ffmpeg on the dev server (data/videos/<run>.mp4, H.264 BT.709, zero PNG files on disk)"><input id="cb-save-video" type="checkbox" /> save mp4</label>
             </div>
             <div class="segmented" role="group" aria-label="Automata engine">
               <button id="auto-mode-bfs" class="seg-btn active" title="Edge::c contour BFS automata (with its own Line splits color mixing + optional Harmonic color)">BFS</button>
@@ -622,9 +623,24 @@
         <details class="panel-group" data-panel="output" open>
           <summary>Output</summary>
           <div class="panel-body">
-            <label class="select-row"><span>PNG side (px)</span>
-              <input id="png-size" class="number-input" type="number" min="1" step="1" required value="1080" />
+            <label class="select-row" title="Output PNG width in pixels. When Width/Height differs from the Frame aspect ratio, the frame is center-cropped directly in the WebGL viewport."><span>Width (px)</span>
+              <input id="png-width" class="number-input" type="number" min="1" step="1" required value="1080" />
             </label>
+            <label class="select-row" title="Output PNG/MP4 height in pixels. When Width/Height differs from the Frame aspect ratio, the frame is center-cropped directly in the WebGL viewport."><span>Height (px)</span>
+              <input id="png-height" class="number-input" type="number" min="1" step="1" required value="1080" />
+            </label>
+            <label class="select-row" title="Frame rate for direct MP4 recording (save mp4). 60 fps recommended for YouTube/Reels/Shorts."><span>Video FPS</span>
+              <input id="video-fps" class="number-input" type="number" min="1" max="240" step="1" required value="60" />
+            </label>
+            <label class="select-row" title="H.264 CRF quality for save mp4 (0 = lossless High 4:4:4, 12–16 = ultra-high quality for YouTube/Instagram, 18–20 = high)"><span>Video CRF</span>
+              <input id="video-crf" class="number-input" type="number" min="0" max="51" step="1" required value="14" />
+            </label>
+            <label class="select-row" title="Simulation steps per output MP4 frame at the same Video FPS (e.g. 2 = 2× speed, 4 = 4× speed). With blend frames checked, all N sub-frames are averaged on the GPU into 1 smooth motion-blurred frame."><span>Speed (×)</span>
+              <input id="video-speed" class="number-input" type="number" min="1" max="64" step="1" required value="1" />
+            </label>
+            <div class="check-grid">
+              <label title="When Speed > 1, temporally average all N rendered sub-frames on the GPU into each output MP4 frame (smooth motion blur, like ffmpeg tmix). Uncheck to skip intermediate frames without blending."><input id="cb-video-blend" type="checkbox" checked /> blend frames</label>
+            </div>
             <div class="btn-row">
               <button id="btn-render-png" title="Export canvas as PNG (P)">Render PNG</button>
               <button id="btn-pick-frame-dir" title="Pick custom output folder for Run PNG frames (default: data/frames/ on dev server)">Dir…</button>

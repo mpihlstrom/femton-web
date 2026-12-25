@@ -91,7 +91,8 @@ function configure(m) {
     (t.harmonic_laplace_free << 2) | (t.harmonic_laplace_contrast << 3));
   for (const [key, value] of Object.entries(t)) {
     if (['move_mode', 'fast_automata', 'process', 'harmonic_laplace_along', 'harmonic_laplace_free',
-      'harmonic_laplace_contrast', 'boids_n', 'run_frames', 'save_frames', 'png_size', 'automata_max_hz'].includes(key)) continue;
+      'harmonic_laplace_contrast', 'boids_n', 'run_frames', 'save_frames', 'save_video', 'video_fps', 'video_crf',
+      'video_speed', 'video_blend', 'png_size', 'png_width', 'png_height', 'automata_max_hz'].includes(key)) continue;
     const v = enums[key] ? enums[key].indexOf(value) : Number(value);
     assert(Number.isFinite(v) && (!enums[key] || v >= 0), key);
     m['_femton_set_' + (setters[key] ?? key)](v);
