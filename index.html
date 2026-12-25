@@ -161,8 +161,8 @@
               <button id="btn-stop-automata" title="Stop the current run and reset the frame folder for the next Run">Stop</button>
               <button id="btn-automata" aria-keyshortcuts="Shift+Q" title="Single automata iteration (Shift+Q)">Step (Shift+Q)</button>
             </div>
-            <label class="select-row" title="Number of simulation steps, or saved images including the initial state when saving PNGs. Set to 0 for an unlimited run.">
-              <span>Run frames</span>
+            <label class="select-row" title="Number of automata iterations to run (or PNG images including the initial state when save png is on). With save mp4 and Speed N×, output video length is (Run iterations / N) / Video FPS seconds. Set to 0 for an unlimited run.">
+              <span>Run iterations</span>
               <input id="input-run-frames" class="number-input" type="number" min="0" step="100" value="12000" />
             </label>
             <label class="slider-row" title="Maximum automata step rate while running (1–120 Hz, or Max for unlimited full-speed stepping)">

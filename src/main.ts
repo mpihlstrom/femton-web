@@ -402,12 +402,11 @@ async function boot() {
   };
 
   const syncRunUI = () => {
-    const recording = isRecordingFrames();
-    const count = recording ? savedFramesInRun : runStepsInRun;
+    const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
     if (autoIterate) {
       btnRunAutomata.textContent = runFrameTarget > 0
         ? `Pause (Q) · ${count}/${runFrameTarget}`
-        : (recording ? `Pause (Q) · ${count}` : 'Pause (Q)');
+        : (isRecordingFrames() ? `Pause (Q) · ${count}` : 'Pause (Q)');
     } else if (runPaused) {
       btnRunAutomata.textContent = runFrameTarget > 0
         ? `Resume (Q) · ${count}/${runFrameTarget}`
@@ -444,7 +443,7 @@ async function boot() {
     pendingSaveFrame = false;
     void flushVideoInFlight();
     if (statusHint) {
-      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
       statusHint.textContent = statusMsg || (currentRunId
         ? `Paused at ${count} frames (${currentRunId})`
         : `Paused at ${count} frames`);
@@ -456,7 +455,7 @@ async function boot() {
     const v = getRunFramesLimit();
     inputRunFrames.value = String(v);
     if (autoIterate || runPaused) {
-      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
       if (v === 0) runFrameTarget = 0;
       else if (count < v) runFrameTarget = v;
     }
@@ -496,7 +495,7 @@ async function boot() {
         currentRunId = makeRunId();
       }
       const limit = getRunFramesLimit();
-      const count = isRecordingFrames() ? savedFramesInRun : runStepsInRun;
+      const count = cbSaveFrames.checked ? savedFramesInRun : runStepsInRun;
       if (limit === 0) {
         runFrameTarget = 0;
       } else if (runFrameTarget === 0 || count >= runFrameTarget) {
@@ -514,7 +513,7 @@ async function boot() {
     runStepsInRun = 0;
     savedFramesInRun = 0;
     runFrameTarget = getRunFramesLimit();
-    if (isRecordingFrames()) {
+    if (cbSaveFrames.checked) {
       pendingSaveFrame = true;
       frameNeedsRender = true;
     }
@@ -2227,7 +2226,7 @@ async function boot() {
     return true;
   };
 
-  const captureAndSendVideoFrame = async (includeInitialState: boolean): Promise<string | undefined> => {
+  const captureAndSendVideoFrame = async (stepsThisFrame: number): Promise<string | undefined> => {
     try {
       if (videoUploadError) {
         const err = videoUploadError;
@@ -2256,8 +2255,8 @@ async function boot() {
       pngRenderer ??= new FemtonRenderer(pngCanvas);
       pngRenderer.resize(exportW, exportH);
 
-      const speed = getVideoSpeed();
-      const blend = speed > 1 && Boolean(cbVideoBlend?.checked);
+      const steps = Math.max(1, stepsThisFrame);
+      const blend = steps > 1 && Boolean(cbVideoBlend?.checked);
       const buf = videoPixelBufs![videoBufIdx];
 
       if (blend) {
@@ -2272,21 +2271,19 @@ async function boot() {
           }
         }
         let gpuOk = useGpuAccum;
-        for (let k = 0; k < speed; ++k) {
-          if (k > 0 || !includeInitialState) {
-            lastAutoStepMs = performance.now();
-            engine.automata();
-            ++runStepsInRun;
-            meshNeedsUpload = true;
-          }
-          if (k === speed - 1) {
+        for (let k = 0; k < steps; ++k) {
+          lastAutoStepMs = performance.now();
+          engine.automata();
+          ++runStepsInRun;
+          meshNeedsUpload = true;
+          if (k === steps - 1) {
             if (meshNeedsUpload) updateDisplayMesh();
           } else {
             engine.prepareFrame();
           }
           uploadPreparedMesh(pngRenderer);
           if (gpuOk) {
-            gpuOk = pngRenderer.renderAccumulateStep(engine, settings, k, speed, liveFrameAspect);
+            gpuOk = pngRenderer.renderAccumulateStep(engine, settings, k, steps, liveFrameAspect);
             if (!gpuOk) {
               // Rare fallback if RGBA16F framebuffer failed at runtime: re-render current frame to CPU accum
               if (!videoCpuAccumBuf || videoCpuAccumBuf.length !== byteLen) {
@@ -2309,18 +2306,16 @@ async function boot() {
           pngRenderer.readDefaultFramebufferInto(buf);
         } else {
           const acc = videoCpuAccumBuf!;
-          const half = speed >> 1;
-          for (let i = 0; i < byteLen; ++i) buf[i] = Math.floor((acc[i] + half) / speed);
+          const half = steps >> 1;
+          for (let i = 0; i < byteLen; ++i) buf[i] = Math.floor((acc[i] + half) / steps);
         }
       } else {
-        if (!includeInitialState) {
-          for (let k = 0; k < speed; ++k) {
-            lastAutoStepMs = performance.now();
-            engine.automata();
-            ++runStepsInRun;
-          }
-          markDirty(true);
+        for (let k = 0; k < steps; ++k) {
+          lastAutoStepMs = performance.now();
+          engine.automata();
+          ++runStepsInRun;
         }
+        markDirty(true);
         if (meshNeedsUpload) updateDisplayMesh();
         uploadPreparedMesh(pngRenderer);
         pngRenderer.render(engine, settings, false, liveFrameAspect);
@@ -3613,22 +3608,25 @@ async function boot() {
     if (!autoIterate || savingFrame) return;
     if (cbSaveVideo.checked) {
       const btns = engine.getMouseButtons();
-      if (!pendingSaveFrame && engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return;
-      const includeInitial = pendingSaveFrame;
+      if (engine.getTool() === ToolId.Pincers && (btns.left || btns.right)) return;
       pendingSaveFrame = false;
       savingFrame = true;
       const generation = runGeneration;
+      const sp = getVideoSpeed();
+      const stepsThisFrame = runFrameTarget > 0
+        ? Math.min(sp, Math.max(1, runFrameTarget - runStepsInRun))
+        : sp;
       try {
-        const savedPath = await captureAndSendVideoFrame(includeInitial);
+        const savedPath = await captureAndSendVideoFrame(stepsThisFrame);
         if (savedPath && generation === runGeneration) {
           ++savedFramesInRun;
           const elapsedSec = Math.max(0.001, (performance.now() - videoStartTimeMs) / 1000);
           const recFps = (savedFramesInRun / elapsedSec).toFixed(1);
-          const sp = getVideoSpeed();
           const modeLabel = sp > 1 ? ` · ${sp}×${cbVideoBlend?.checked ? ' blend' : ''}` : '';
-          statusHint.textContent = `Recording ${savedPath} (${savedFramesInRun} frames${modeLabel} · ${recFps} fps)`;
-          if (autoIterate && runFrameTarget > 0 && savedFramesInRun >= runFrameTarget) {
-            pauseRun(`Finalizing ${savedPath} (${savedFramesInRun} frames)...`);
+          const stepLabel = runFrameTarget > 0 ? `${runStepsInRun}/${runFrameTarget} iter` : `${runStepsInRun} iter`;
+          statusHint.textContent = `Recording ${savedPath} (${savedFramesInRun} frames · ${stepLabel}${modeLabel} · ${recFps} fps)`;
+          if (autoIterate && runFrameTarget > 0 && runStepsInRun >= runFrameTarget) {
+            pauseRun(`Finalizing ${savedPath} (${savedFramesInRun} frames, ${runStepsInRun} iter)...`);
             void finishVideoRecording(true);
           } else {
             syncRunUI();
