@@ -1021,7 +1021,7 @@ int femton_get_line_blend_split_2() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_space(int space) {
-    g_color_space = (space >= Col::CieLab && space <= Col::OklabWall)
+    g_color_space = (space >= Col::CieLab && space <= Col::CieLabSphereRel)
         ? static_cast<Col::ColorSpace>(space) : Col::CieLab;
     Col::active_space = g_color_space;
     if (com) {
@@ -1049,7 +1049,7 @@ uint32_t femton_get_sphere_seed() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_metric(int metric) {
-    Col::color_metric = (metric >= Col::FollowMix && metric <= Col::RgbMetric)
+    Col::color_metric = (metric >= Col::FollowMix && metric <= Col::LabSphereMetric)
         ? static_cast<Col::ColorMetric>(metric) : Col::FollowMix;
     if (com) {
         com->color_to_line();

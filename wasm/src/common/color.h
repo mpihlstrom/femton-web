@@ -29,12 +29,14 @@ struct Col : Vec3 {
         CieLabRel = 2,
         RgbSphere = 3,
         RgbWall = 4,
-        OklabWall = 5
+        OklabWall = 5,
+        CieLabSphere = 6,
+        CieLabSphereRel = 7
     };
 
     // Mixing includes contrast, interpolation, gamut projection and walk.
     // The metric measures the resulting colors and never changes the walk.
-    enum ColorMetric { FollowMix, LabMetric, OklabMetric, OklabSphereMetric, RgbSphereMetric, RgbMetric };
+    enum ColorMetric { FollowMix, LabMetric, OklabMetric, OklabSphereMetric, RgbSphereMetric, RgbMetric, LabSphereMetric };
     static ColorSpace active_space;
     static ColorMetric color_metric;
     static ColorMetric mix_metric() {
@@ -42,17 +44,21 @@ struct Col : Vec3 {
         if (active_space == OklabWall) return OklabMetric;
         if (active_space == RgbSphere) return RgbSphereMetric;
         if (active_space == RgbWall) return RgbMetric;
-        return LabMetric; // Both CIELAB modes use the same coordinates.
+        if (active_space == CieLabSphere || active_space == CieLabSphereRel) return LabSphereMetric;
+        return LabMetric; // Both CIELAB wall modes use the same coordinates.
     }
     static ColorMetric metric() { return color_metric == FollowMix ? mix_metric() : color_metric; }
     static bool shared_coordinates() { return color_metric == FollowMix || color_metric == mix_metric(); }
     static double metric_scale() {
         auto m = metric();
         if (m == RgbMetric) return 100.0 / std::sqrt(3.0); // Black to white = 100.
-        return m == OklabSphereMetric || m == RgbSphereMetric ? 50.0 : 1.0;
+        return m == OklabSphereMetric || m == RgbSphereMetric || m == LabSphereMetric ? 50.0 : 1.0;
     }
     void to_metric(double& x, double& y, double& z, bool fast_gamut = false) const;
-    static bool spherical() { return active_space == OklabSphere || active_space == RgbSphere; }
+    static bool spherical() {
+        return active_space == OklabSphere || active_space == RgbSphere ||
+               active_space == CieLabSphere || active_space == CieLabSphereRel;
+    }
 
     static const Col Red, Yellow, Green, Cyan, Blue, Magenta, Black, White, Orange, Gray;
 

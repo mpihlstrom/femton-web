@@ -1350,7 +1350,7 @@ async function boot() {
 
   const syncColorSpace = (redraw: boolean) => {
     const raw = Number(selectColorSpace.value);
-    const sp = raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5 ? raw : 0;
+    const sp = raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 || raw === 7 ? raw : 0;
     engine.setColorSpace(sp);
     if (redraw) markDirty(true);
   };

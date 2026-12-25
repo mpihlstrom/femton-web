@@ -23,7 +23,7 @@ export const ToolId = {
 export type ToolIdValue = (typeof ToolId)[keyof typeof ToolId];
 
 // Col::ColorMetric order in the WASM API.
-export const colorMetrics = ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb'] as const;
+export const colorMetrics = ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb', 'cielab_sphere'] as const;
 export type ColorMetric = (typeof colorMetrics)[number];
 
 export const MoveMode = {
@@ -739,12 +739,12 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_color() !== 0;
   }
 
-  setColorSpace(space: 0 | 1 | 2 | 3 | 4 | 5): void {
+  setColorSpace(space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7): void {
     this.mod._femton_set_color_space(space);
   }
 
-  getColorSpace(): 0 | 1 | 2 | 3 | 4 | 5 {
-    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4 | 5;
+  getColorSpace(): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 {
+    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
   }
 
   setColorMetric(metric: ColorMetric): void {

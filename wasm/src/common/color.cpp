@@ -683,6 +683,139 @@ static Col from_oklab_wall(double L100, double A100, double B100, double alpha,
     return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
 }
 
+// Radial bijection from the CIELAB sRGB gamut (centered at mid-gray L*=50, a*=0, b*=0)
+// onto the unit ball B^3. Supports both relative (/R: overshoot = r - 1) and
+// Delta-E (/50: overshoot = (r - 1) * R / 50) tangent walk scaling.
+static void cielab_sphere(Col const& col, double& x, double& y, double& z, bool fast) {
+    double L, A, B;
+    rgb_to_lab(col.r * col.a, col.g * col.a, col.b * col.a, L, A, B);
+    double vx = L - LAB_L_CENTER;
+    double vy = A;
+    double vz = B;
+    double len = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (len < 1e-9) {
+        x = y = z = 0.0;
+        return;
+    }
+    double inv_len = 1.0 / len;
+    double dx = vx * inv_len;
+    double dy = vy * inv_len;
+    double dz = vz * inv_len;
+    double R = lab_gamut_radius(dx, dy, dz, fast);
+    if (R < 1e-9) {
+        x = y = z = 0.0;
+        return;
+    }
+    double u = len / R;
+    if (u > 1.0) u = 1.0;
+    x = u * dx;
+    y = u * dy;
+    z = u * dz;
+}
+
+static Col from_cielab_sphere(double x, double y, double z, double alpha, SphereWalk* walk,
+                              SphereWalkGuide const* guide, bool fast_gamut, bool relative_overshoot) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    double r = std::sqrt(x * x + y * y + z * z);
+    if (r < 1e-12) {
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+
+    double dx = x / r;
+    double dy = y / r;
+    double dz = z / r;
+    double r_excess = 0.0;
+    if (r > 1.0) {
+        r_excess = r - 1.0;
+        r = 1.0;
+    }
+
+    double R = 0.0;
+    bool has_R = false;
+    double overshoot = 0.0;
+    if (r_excess > 0.0) {
+        if (relative_overshoot) {
+            overshoot = r_excess;
+        } else {
+            R = lab_gamut_radius(dx, dy, dz, fast_gamut);
+            has_R = true;
+            overshoot = r_excess * (R / LAB_WALK_NORM);
+        }
+    }
+
+    if (guide && guide->sigma > 0.0 && overshoot > 0.0) {
+        double dot_wd = guide->wx * dx + guide->wy * dy + guide->wz * dz;
+        double tx = guide->wx - dot_wd * dx;
+        double ty = guide->wy - dot_wd * dy;
+        double tz = guide->wz - dot_wd * dz;
+        double tl = std::sqrt(tx * tx + ty * ty + tz * tz);
+        if (tl > 1e-9) {
+            tx /= tl; ty /= tl; tz /= tl;
+            double ang = overshoot * guide->sigma * guide->step_mul;
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                has_R = false;
+            }
+        }
+    } else if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
+        double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
+        double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
+        double az = 0.0;
+        double e1x = dy * az - dz * ay;
+        double e1y = dz * ax - dx * az;
+        double e1z = dx * ay - dy * ax;
+        double e1l = std::sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+        if (e1l > 1e-12) {
+            e1x /= e1l; e1y /= e1l; e1z /= e1l;
+            double e2x = dy * e1z - dz * e1y;
+            double e2y = dz * e1x - dx * e1z;
+            double e2z = dx * e1y - dy * e1x;
+
+            double theta = walk->uniform() * (2.0 * M_PI);
+            double ct = std::cos(theta);
+            double st = std::sin(theta);
+            double tx = e1x * ct + e2x * st;
+            double ty = e1y * ct + e2y * st;
+            double tz = e1z * ct + e2z * st;
+
+            double ang = overshoot * walk->sigma * (0.5 + walk->uniform());
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                has_R = false;
+            }
+        }
+    }
+
+    if (!has_R) {
+        R = lab_gamut_radius(dx, dy, dz, fast_gamut);
+    }
+    double rad = r * R;
+    double rl, gl, bl;
+    lab_to_linear_rgb(LAB_L_CENTER + rad * dx, rad * dy, rad * dz, rl, gl, bl);
+    return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+}
+
 Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
     return from_sphere(x, y, z, alpha, walk, guide, fast_gamut, false);
 }
@@ -690,6 +823,8 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
 void Col::to_space(double& c0, double& c1, double& c2, bool fast_gamut) const {
     if (active_space == OklabSphere) {
         to_oklab_sphere(c0, c1, c2, fast_gamut);
+    } else if (active_space == CieLabSphere || active_space == CieLabSphereRel) {
+        cielab_sphere(*this, c0, c1, c2, fast_gamut);
     } else if (active_space == OklabWall) {
         rgb_to_oklab(r * a, g * a, b * a, c0, c1, c2);
         c0 *= 100.0;
@@ -710,6 +845,9 @@ void Col::to_metric(double& x, double& y, double& z, bool fast_gamut) const {
     switch (metric()) {
     case OklabSphereMetric:
         to_oklab_sphere(x, y, z, fast_gamut);
+        break;
+    case LabSphereMetric:
+        cielab_sphere(*this, x, y, z, fast_gamut);
         break;
     case RgbMetric:
         x = r * a;
@@ -732,6 +870,9 @@ void Col::to_metric(double& x, double& y, double& z, bool fast_gamut) const {
 }
 
 Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
+    if (active_space == CieLabSphere || active_space == CieLabSphereRel) {
+        return from_cielab_sphere(c0, c1, c2, alpha, walk, guide, fast_gamut, active_space == CieLabSphereRel);
+    }
     if (spherical()) {
         return from_sphere(c0, c1, c2, alpha, walk, guide, fast_gamut, active_space == RgbSphere);
     }
@@ -761,7 +902,11 @@ bool Col::try_from_space_in_gamut(double c0, double c1, double c2, double alpha,
     }
     if (spherical()) {
         if ((c0 * c0 + c1 * c1 + c2 * c2) > 1.0) return false;
-        out = from_sphere(c0, c1, c2, ca, nullptr, nullptr, fast_gamut, active_space == RgbSphere);
+        if (active_space == CieLabSphere || active_space == CieLabSphereRel) {
+            out = from_cielab_sphere(c0, c1, c2, ca, nullptr, nullptr, fast_gamut, active_space == CieLabSphereRel);
+        } else {
+            out = from_sphere(c0, c1, c2, ca, nullptr, nullptr, fast_gamut, active_space == RgbSphere);
+        }
         return true;
     }
     double rl, gl, bl;

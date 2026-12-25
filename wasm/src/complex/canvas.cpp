@@ -16,7 +16,15 @@ void Complex::color_to_line(bool dirty_only) {
     const double th_scaled = color_dist_th / space_scale;
     const double th_sq = th_scaled * th_scaled;
 
-    const bool reuse = fast_automata && Col::metric() == Col::OklabSphereMetric;
+    const Col::ColorMetric cur_metric = Col::metric();
+    static Col::ColorMetric s_cached_sphere_metric = Col::FollowMix;
+    const bool metric_changed = (cur_metric != s_cached_sphere_metric);
+    if (metric_changed) {
+        s_cached_sphere_metric = cur_metric;
+        dirty_only = false;
+    }
+    const bool reuse = fast_automata && !metric_changed &&
+                       (cur_metric == Col::OklabSphereMetric || cur_metric == Col::LabSphereMetric);
 
     // Visit per node so each half-edge's color-space conversion runs AT MOST ONCE
     // (instead of twice), and flat-colored adjacent half-edges skip conversion completely.

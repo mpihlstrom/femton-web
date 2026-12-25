@@ -167,6 +167,61 @@ static bool test_oklab_wall() {
     return true;
 }
 
+static bool test_cielab_sphere() {
+    Col::color_metric = Col::FollowMix;
+    SphereWalkGuide guide{0.5, 0.2, 0.9, 0.3, 1.0};
+    // Both CIELAB sphere modes share exact coordinates and distance (Black <-> White = 100).
+    for (Col::ColorSpace sp : {Col::CieLabSphere, Col::CieLabSphereRel}) {
+        Col::active_space = sp;
+        if (!Col::spherical() || !Col::shared_coordinates() || Col::metric() != Col::LabSphereMetric) {
+            std::fprintf(stderr, "CIELAB sphere metadata check failed\n");
+            return false;
+        }
+        double bw = Col::Black.dist(Col::White);
+        if (std::abs(bw - 100.0) > 0.01) {
+            std::fprintf(stderr, "CIELAB sphere BW dist %.6f\n", bw);
+            return false;
+        }
+        double worst_rt = 0.0;
+        for (int i = 0; i <= 12; ++i)
+        for (int j = 0; j <= 12; ++j)
+        for (int k = 0; k <= 12; ++k) {
+            Col c(i / 12.0, j / 12.0, k / 12.0);
+            double x, y, z, fx, fy, fz;
+            c.to_space(x, y, z, false);
+            c.to_space(fx, fy, fz, true);
+            double fdiff = std::max({std::abs(x - fx), std::abs(y - fy), std::abs(z - fz)});
+            if (fdiff > 1e-10) {
+                std::fprintf(stderr, "CIELAB sphere fast to_space diff %.6g at (%d,%d,%d)\n", fdiff, i, j, k);
+                return false;
+            }
+            Col out = Col::from_space(x, y, z, 1, nullptr, nullptr, true);
+            Col ref = Col::from_space(x, y, z, 1, nullptr, nullptr, false);
+            double rdiff = difference(out, ref);
+            double rt = difference(c, out);
+            worst_rt = std::max(worst_rt, rt);
+            if (rt > 2e-3 || rdiff > 1e-10) {
+                std::fprintf(stderr, "CIELAB sphere roundtrip %.6g / fast diff %.6g at (%d,%d,%d)\n", rt, rdiff, i, j, k);
+                return false;
+            }
+        }
+    }
+    // On a chromatic corner where R > 50 (pure red has R ~ 104), /50 must walk farther than /R.
+    Col::active_space = Col::CieLabSphereRel;
+    double rx, ry, rz;
+    Col::Red.to_space(rx, ry, rz);
+    Col drift_rel = Col::from_space(rx * 1.1, ry * 1.1, rz * 1.1, 1, nullptr, &guide, true);
+    Col::active_space = Col::CieLabSphere;
+    Col drift_50 = Col::from_space(rx * 1.1, ry * 1.1, rz * 1.1, 1, nullptr, &guide, true);
+    if (!(difference(drift_rel, Col::Red) > 1e-3 && difference(drift_50, Col::Red) > difference(drift_rel, Col::Red))) {
+        std::fprintf(stderr, "CIELAB sphere drift check failed: rel=%.6g, /50=%.6g\n",
+                     difference(drift_rel, Col::Red), difference(drift_50, Col::Red));
+        return false;
+    }
+    std::puts("CIELAB sphere (/50 and /R): grid roundtrip, fast parity, distance and overshoot scaling passed");
+    return true;
+}
+
 static bool test_metrics() {
     Col::active_space = Col::RgbSphere;
     Col a(0.9, 0.25, 0.7), b(0.1, 0.72, 0.45);
@@ -182,5 +237,5 @@ static bool test_metrics() {
 }
 
 int main() {
-    return test_cielab() == 0 && test_oklab() && test_oklab_wall() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
+    return test_cielab() == 0 && test_cielab_sphere() && test_oklab() && test_oklab_wall() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
 }

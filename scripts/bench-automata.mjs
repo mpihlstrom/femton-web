@@ -51,8 +51,8 @@ assert(['concur', 'consec'].includes(mode));
 // Canonical config strings in WASM enum order. Fail on unknown settings so
 // changes to the reference workload cannot silently select different defaults.
 const enums = {
-  color_metric: ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb'],
-  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall', 'oklab_wall'],
+  color_metric: ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb', 'cielab_sphere'],
+  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall', 'oklab_wall', 'cielab_sphere', 'cielab_sphere_rel'],
   tip_mode: ['free', 'pin', 'grow', 'retract'],
   automata_line_pred: ['default', 'quasi', 'full'],
   harmonic_weight: ['angle', 'area'],

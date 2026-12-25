@@ -36,7 +36,7 @@ export interface FemtonConfig {
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     automata_line_pred?: 'default' | 'quasi' | 'full';
-    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall';
+    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel';
     color_metric?: ColorMetric;
     sphere_walk?: number;
     sphere_seed?: number;
@@ -616,12 +616,16 @@ export function parseMixGuard(s: unknown): number | undefined {
   }
 }
 
-export function colorSpaceToString(space: 0 | 1 | 2 | 3 | 4 | 5): 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' {
+export function colorSpaceToString(
+  space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+): 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel' {
   if (space === 1) return 'oklab_sphere';
   if (space === 2) return 'cielab_rel';
   if (space === 3) return 'rgb_sphere';
   if (space === 4) return 'rgb_wall';
   if (space === 5) return 'oklab_wall';
+  if (space === 6) return 'cielab_sphere';
+  if (space === 7) return 'cielab_sphere_rel';
   return 'cielab';
 }
 
@@ -767,7 +771,7 @@ export function parseColorMetric(s: unknown): ColorMetric {
   return colorMetrics.find(metric => metric === name) ?? 'same';
 }
 
-export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | undefined {
+export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
     case 'cielab':
@@ -780,6 +784,10 @@ export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | undefined {
     case 'rgb_sphere': return 3;
     case 'rgb_wall': return 4;
     case 'oklab_wall': return 5;
+    case 'cielab_sphere':
+    case 'lab_sphere': return 6;
+    case 'cielab_sphere_rel':
+    case 'lab_sphere_rel': return 7;
     default: return undefined;
   }
 }
