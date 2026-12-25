@@ -81,6 +81,7 @@ struct Col : Vec3 {
     static Col from_oklab_sphere(double x, double y, double z, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr, bool fast_gamut = false);
     void to_space(double& c0, double& c1, double& c2, bool fast_gamut = false) const;
     static Col from_space(double c0, double c1, double c2, double alpha = 1.0, SphereWalk* walk = nullptr, SphereWalkGuide const* guide = nullptr, bool fast_gamut = false);
+    static bool try_from_space_in_gamut(double c0, double c1, double c2, double alpha, Col& out, bool fast_gamut = false);
     static bool space_out_of_gamut(double c0, double c1, double c2);
     static Col lerp_space(Col const& a, Col const& b, double t, SphereWalk* walk = nullptr);
     Uint32 to32() const;

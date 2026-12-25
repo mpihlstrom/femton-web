@@ -57,6 +57,27 @@ Interleaved fixed-snapshot Node timings (`fast_automata = true`, median ms/step 
 | RGB (wall only) | CIELAB | 0.378 / 0.842 / 2.252 | 1.486 / 2.482 / 8.185 |
 | RGB (wall only) | Oklab | 0.403 / 0.854 / 2.454 | 1.401 / 2.444 / 8.352 |
 
+### Harmonic star loop optimization (unified Pass 2a + compact Pass 2b)
+
+The harmonic color rule (`Complex::apply_harmonic_star_color_rule`) was refactored to eliminate redundant work across all color spaces without changing the mathematical model:
+- Removed the duplicate full-mesh `lap_inner_contrast` star pre-pass by computing `opp_colors` inline during the single star pass (reusing unnormalized area-weighted sector sums directly for Term 1 when `break_count >= 2` and `harmonic_weight_mode == 1`).
+- Deduplicated ray vectors (`edge_vec_i`) and lengths (`sqrt`) across adjacent wedges in a star (`ac[i] = ab[i+1]` when `e->prv->j == star[i+1]`), and reused precomputed ray lengths inside `lap_along`.
+- Cached `active_space` base coordinates directly in `Edge::o[0..2]` (stamped with `dstamp`), deduplicated consecutive identical premultiplied colors within each star, and shrunk `SpaceDelta` from 80 B to 48 B while only pushing touched wedges.
+- Executed `lap_free`, `lap_along`, and non-contrast `lap_inner` inline in stack-local accumulators, deferring only the compact `lap_inner_contrast` contour support rays to Pass 2b.
+- Added `Col::try_from_space_in_gamut()` so Pass 3 converts in-gamut CIELAB and Oklab (wall only) targets in a single transform instead of calling `lab_to_linear_rgb` / `oklab_to_linear_rgb` twice, skips zero-delta targets, and enables target deduplication when `walk == 0`.
+
+Interleaved A/B Node timings vs `4f44729` (16 alternating rounds, `fast_automata = true`, median ms/step):
+
+| Mix | Metric | 644-node Color (Δ) | 1,519-node Color (Δ) | 1,519-node Total (Δ) |
+|---|---|---:|---:|---:|
+| CIELAB Rel | CIELAB | 0.985 → 0.941 (−4.5%) | 2.369 → 1.956 (−17.5%) | 7.278 → 6.941 (−4.6%) |
+| Oklab Sphere | Oklab Sphere | 1.000 → 0.908 (−9.2%) | 2.591 → 2.162 (−16.6%) | 8.443 → 8.151 (−3.5%) |
+| Oklab (wall only) | Oklab | 0.956 → 0.864 (−9.6%) | 2.414 → 1.907 (−21.0%) | 7.510 → 6.856 (−8.7%) |
+| Oklab (wall only) | CIELAB | 1.120 → 0.984 (−12.1%) | 2.791 → 2.067 (−25.9%) | 7.930 → 6.924 (−12.7%) |
+| RGB Sphere | RGB Sphere | 0.839 → 0.767 (−8.5%) | 2.197 → 1.845 (−16.0%) | 6.389 → 6.201 (−2.9%) |
+| RGB (wall only) | RGB | 0.838 → 0.762 (−9.1%) | 2.996 → 2.140 (−28.6%) | 9.000 → 7.485 (−16.8%) |
+| RGB (wall only) | CIELAB | 0.857 → 0.757 (−11.7%) | 2.368 → 1.782 (−24.7%) | 7.565 → 6.860 (−9.3%) |
+
 ## Independent mixing and measurement
 
 **Color → Mix space** (`triangulation.color_space`) controls interpolation, harmonic color increments, projection and the boundary walk. It affects interior colors too. **Color → Metric** (`triangulation.color_metric`) controls contour detection, merge thresholds and guards, brush comparisons, normal and planarity tests, and Beltrami weights. The two paths meet at stored sRGB colors. A frozen mesh therefore has the same contours at a fixed metric across all mix spaces. Once mixing runs, the resulting colors feed back into the geometry.

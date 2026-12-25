@@ -752,6 +752,32 @@ Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* w
     return from_lab(c0, c1, c2, alpha, walk, guide, fast_gamut);
 }
 
+bool Col::try_from_space_in_gamut(double c0, double c1, double c2, double alpha, Col& out, bool fast_gamut) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    if (active_space == RgbWall) {
+        if (c0 < 0.0 || c0 > 1.0 || c1 < 0.0 || c1 > 1.0 || c2 < 0.0 || c2 > 1.0) return false;
+        out = Col(c0, c1, c2, ca);
+        return true;
+    }
+    if (spherical()) {
+        if ((c0 * c0 + c1 * c1 + c2 * c2) > 1.0) return false;
+        out = from_sphere(c0, c1, c2, ca, nullptr, nullptr, fast_gamut, active_space == RgbSphere);
+        return true;
+    }
+    double rl, gl, bl;
+    if (active_space == OklabWall) {
+        oklab_to_linear_rgb(c0 * 0.01, c1 * 0.01, c2 * 0.01, rl, gl, bl);
+    } else {
+        lab_to_linear_rgb(c0, c1, c2, rl, gl, bl);
+    }
+    constexpr double EPS = 1e-6;
+    if (rl < -EPS || rl > 1.0 + EPS || gl < -EPS || gl > 1.0 + EPS || bl < -EPS || bl > 1.0 + EPS) {
+        return false;
+    }
+    out = Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    return true;
+}
+
 bool Col::space_out_of_gamut(double c0, double c1, double c2) {
     if (active_space == RgbWall)
         return c0 < 0 || c0 > 1 || c1 < 0 || c1 > 1 || c2 < 0 || c2 > 1;
