@@ -36,6 +36,7 @@ import {
   fmtSignedContrast,
   fmtSphereWalk,
   fmtTorusColorStd,
+  frameAspectRatio,
   gammaToBrushStrength,
   harmonicContrastLenModeToString,
   harmonicContrastModeToString,
@@ -65,11 +66,13 @@ import {
   parseColorMode,
   parseColorSpace,
   parseDelaunayMode,
+  parseFrameAspect,
   parseHarmonicContrastLenMode,
   parseHarmonicContrastMode,
   parseHarmonicLaplaceWeight,
   parseHarmonicWeight,
   parseLinePred,
+  parseLogPolarFit,
   parseMeshMode,
   parseMixGuard,
   parseMoveMode,
@@ -85,6 +88,7 @@ import {
   toolToString,
   type BrushActionName,
   type FemtonConfig,
+  type FrameAspect,
 } from './config';
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -281,6 +285,8 @@ async function boot() {
     logPolarSectors: 1,
     logPolarRings: 1.0,
     logPolarTwist: 0,
+    logPolarFit: 'radial',
+    logPolarFitPow: 1.0,
     tileTorus: false,
     tileN: 2,
     tileRhombus: false,
@@ -560,14 +566,18 @@ async function boot() {
     frameNeedsRender = true;
   };
 
+  let frameAspect: FrameAspect = '1:1';
+
   const resizeCanvas = () => {
     const rect = canvasWrap.getBoundingClientRect();
     const availW = Math.max(200, rect.width - 24);
     const availH = Math.max(200, rect.height - 24);
     const cam = engine.getCamera();
-    const aspect = (settings.projection === 'log_polar' || (settings.tileTorus && engine.isTorus()))
-      ? 1.0
-      : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0);
+    const aspect = frameAspect !== '1:1'
+      ? frameAspectRatio(frameAspect)
+      : ((settings.projection === 'log_polar' || (settings.tileTorus && engine.isTorus()))
+          ? 1.0
+          : (cam.canvasY > 0 ? cam.canvasX / cam.canvasY : 1.0));
 
     let cssW = availW;
     let cssH = availW / aspect;
@@ -1835,6 +1845,7 @@ async function boot() {
 
   const btnProjPlanar = document.getElementById('proj-planar') as HTMLButtonElement;
   const btnProjLogPolar = document.getElementById('proj-log-polar') as HTMLButtonElement;
+  const selectFrameAspect = document.getElementById('select-frame-aspect') as HTMLSelectElement;
   const planarTileControls = document.getElementById('planar-tile-controls') as HTMLDivElement;
   const cbTileTorus = document.getElementById('cb-tile-torus') as HTMLInputElement;
   const lblTileRhombus = document.getElementById('lbl-tile-rhombus') as HTMLLabelElement;
@@ -1854,6 +1865,11 @@ async function boot() {
   const valLpRings = document.getElementById('val-lp-rings') as HTMLElement;
   const sliderLpTwist = document.getElementById('slider-lp-twist') as HTMLInputElement;
   const valLpTwist = document.getElementById('val-lp-twist') as HTMLElement;
+  const rowLpFit = document.getElementById('row-lp-fit') as HTMLElement | null;
+  const selectLpFit = document.getElementById('select-lp-fit') as HTMLSelectElement | null;
+  const rowLpFitPow = document.getElementById('row-lp-fit-pow') as HTMLElement | null;
+  const sliderLpFitPow = document.getElementById('slider-lp-fit-pow') as HTMLInputElement | null;
+  const valLpFitPow = document.getElementById('val-lp-fit-pow') as HTMLElement | null;
 
   const fmtOctaves = (k: number): string => {
     const mult = Math.pow(2, k);
@@ -1882,9 +1898,33 @@ async function boot() {
     valLpRings.textContent = `${settings.logPolarRings.toFixed(2)}×`;
     sliderLpTwist.value = String(settings.logPolarTwist);
     valLpTwist.textContent = String(settings.logPolarTwist);
+    if (selectFrameAspect) selectFrameAspect.value = frameAspect;
+    const isNonSquare = frameAspect !== '1:1';
+    if (rowLpFit) rowLpFit.hidden = !isNonSquare;
+    if (selectLpFit) selectLpFit.value = settings.logPolarFit;
+    if (rowLpFitPow) rowLpFitPow.hidden = !isNonSquare || settings.logPolarFit !== 'radial';
+    if (sliderLpFitPow) sliderLpFitPow.value = String(Math.round(settings.logPolarFitPow * 100));
+    if (valLpFitPow) valLpFitPow.textContent = settings.logPolarFitPow.toFixed(2);
     engine.setViewTiling(!isLp && settings.tileTorus, settings.tileN, settings.tileRhombus);
     syncBrushRadiusUI();
   };
+  selectFrameAspect?.addEventListener('change', () => {
+    frameAspect = parseFrameAspect(selectFrameAspect.value) ?? '1:1';
+    syncProjectionUI();
+    resizeCanvas();
+    markDirty(false);
+  });
+  selectLpFit?.addEventListener('change', () => {
+    settings.logPolarFit = parseLogPolarFit(selectLpFit.value) ?? 'radial';
+    syncProjectionUI();
+    markDirty(false);
+  });
+  sliderLpFitPow?.addEventListener('input', () => {
+    const v = Math.max(0.25, Math.min(4.0, Number(sliderLpFitPow.value) / 100.0));
+    settings.logPolarFitPow = Number.isFinite(v) ? v : 1.0;
+    if (valLpFitPow) valLpFitPow.textContent = settings.logPolarFitPow.toFixed(2);
+    markDirty(false);
+  });
   btnProjPlanar.addEventListener('click', () => {
     settings.projection = 'planar';
     syncProjectionUI();
@@ -1975,12 +2015,28 @@ async function boot() {
     try {
       if (!pngSize.checkValidity()) throw new Error(pngSize.validationMessage);
       const size = pngSize.valueAsNumber;
-      if (pngCanvas.width !== size || pngCanvas.height !== size) {
-        pngCanvas.width = size;
-        pngCanvas.height = size;
+      const ratio = frameAspectRatio(frameAspect);
+      const maxDim = Number(pngSize.max) || 8192;
+      let exportW = size;
+      let exportH = size;
+      if (ratio < 1.0) {
+        exportW = size;
+        exportH = Math.round(size / ratio);
+      } else if (ratio > 1.0) {
+        exportH = size;
+        exportW = Math.round(size * ratio);
+      }
+      if (exportW > maxDim || exportH > maxDim) {
+        const s = maxDim / Math.max(exportW, exportH);
+        exportW = Math.max(1, Math.floor(exportW * s));
+        exportH = Math.max(1, Math.floor(exportH * s));
+      }
+      if (pngCanvas.width !== exportW || pngCanvas.height !== exportH) {
+        pngCanvas.width = exportW;
+        pngCanvas.height = exportH;
       }
       pngRenderer ??= new FemtonRenderer(pngCanvas);
-      pngRenderer.resize(size, size);
+      pngRenderer.resize(exportW, exportH);
       if (meshNeedsUpload) updateDisplayMesh();
       uploadPreparedMesh(pngRenderer);
       pngRenderer.render(engine, settings, false);
@@ -2256,12 +2312,15 @@ async function boot() {
       layers: {
         color_mode: colorModeToString(engine.getColorRenderMode()),
         projection: settings.projection,
+        frame_aspect: frameAspect,
         tile_torus: settings.tileTorus,
         tile_n: settings.tileN,
         tile_rhombus: settings.tileRhombus,
         log_polar_sectors: settings.logPolarSectors,
         log_polar_rings: roundNum(settings.logPolarRings, 4),
         log_polar_twist: settings.logPolarTwist,
+        log_polar_fit: settings.logPolarFit,
+        log_polar_fit_pow: roundNum(settings.logPolarFitPow, 3),
         log_polar_octaves: octaveTorusOctaves,
         log_polar_cols: octaveTorusCols,
         nodes: settings.nodes,
@@ -2891,6 +2950,10 @@ async function boot() {
       if (proj !== undefined) {
         settings.projection = proj;
       }
+      const fa = parseFrameAspect(l.frame_aspect);
+      if (fa !== undefined) {
+        frameAspect = fa;
+      }
       if (typeof l.tile_torus === 'boolean') {
         settings.tileTorus = l.tile_torus;
       }
@@ -2908,6 +2971,13 @@ async function boot() {
       }
       if (typeof l.log_polar_twist === 'number' && Number.isFinite(l.log_polar_twist)) {
         settings.logPolarTwist = Math.max(-4, Math.min(4, Math.round(l.log_polar_twist)));
+      }
+      const lpf = parseLogPolarFit(l.log_polar_fit);
+      if (lpf !== undefined) {
+        settings.logPolarFit = lpf;
+      }
+      if (typeof l.log_polar_fit_pow === 'number' && Number.isFinite(l.log_polar_fit_pow)) {
+        settings.logPolarFitPow = Math.max(0.25, Math.min(4.0, l.log_polar_fit_pow));
       }
       if (typeof l.log_polar_octaves === 'number' && Number.isFinite(l.log_polar_octaves)) {
         octaveTorusOctaves = Math.max(1.0, Math.min(12.0, Math.round(l.log_polar_octaves * 2) / 2));

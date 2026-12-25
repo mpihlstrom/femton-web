@@ -43,6 +43,8 @@ export interface RenderSettings {
   logPolarSectors: number;
   logPolarRings: number;
   logPolarTwist: number;
+  logPolarFit: 'crop' | 'radial' | 'stretch';
+  logPolarFitPow: number;
   tileTorus: boolean;
   tileN: number;
   tileRhombus: boolean;
@@ -703,10 +705,14 @@ export class FemtonRenderer {
     const tileN = Math.max(1, Math.min(16, Math.round(settings.tileN || 1)));
     const tilePosX = cam.canvasX > 0 ? cam.posX / cam.canvasX : 0;
     const tilePosY = cam.canvasY > 0 ? cam.posY / cam.canvasY : 0;
+    const lpFitMode = settings.logPolarFit === 'stretch' ? 2 : (settings.logPolarFit === 'radial' ? 1 : 0);
+    const lpFitPow = Math.max(0.05, Math.min(8.0, settings.logPolarFitPow || 1.0));
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'projection_mode'), isLogPolar ? 1 : (isTiled ? 2 : 0));
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_sectors'), sectors);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rings'), rings);
     gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_twist'), twist);
+    gl.uniform1i(gl.getUniformLocation(this.compositionProg, 'log_polar_fit'), lpFitMode);
+    gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_fit_pow'), lpFitPow);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_zoom'), logPolarZoom);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'log_polar_rot'), logPolarRot);
     gl.uniform1f(gl.getUniformLocation(this.compositionProg, 'torus_aspect'), safeAspect);

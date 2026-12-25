@@ -137,12 +137,15 @@ export interface FemtonConfig {
   layers?: {
     color_mode?: 'node' | 'edge' | 'tri';
     projection?: 'planar' | 'log_polar';
+    frame_aspect?: '1:1' | '9:16' | '4:5' | '16:9';
     tile_torus?: boolean;
     tile_n?: number;
     tile_rhombus?: boolean;
     log_polar_sectors?: number;
     log_polar_rings?: number;
     log_polar_twist?: number;
+    log_polar_fit?: 'crop' | 'radial' | 'stretch';
+    log_polar_fit_pow?: number;
     log_polar_octaves?: number;
     log_polar_cols?: number;
     surface?: boolean;
@@ -787,6 +790,45 @@ export function parseProjection(s: unknown): 'planar' | 'log_polar' | undefined 
     case 'log-polar':
     case 'logpolar':
     case 'polar': return 'log_polar';
+    default: return undefined;
+  }
+}
+
+export type FrameAspect = '1:1' | '9:16' | '4:5' | '16:9';
+
+export function parseFrameAspect(s: unknown): FrameAspect | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case '1:1':
+    case 'square': return '1:1';
+    case '9:16':
+    case 'vertical': return '9:16';
+    case '4:5':
+    case 'portrait': return '4:5';
+    case '16:9':
+    case 'landscape': return '16:9';
+    default: return undefined;
+  }
+}
+
+export function frameAspectRatio(aspect: FrameAspect): number {
+  switch (aspect) {
+    case '9:16': return 9 / 16;
+    case '4:5': return 4 / 5;
+    case '16:9': return 16 / 9;
+    default: return 1.0;
+  }
+}
+
+export function parseLogPolarFit(s: unknown): 'crop' | 'radial' | 'stretch' | undefined {
+  if (typeof s !== 'string') return undefined;
+  switch (s.trim().toLowerCase()) {
+    case 'crop':
+    case 'circular': return 'crop';
+    case 'radial':
+    case 'blend': return 'radial';
+    case 'stretch':
+    case 'uniform': return 'stretch';
     default: return undefined;
   }
 }
