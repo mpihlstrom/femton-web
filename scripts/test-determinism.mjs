@@ -57,7 +57,7 @@ assert.notDeepEqual(run({ seed: 42 }), run({ seed: 0 }))
 m._femton_set_mix_guard(2)
 m._femton_set_harmonic_laplace_weight(2)
 m._femton_set_fast_automata(1)
-for (const [space, metric] of [[0, 1], [1, 3], [2, 1], [3, 4], [4, 5]]) {
+for (const [space, metric] of [[0, 1], [1, 3], [2, 1], [3, 4], [4, 5], [5, 2]]) {
   m._femton_set_color_space(space)
   m._femton_set_color_metric(0)
   const expected = run({})
@@ -65,10 +65,12 @@ for (const [space, metric] of [[0, 1], [1, 3], [2, 1], [3, 4], [4, 5]]) {
   assert.deepEqual(run({}), expected)
 }
 
-m._femton_set_color_space(3)
-m._femton_set_color_metric(1)
-for (const harmonic of [0, 1]) {
-  assert.deepEqual(run({ harmonic }), run({ harmonic, perturb: true }))
+for (const space of [3, 4, 5]) {
+  m._femton_set_color_space(space)
+  m._femton_set_color_metric(1)
+  for (const harmonic of [0, 1]) {
+    assert.deepEqual(run({ harmonic }), run({ harmonic, perturb: true }))
+  }
 }
 
 // The contour buffer must depend only on the metric on a frozen mesh.
@@ -84,6 +86,8 @@ function contours(space, metric) {
 }
 m._femton_set_color_dist_th(35)
 const lab = contours(2, 0)
+assert.equal(contours(5, 1), lab)
+assert.equal(contours(5, 0), contours(1, 2))
 assert.equal(contours(4, 1), lab)
 assert.equal(contours(3, 1), lab)
 assert.equal(contours(1, 1), lab)
@@ -99,6 +103,10 @@ m._femton_set_color_metric(1)
 m._femton_set_color_space(2)
 const geometry = run({})
 m._femton_set_color_space(3)
+assert.deepEqual(run({}), geometry)
+m._femton_set_color_space(4)
+assert.deepEqual(run({}), geometry)
+m._femton_set_color_space(5)
 assert.deepEqual(run({}), geometry)
 m._free(ptr)
 console.log('Determinism, color metrics and independent contour and geometry checks passed.')

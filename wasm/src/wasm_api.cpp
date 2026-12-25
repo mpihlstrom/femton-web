@@ -1021,7 +1021,7 @@ int femton_get_line_blend_split_2() {
 
 EMSCRIPTEN_KEEPALIVE
 void femton_set_color_space(int space) {
-    g_color_space = (space >= Col::CieLab && space <= Col::RgbWall)
+    g_color_space = (space >= Col::CieLab && space <= Col::OklabWall)
         ? static_cast<Col::ColorSpace>(space) : Col::CieLab;
     Col::active_space = g_color_space;
     if (com) {

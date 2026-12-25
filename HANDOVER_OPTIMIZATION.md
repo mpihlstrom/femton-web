@@ -33,6 +33,30 @@ Mean area-weighted corner statistics across all 40 sample pairs per run, seeds 1
 
 The native gamut test exercises 6,146 boundary samples, including edges and corners, at four overshoot sizes. A separate instrumented build compared each harmonic wall proposal with a zero-walk projection of the same target. In the eight wall-only runs, among 3,859,087 overshoots of at most 1/255 the maximum channel difference from the walk itself was 0.000264 (about 0.067 on an 8-bit scale). The maximum over all overshoots was 0.0293. All eight final mesh exports matched the uninstrumented build.
 
+### Origin of large changes and fixed-snapshot timings
+
+To check whether the higher `Large changes` rate (`> 0.1` in a single step) came from abrupt jumps at the spherical wall, a 2,000-step diagnostic on seed 132 (CIELAB metric, `walk = 0.00758`, sampled every 50 steps) split matched-triangle changes by whether the post-step color lay on a cube wall (`<= 1e-4` or `>= 1 - 1e-4` in any channel) and also ran pure color-only steps (motion, refract, decimate and Delaunay disabled) from the same 40 snapshots:
+
+| Mix | Full > 0.1 | On wall (> 0.1) | Interior (> 0.1) | Full > 0.2 | Color-only > 0.1 (max Δ) |
+|---|---:|---:|---:|---:|---:|
+| CIELAB Rel | 0.0268% | 0.0056% | 0.0212% | 0.0090% | 0.0348% (0.475) |
+| RGB Sphere | 0.0105% | 0.0062% | 0.0043% | 0.0009% | 0.0132% (0.265) |
+| RGB (wall only) | 0.0544% | 0.0071% | 0.0473% | 0.0003% | 0.0164% (0.190) |
+
+The wall contribution in `RGB (wall only)` (`0.0071%`) matches `RGB Sphere` (`0.0062%`) and `CIELAB Rel` (`0.0056%`). In pure color-only steps, `RGB (wall only)` has fewer `> 0.1` changes and a smaller peak jump (`0.190`) than `CIELAB Rel` (`0.475`), and very large jumps (`> 0.2`) are 30× rarer (`0.0003%` vs `0.0090%`). Most of the extra `> 0.1` interior weight in full steps comes from topology/sector updates relaxing across unwarped RGB gradients rather than wall discontinuities. Live WebGL verification (`RGB (wall only)` + `CIELAB`, `fast automata`, 1,804 steps, 1,753 nodes) ran with zero console/WebGL errors and smooth, varied color gradients with no corner lockup.
+
+Interleaved fixed-snapshot Node timings (`fast_automata = true`, median ms/step across reloads of the exact same mesh so node counts are identical):
+
+| Mix | Metric | 644-node Contours / Color / Total | 1,526-node Contours / Color / Total |
+|---|---|---:|---:|
+| CIELAB Rel | CIELAB | 0.410 / 1.039 / 2.551 | 1.462 / 2.840 / 9.019 |
+| Oklab Sphere | Oklab Sphere | 0.539 / 0.995 / 2.753 | 1.827 / 2.777 / 9.722 |
+| RGB Sphere | RGB Sphere | 0.240 / 0.812 / 1.993 | 0.905 / 2.530 / 7.447 |
+| RGB Sphere | CIELAB | 0.375 / 0.851 / 2.255 | 1.315 / 2.653 / 8.234 |
+| RGB (wall only) | RGB | 0.198 / 0.806 / 1.921 | 0.758 / 2.200 / 6.698 |
+| RGB (wall only) | CIELAB | 0.378 / 0.842 / 2.252 | 1.486 / 2.482 / 8.185 |
+| RGB (wall only) | Oklab | 0.403 / 0.854 / 2.454 | 1.401 / 2.444 / 8.352 |
+
 ## Independent mixing and measurement
 
 **Color → Mix space** (`triangulation.color_space`) controls interpolation, harmonic color increments, projection and the boundary walk. It affects interior colors too. **Color → Metric** (`triangulation.color_metric`) controls contour detection, merge thresholds and guards, brush comparisons, normal and planarity tests, and Beltrami weights. The two paths meet at stored sRGB colors. A frozen mesh therefore has the same contours at a fixed metric across all mix spaces. Once mixing runs, the resulting colors feed back into the geometry.

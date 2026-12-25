@@ -588,6 +588,101 @@ static Col from_sphere(double x, double y, double z, double alpha, SphereWalk* w
     return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
 }
 
+static Col from_oklab_wall(double L100, double A100, double B100, double alpha,
+                           SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    double L = L100 * 0.01;
+    double A = A100 * 0.01;
+    double B = B100 * 0.01;
+
+    double rl, gl, bl;
+    oklab_to_linear_rgb(L, A, B, rl, gl, bl);
+    constexpr double EPS = 1e-6;
+    if (rl >= -EPS && rl <= 1.0 + EPS && gl >= -EPS && gl <= 1.0 + EPS && bl >= -EPS && bl <= 1.0 + EPS) {
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+
+    double vx = L - OKLAB_L_CENTER;
+    double vy = A * OKLAB_CHROMA_SCALE;
+    double vz = B * OKLAB_CHROMA_SCALE;
+    double r = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (r < 1e-12) {
+        oklab_to_linear_rgb(OKLAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+
+    double dx = vx / r;
+    double dy = vy / r;
+    double dz = vz / r;
+    double R = oklab_gamut_radius(dx, dy, dz, fast_gamut);
+    double overshoot = (r > R) ? ((r - R) / std::max(1e-6, R)) : 0.0;
+
+    if (guide && guide->sigma > 0.0 && overshoot > 0.0) {
+        double dot_wd = guide->wx * dx + guide->wy * dy + guide->wz * dz;
+        double tx = guide->wx - dot_wd * dx;
+        double ty = guide->wy - dot_wd * dy;
+        double tz = guide->wz - dot_wd * dz;
+        double tl = std::sqrt(tx * tx + ty * ty + tz * tz);
+        if (tl > 1e-9) {
+            tx /= tl; ty /= tl; tz /= tl;
+            double ang = overshoot * guide->sigma * guide->step_mul;
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                R = oklab_gamut_radius(dx, dy, dz, fast_gamut);
+            }
+        }
+    } else if (walk && walk->sigma > 0.0 && overshoot > 0.0) {
+        double ax = (std::fabs(dx) < 0.9) ? 1.0 : 0.0;
+        double ay = (std::fabs(dx) < 0.9) ? 0.0 : 1.0;
+        double az = 0.0;
+        double e1x = dy * az - dz * ay;
+        double e1y = dz * ax - dx * az;
+        double e1z = dx * ay - dy * ax;
+        double e1l = std::sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+        if (e1l > 1e-12) {
+            e1x /= e1l; e1y /= e1l; e1z /= e1l;
+            double e2x = dy * e1z - dz * e1y;
+            double e2y = dz * e1x - dx * e1z;
+            double e2z = dx * e1y - dy * e1x;
+
+            double theta = walk->uniform() * (2.0 * M_PI);
+            double ct = std::cos(theta);
+            double st = std::sin(theta);
+            double tx = e1x * ct + e2x * st;
+            double ty = e1y * ct + e2y * st;
+            double tz = e1z * ct + e2z * st;
+
+            double ang = overshoot * walk->sigma * (0.5 + walk->uniform());
+            if (ang > M_PI) ang = M_PI;
+            double ca_ang = std::cos(ang);
+            double sa_ang = std::sin(ang);
+
+            double nx = dx * ca_ang + tx * sa_ang;
+            double ny = dy * ca_ang + ty * sa_ang;
+            double nz = dz * ca_ang + tz * sa_ang;
+            double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 1e-12) {
+                dx = nx / nl;
+                dy = ny / nl;
+                dz = nz / nl;
+                R = oklab_gamut_radius(dx, dy, dz, fast_gamut);
+            }
+        }
+    }
+
+    oklab_to_linear_rgb(OKLAB_L_CENTER + R * dx, R * dy / OKLAB_CHROMA_SCALE, R * dz / OKLAB_CHROMA_SCALE, rl, gl, bl);
+    return Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+}
+
 Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
     return from_sphere(x, y, z, alpha, walk, guide, fast_gamut, false);
 }
@@ -595,6 +690,11 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
 void Col::to_space(double& c0, double& c1, double& c2, bool fast_gamut) const {
     if (active_space == OklabSphere) {
         to_oklab_sphere(c0, c1, c2, fast_gamut);
+    } else if (active_space == OklabWall) {
+        rgb_to_oklab(r * a, g * a, b * a, c0, c1, c2);
+        c0 *= 100.0;
+        c1 *= 100.0;
+        c2 *= 100.0;
     } else if (active_space == RgbWall) {
         c0 = r * a;
         c1 = g * a;
@@ -635,6 +735,9 @@ Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* w
     if (spherical()) {
         return from_sphere(c0, c1, c2, alpha, walk, guide, fast_gamut, active_space == RgbSphere);
     }
+    if (active_space == OklabWall) {
+        return from_oklab_wall(c0, c1, c2, alpha, walk, guide, fast_gamut);
+    }
     if (active_space == RgbWall) {
         // Preserve ordinary sRGB interpolation exactly, including cube faces.
         // Extend the radial map past the wall without clipping channels first.
@@ -656,7 +759,11 @@ bool Col::space_out_of_gamut(double c0, double c1, double c2) {
         return (c0 * c0 + c1 * c1 + c2 * c2) > 1.0;
     }
     double rl, gl, bl;
-    lab_to_linear_rgb(c0, c1, c2, rl, gl, bl);
+    if (active_space == OklabWall) {
+        oklab_to_linear_rgb(c0 * 0.01, c1 * 0.01, c2 * 0.01, rl, gl, bl);
+    } else {
+        lab_to_linear_rgb(c0, c1, c2, rl, gl, bl);
+    }
     constexpr double EPS = 1e-6;
     return rl < -EPS || rl > 1.0 + EPS || gl < -EPS || gl > 1.0 + EPS || bl < -EPS || bl > 1.0 + EPS;
 }

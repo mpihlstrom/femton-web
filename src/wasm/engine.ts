@@ -739,12 +739,12 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_color() !== 0;
   }
 
-  setColorSpace(space: 0 | 1 | 2 | 3 | 4): void {
+  setColorSpace(space: 0 | 1 | 2 | 3 | 4 | 5): void {
     this.mod._femton_set_color_space(space);
   }
 
-  getColorSpace(): 0 | 1 | 2 | 3 | 4 {
-    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4;
+  getColorSpace(): 0 | 1 | 2 | 3 | 4 | 5 {
+    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4 | 5;
   }
 
   setColorMetric(metric: ColorMetric): void {

@@ -52,7 +52,7 @@ assert(['concur', 'consec'].includes(mode));
 // changes to the reference workload cannot silently select different defaults.
 const enums = {
   color_metric: ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb'],
-  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall'],
+  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall', 'oklab_wall'],
   tip_mode: ['free', 'pin', 'grow', 'retract'],
   automata_line_pred: ['default', 'quasi', 'full'],
   harmonic_weight: ['angle', 'area'],

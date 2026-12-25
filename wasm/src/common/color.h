@@ -28,7 +28,8 @@ struct Col : Vec3 {
         OklabSphere = 1,
         CieLabRel = 2,
         RgbSphere = 3,
-        RgbWall = 4
+        RgbWall = 4,
+        OklabWall = 5
     };
 
     // Mixing includes contrast, interpolation, gamut projection and walk.
@@ -38,6 +39,7 @@ struct Col : Vec3 {
     static ColorMetric color_metric;
     static ColorMetric mix_metric() {
         if (active_space == OklabSphere) return OklabSphereMetric;
+        if (active_space == OklabWall) return OklabMetric;
         if (active_space == RgbSphere) return RgbSphereMetric;
         if (active_space == RgbWall) return RgbMetric;
         return LabMetric; // Both CIELAB modes use the same coordinates.

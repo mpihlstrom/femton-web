@@ -328,10 +328,11 @@
         <details class="panel-group" data-panel="color" open>
           <summary>Color</summary>
           <div class="panel-body">
-            <label class="select-row" title="RGB (wall only) mixes in ordinary sRGB. Only overshoots use the spherical projection and tangent walk. RGB Sphere mixes inside the ball too. The two CIELAB choices differ only in how overshoot scales the walk.">
+            <label class="select-row" title="Wall-only modes mix in unwarped Oklab or sRGB and apply the gamut projection and tangent walk only on overshoots. Sphere modes map the gamut onto the unit ball before mixing. The two CIELAB choices differ only in how overshoot scales the walk.">
               <span>Mix space</span>
               <select id="select-color-space">
                 <option value="1" selected>Oklab Sphere</option>
+                <option value="5">Oklab (wall only)</option>
                 <option value="3">RGB Sphere</option>
                 <option value="4">RGB (wall only)</option>
                 <option value="0">CIELAB (ΔE /50)</option>

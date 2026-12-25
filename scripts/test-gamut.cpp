@@ -131,6 +131,42 @@ static bool test_rgb_wall() {
     return true;
 }
 
+static bool test_oklab_wall() {
+    Col::active_space = Col::OklabWall;
+    Col::color_metric = Col::FollowMix;
+    SphereWalk walk{1.0, 42};
+    SphereWalkGuide guide{1.0, 0.6, 0.8, 0.0, 1.0};
+    if (!Col::shared_coordinates() || Col::metric() != Col::OklabMetric) return false;
+    if (std::abs(Col::Black.dist(Col::White) - 100.0) > 0.01) return false;
+
+    for (int i = 0; i <= 16; ++i)
+    for (int j = 0; j <= 16; ++j)
+    for (int k = 0; k <= 16; ++k) {
+        Col c(i / 16.0, j / 16.0, k / 16.0);
+        double x, y, z;
+        c.to_space(x, y, z);
+        if (Col::space_out_of_gamut(x, y, z)) return false;
+        Col out = Col::from_space(x, y, z, 1, &walk);
+        if (walk.state != 42 || difference(c, out) > 1e-4) return false;
+    }
+
+    // Out-of-gamut overshoot near pure red projects back to gamut and walks when enabled.
+    double rx, ry, rz;
+    Col::Red.to_space(rx, ry, rz);
+    double ox = 50.0 + 1.05 * (rx - 50.0), oy = 1.05 * ry, oz = 1.05 * rz;
+    if (!Col::space_out_of_gamut(ox, oy, oz)) return false;
+    Col proj = Col::from_space(ox, oy, oz, 1, nullptr, nullptr, true);
+    Col ref_proj = Col::from_space(ox, oy, oz, 1, nullptr, nullptr, false);
+    if (difference(proj, Col::Red) > 1e-3 || difference(proj, ref_proj) > 1e-10) return false;
+    Col guided = Col::from_space(ox, oy, oz, 0.7, nullptr, &guide, true);
+    if (!(guided.r >= 0 && guided.r <= 1 && guided.g >= 0 && guided.g <= 1 &&
+          guided.b >= 0 && guided.b <= 1 && guided.a == 0.7 && difference(guided, Col::Red) > 1e-3)) return false;
+    Col drifted = Col::from_space(ox, oy, oz, 1, &walk, nullptr, true);
+    if (walk.state == 42 || difference(drifted, Col::Red) < 1e-3) return false;
+    std::puts("Oklab wall: in-gamut pass-through, projection, fast parity and drift passed");
+    return true;
+}
+
 static bool test_metrics() {
     Col::active_space = Col::RgbSphere;
     Col a(0.9, 0.25, 0.7), b(0.1, 0.72, 0.45);
@@ -146,5 +182,5 @@ static bool test_metrics() {
 }
 
 int main() {
-    return test_cielab() == 0 && test_oklab() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
+    return test_cielab() == 0 && test_oklab() && test_oklab_wall() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
 }
