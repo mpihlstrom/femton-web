@@ -584,6 +584,8 @@ uniform int projection_mode;
 uniform int log_polar_sectors;
 uniform float log_polar_rings;
 uniform int log_polar_twist;
+uniform int log_polar_fit;
+uniform float log_polar_fit_pow;
 uniform float log_polar_zoom;
 uniform float log_polar_rot;
 uniform float torus_aspect;
@@ -619,7 +621,16 @@ void main() {
 
     if (projection_mode == 1) {
         float min_dim = float(min(W, H));
-        vec2 aspect_p = v_position * vec2(float(W) / min_dim, float(H) / min_dim);
+        vec2 raw_scale = vec2(float(W) / min_dim, float(H) / min_dim);
+        float max_s = max(raw_scale.x, raw_scale.y);
+        vec2 aspect_p = v_position * raw_scale;
+        if (log_polar_fit == 2) {
+            aspect_p = v_position * max_s;
+        } else if (log_polar_fit == 1 && max_s > 1.0001) {
+            float u2 = clamp(0.5 * dot(v_position, v_position), 0.0, 1.0);
+            float w = pow(u2, max(0.05, log_polar_fit_pow));
+            aspect_p = v_position * mix(raw_scale, vec2(max_s), w);
+        }
         float r2 = max(dot(aspect_p, aspect_p), 1e-12);
         float log_r = 0.5 * log(r2);
         float theta = atan(aspect_p.y, aspect_p.x);

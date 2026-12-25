@@ -433,6 +433,15 @@
               <button id="proj-planar" class="seg-btn active" title="Standard flat planar view">Planar</button>
               <button id="proj-log-polar" class="seg-btn" title="Conformal log-polar mapping of the torus: infinite zoom tunnel">Log-polar</button>
             </div>
+            <label class="select-row" title="Output &amp; viewport frame aspect ratio (PNG size sets the short edge, e.g. 1080 → 1080×1920 in 9:16)">
+              <span>Frame</span>
+              <select id="select-frame-aspect">
+                <option value="1:1" selected>1:1 (Square)</option>
+                <option value="9:16">9:16 (Vertical)</option>
+                <option value="4:5">4:5 (Portrait)</option>
+                <option value="16:9">16:9 (Wide)</option>
+              </select>
+            </label>
             <div id="planar-tile-controls" class="panel-body" style="padding: 0;">
               <div class="check-grid">
                 <label title="Tile the torus seamlessly NxN in both live view and saved PNG frames (only active on torus meshes)"><input id="cb-tile-torus" type="checkbox" /> tile torus</label>
@@ -466,6 +475,18 @@
               <label class="slider-row" title="Integer Escher-Droste spiral twist (-4 to +4 full turns per radial period, seamless on torus)">
                 <span>Twist <strong id="val-lp-twist">0</strong></span>
                 <input id="slider-lp-twist" type="range" min="-4" max="4" step="1" value="0" />
+              </label>
+              <label id="row-lp-fit" class="select-row" hidden title="How Log-polar adapts to non-square frames (e.g. 9:16): Radial stays circular at center while smoothly expanding into exact 45° corners; Crop stays circular everywhere; Stretch stretches uniformly to the corners">
+                <span>Frame fit</span>
+                <select id="select-lp-fit">
+                  <option value="radial" selected>Radial (circle→corners)</option>
+                  <option value="crop">Crop (circular)</option>
+                  <option value="stretch">Stretch (uniform)</option>
+                </select>
+              </label>
+              <label id="row-lp-fit-pow" class="slider-row" hidden title="Radial warp curve exponent p (0.25–4.00): lower values stretch sooner from center; 1.00 is smooth quadratic; higher values keep a larger pure-circular core before meeting exact 45° corners">
+                <span>Radial blend <strong id="val-lp-fit-pow">1.00</strong></span>
+                <input id="slider-lp-fit-pow" type="range" min="25" max="400" step="5" value="100" />
               </label>
             </div>
             <label class="slider-row" title="Radial push per automata step in ev_quant units q (-10.00 to +10.00 q; smoothly 0 at periodic seams)">
