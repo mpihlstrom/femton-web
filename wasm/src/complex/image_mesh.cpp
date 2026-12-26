@@ -39,7 +39,7 @@ inline Col sample_rgba(const uint8_t* rgba, int W, int H, int px, int py_bottom_
 //     (W + 1) x (H + 1) cells ((W + 2) x (H + 2) nodes). Interior nodes (1..W, 1..H) sit
 //     at pixel centers with Node::color = pixel(gx - 1, gy - 1) and e->c = e->n->color,
 //     so Node rendering and Edge rendering are identical at Iter 0.
-Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode) {
+Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode, int targetWidth, int targetHeight) {
     if (!rgba || W < 1 || H < 1) return nullptr;
 
     const bool vertex_centered = (mode == PixelCenters);
@@ -62,6 +62,14 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode)
 
     int64_t span_w = (int64_t)CW * cell;
     int64_t span_h = (int64_t)CH * cell;
+    // A fitted grid may have fractional cell widths in source pixels.
+    // Keep the exact image aspect ratio even when rounding the cell count.
+    if (targetWidth > 0 && targetHeight > 0 && span_w * targetHeight != span_h * targetWidth) {
+        int64_t scale = 2 * ((c->Units + std::max(targetWidth, targetHeight) - 1) /
+                             std::max(targetWidth, targetHeight));
+        span_w = scale * targetWidth;
+        span_h = scale * targetHeight;
+    }
     int64_t half_w = span_w / 2;
     int64_t half_h = span_h / 2;
     int64_t min_x = -half_w;
@@ -72,10 +80,10 @@ Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode)
     //    matching 2015 image.cpp traversal order for Consec sweeps.
     std::vector<Node*> grid((size_t)GW * (size_t)GH, nullptr);
     for (int gx = 0; gx < GW; ++gx) {
-        int64_t px = min_x + (int64_t)gx * cell;
+        int64_t px = min_x + (int64_t)gx * span_w / CW;
         for (int gy_top = 0; gy_top < GH; ++gy_top) {
             int gy = CH - gy_top;
-            int64_t py = min_y + (int64_t)gy * cell;
+            int64_t py = min_y + (int64_t)gy * span_h / CH;
             bool on_x = (gx == 0 || gx == CW);
             bool on_y = (gy == 0 || gy == CH);
             Node::Type nt = Node::Floating;

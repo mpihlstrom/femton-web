@@ -268,7 +268,22 @@ async function boot() {
   let octaveTorusCols = 80;
   let boidsCount = 200;
   let torusGenLayout: 'random' | 'khalimsky' = 'random';
+  const fitOptions = document.getElementById('fit-options')!;
+  const fitCell = document.getElementById('fit-cell') as HTMLSelectElement;
+  const fitSteps = document.getElementById('fit-steps') as HTMLSelectElement;
+  const fitStatus = document.getElementById('fit-status')!;
+  const fitCancel = document.getElementById('fit-cancel') as HTMLButtonElement;
   let loadRequest = 0;
+  let pendingFit: { image: HTMLImageElement; sample: string; cancel: () => void } | undefined;
+  const beginLoad = () => {
+    pendingFit?.cancel();
+    fitStatus.textContent = '';
+    return ++loadRequest;
+  };
+  fitCancel.addEventListener('click', () => {
+    beginLoad();
+    fitStatus.textContent = 'Fit cancelled';
+  });
   let configuredLoadPath = 'presets/rand20.qua';
   let currentBlending = 1.0;
 
@@ -691,11 +706,48 @@ async function boot() {
     syncStatsUI();
   };
 
-  const applyLoadedImage = (image: HTMLImageElement, sample: string) => {
+  const fitInWorker = (image: HTMLImageElement, sample: string, rgba: Uint8Array, width: number, height: number) =>
+    new Promise<Uint8Array | null>((resolve, reject) => {
+      const worker = new Worker(new URL('./wasm/fit.worker.ts', import.meta.url), { type: 'module' });
+      const steps = Number(fitSteps.value);
+      const finish = (bytes: Uint8Array | null, error?: string) => {
+        worker.terminate();
+        pendingFit = undefined;
+        fitCancel.hidden = true;
+        if (error) reject(new Error(error));
+        else resolve(bytes);
+      };
+      pendingFit = { image, sample, cancel: () => finish(null) };
+      fitCancel.hidden = false;
+      fitStatus.textContent = 'Building grid…';
+      worker.onerror = event => finish(null, event.message || 'Worker failed');
+      worker.onmessage = ({ data }) => {
+        if (data.error || data.bytes) return finish(data.bytes, data.error);
+        fitStatus.textContent = `${data.triangles} triangles · ${data.step}/${steps}`;
+      };
+      const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
+      worker.postMessage({ baseUrl, rgba, width, height, cell: Number(fitCell.value), steps }, [rgba.buffer]);
+    });
+
+  const applyLoadedImage = async (image: HTMLImageElement, sample: string) => {
     const maxDim = Number(selectMaxDim.value) || 0;
-    const meshMode = Number(selectImageMode.value) === 1 ? 1 : 0;
-    const { rgba, width, height } = sampleImageToRgba(image, maxDim);
-    if (!engine.loadImage(rgba, width, height, meshMode)) return false;
+    const meshMode = Number(selectImageMode.value);
+    const optimized = meshMode === 2;
+    const { rgba, width, height } = sampleImageToRgba(image, optimized ? Math.min(maxDim || 1024, 1024) : maxDim);
+    if (optimized) {
+      const request = loadRequest;
+      try {
+        const bytes = await fitInWorker(image, sample, rgba, width, height);
+        if (!bytes || request !== loadRequest) return false;
+        if (!engine.loadQua(bytes)) throw new Error('Invalid fitted mesh');
+        engine.setColorRenderMode(1);
+        syncRenderColorModeUI();
+      } catch (error) {
+        console.error(error);
+        fitStatus.textContent = 'Fit failed. Try a larger cell size.';
+        return false;
+      }
+    } else if (!engine.loadImage(rgba, width, height, meshMode === 1 ? 1 : 0)) return false;
     meshSource = { kind: 'image', image, sample };
     selectPreset.value = sample;
     finishMeshLoad();
@@ -703,14 +755,14 @@ async function boot() {
   };
 
   const loadImageUrl = async (path: string) => {
-    const request = ++loadRequest;
+    const request = beginLoad();
     const base = new URL(import.meta.env.BASE_URL, window.location.href);
     const image = await loadImageElement(new URL(path, base).href);
     return request === loadRequest && applyLoadedImage(image, path);
   };
 
   const loadImageFile = async (file: File) => {
-    const request = ++loadRequest;
+    const request = beginLoad();
     const url = URL.createObjectURL(file);
     try {
       const image = await loadImageElement(url);
@@ -729,13 +781,13 @@ async function boot() {
   };
 
   const loadQuaFile = async (file: File) => {
-    const request = ++loadRequest;
+    const request = beginLoad();
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (request === loadRequest) applyQua(bytes);
   };
 
   const loadPresetUrl = async (url: string) => {
-    const request = ++loadRequest;
+    const request = beginLoad();
     try {
       const base = new URL(import.meta.env.BASE_URL, window.location.href);
       const res = await fetch(new URL(url, base).href);
@@ -749,7 +801,7 @@ async function boot() {
 
   const newCanvas = () => {
     engine.newCanvas();
-    ++loadRequest;
+    beginLoad();
     meshSource = { kind: 'blank' };
     selectPreset.value = 'new';
     finishMeshLoad();
@@ -757,7 +809,7 @@ async function boot() {
 
   const newBwTorus = (subdivide: boolean) => {
     if (!engine.newBwTorus(subdivide)) return false;
-    ++loadRequest;
+    beginLoad();
     meshSource = { kind: 'bw_torus', subdivide };
     selectPreset.value = subdivide ? 'new_torus' : 'quad_torus';
     finishMeshLoad();
@@ -775,7 +827,7 @@ async function boot() {
     torusGenLayout = 'random';
     if (!engine.newBoidsTorus(n)) return false;
     syncTorusGenUI();
-    ++loadRequest;
+    beginLoad();
     meshSource = { kind: 'boids', count: n };
     selectPreset.value = 'boids_torus';
     finishMeshLoad();
@@ -788,7 +840,7 @@ async function boot() {
     torusGenLayout = 'khalimsky';
     if (!engine.newKhalimskyTorus(n)) return false;
     syncTorusGenUI();
-    ++loadRequest;
+    beginLoad();
     meshSource = { kind: 'khalimsky', count: n };
     selectPreset.value = 'khalimsky_torus';
     finishMeshLoad();
@@ -801,7 +853,7 @@ async function boot() {
     octaveTorusOctaves = k;
     octaveTorusCols = c;
     if (!engine.newOctaveTorus(k, c)) return false;
-    ++loadRequest;
+    beginLoad();
     meshSource = { kind: 'octave', octaves: k, cols: c };
     selectPreset.value = 'octave_torus';
     finishMeshLoad();
@@ -809,7 +861,7 @@ async function boot() {
   };
 
   const reloadMesh = () => {
-    ++loadRequest;
+    beginLoad();
     if (meshSource.kind === 'image') applyLoadedImage(meshSource.image, meshSource.sample);
     else if (meshSource.kind === 'qua') applyQua(meshSource.bytes, meshSource.preset);
     else if (meshSource.kind === 'octave') buildOctaveTorus(meshSource.octaves, meshSource.cols);
@@ -2409,13 +2461,17 @@ async function boot() {
     inputFileQua.click();
   });
 
-  selectMaxDim.addEventListener('change', () => {
-    if (meshSource.kind === 'image') reloadMesh();
-  });
-
-  selectImageMode.addEventListener('change', () => {
-    if (meshSource.kind === 'image') reloadMesh();
-  });
+  const updateImageImport = () => {
+    fitOptions.hidden = selectImageMode.value !== '2';
+    const source = pendingFit ?? (meshSource.kind === 'image' ? meshSource : undefined);
+    if (source) {
+      beginLoad();
+      void applyLoadedImage(source.image, source.sample);
+    }
+  };
+  for (const control of [selectMaxDim, selectImageMode, fitCell, fitSteps]) {
+    control.addEventListener('change', updateImageImport);
+  }
 
   document.getElementById('btn-load-image')?.addEventListener('click', () => {
     inputFileImage.click();
@@ -2601,7 +2657,9 @@ async function boot() {
       },
       image_import: {
         max_dim: Number(selectMaxDim.value) || 0,
-        mesh_mode: meshModeToString(Number(selectImageMode.value) === 1 ? 1 : 0),
+        mesh_mode: meshModeToString(Number(selectImageMode.value)),
+        fit_cell: Number(fitCell.value),
+        fit_steps: Number(fitSteps.value),
       },
     };
   };
@@ -2630,6 +2688,10 @@ async function boot() {
       const mm = parseMeshMode(imp.mesh_mode);
       if (mm !== undefined) {
         selectImageMode.value = String(mm);
+      }
+      fitOptions.hidden = selectImageMode.value !== '2';
+      for (const [select, value] of [[fitCell, imp.fit_cell], [fitSteps, imp.fit_steps]] as const) {
+        if (Array.from(select.options).some(o => o.value === String(value))) select.value = String(value);
       }
     }
 

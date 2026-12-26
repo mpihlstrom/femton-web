@@ -589,13 +589,42 @@
                   <option value="0">Original</option>
                 </select>
               </label>
-              <label class="select-row" title="Pixel quads: sharp Edge::c pixel boundaries (active for Step (Shift+Q)). Pixel centers: node at each pixel center (Node = Edge at Iter 0).">
+              <label class="select-row" title="Pixel quads use flat pixel colors. Pixel centers share colors at nodes. Optimized fits triangle colors and redistributes nodes.">
                 <span>Mesh</span>
                 <select id="select-image-mode">
                   <option value="0" selected>Pixel quads</option>
                   <option value="1">Pixel centers</option>
+                  <option value="2">Optimized</option>
                 </select>
               </label>
+              <div id="fit-options" class="panel-body" hidden>
+                <label class="select-row" title="Approximate grid spacing in sampled image pixels. Smaller cells give more triangles.">
+                  <span>Cell size</span>
+                  <select id="fit-cell">
+                    <option value="4">4 px</option>
+                    <option value="8" selected>8 px</option>
+                    <option value="12">12 px</option>
+                    <option value="16">16 px</option>
+                    <option value="24">24 px</option>
+                    <option value="32">32 px</option>
+                  </select>
+                </label>
+                <label class="select-row">
+                  <span>Iterations</span>
+                  <select id="fit-steps">
+                    <option value="0">0 · Fixed grid</option>
+                    <option value="4">4</option>
+                    <option value="8">8</option>
+                    <option value="16" selected>16</option>
+                    <option value="24">24</option>
+                    <option value="32">32</option>
+                    <option value="64">64</option>
+                  </select>
+                </label>
+                <small>Fits Edge colors at up to 1024 px.</small>
+                <output id="fit-status" aria-live="polite"></output>
+                <button id="fit-cancel" hidden>Cancel fit</button>
+              </div>
               <button id="btn-load-image">Load image…</button>
               <input id="input-file-image" type="file" accept="image/*" hidden />
             </section>

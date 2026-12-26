@@ -170,7 +170,9 @@ export interface FemtonConfig {
   };
   image_import?: {
     max_dim?: number;
-    mesh_mode?: 'pixel_quads' | 'pixel_centers';
+    mesh_mode?: 'pixel_quads' | 'pixel_centers' | 'optimized';
+    fit_cell?: number;
+    fit_steps?: number;
   };
 }
 
@@ -861,13 +863,15 @@ export function parseLogPolarFit(s: unknown): 'crop' | 'radial' | 'stretch' | un
   }
 }
 
-export function meshModeToString(mode: 0 | 1): 'pixel_quads' | 'pixel_centers' {
+export function meshModeToString(mode: number): 'pixel_quads' | 'pixel_centers' | 'optimized' {
+  if (mode === 2) return 'optimized';
   return mode === 1 ? 'pixel_centers' : 'pixel_quads';
 }
 
-export function parseMeshMode(s: unknown): 0 | 1 | undefined {
+export function parseMeshMode(s: unknown): 0 | 1 | 2 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
+    case 'optimized': return 2;
     case 'pixel_quads':
     case 'quads': return 0;
     case 'pixel_centers':

@@ -1,6 +1,16 @@
 # Fitting an image with Femton
 
-Run from the repository root with Bash, g++ (C++17 and OpenMP), GNU xargs and ImageMagick 6. The offline executable links Femton's native mesh, Consec and state code. The web app requires no changes.
+## Web import
+
+Build with `npm run build:wasm` and start `npm run dev`. Under **Mesh → Image import**, select **Optimized**. To reproduce the Eclipse experiment choose **Original**, **8 px** and **32** iterations, then load `data/eclipse.jpg`. The mode selects Edge rendering on completion. Node and Tri views average the fitted corner colors.
+
+Max dim controls the sampled target resolution, capped at 1024 px for this mode. Cell size controls the approximate spacing on that target. The grid rounds the number of cells per axis to the nearest integer while preserving the target aspect ratio. With zero iterations the geometry stays fixed and colors are still fitted independently per triangle. Positive iteration counts enable constant-budget redistribution, diagonal swaps and kinetic descent. The replacement limit per iteration is one twelfth of the cell count rounded down, with a minimum of one.
+
+The worker uses a separate WASM instance. Changing an import setting restarts the fit for the current image. Cancel leaves the previous mesh in place. The result passes through the same 8-bit .qua serialization as manual export and import. Browser image decoding and floating point differences can change the optimization trajectory relative to the CLI. Run `node scripts/test-fit-web.mjs` to test without an image file.
+
+## Command line
+
+Run from the repository root with Bash, g++ (C++17 and OpenMP), GNU xargs and ImageMagick 6. The offline executable links Femton's native mesh, Consec and state code.
 
 ```bash
 bash scripts/fit-image.sh data/eclipse.jpg data/my-fit/eclipse 16 32 3600 kinetic
