@@ -9,13 +9,14 @@ node scripts/test-fit.mjs data/my-fit/*.qua
 
 The first command builds under `.wasm-build/fit` and writes the optimized mesh and preview as `eclipse.qua` and `eclipse.png`. The `-grid` files show the initial geometry with optimal colors. Use a fresh prefix to keep previous runs. The second command checks the files against the existing web build (run `npm run build:wasm` first if absent). For viewing use planar projection, Edge colors, no edges or contours overlaid, and no blur.
 
-Arguments after the output prefix are the grid cell width in pixels (must divide both dimensions), iterations, additional interior node budget, and mode. The script defaults to eight OpenMP threads. Override with `OMP_NUM_THREADS`.
+Arguments after the output prefix are the grid cell width in pixels (must divide both dimensions), iterations, budget, and mode. The budget counts extra interior nodes over the whole run, except in `redistribute` where it caps replacement pairs per iteration. The script defaults to eight OpenMP threads. Override with `OMP_NUM_THREADS`.
 
 | Mode | Position search | Topology choices |
 |---|---|---|
 | fixed | Bounded descent | No flips. Use zero extra nodes to keep connectivity fixed. |
 | diagonal | Bounded descent | Also try convex diagonal swaps scored by local image error. |
 | kinetic | Bounded descent with one transverse crossing per move | Also test the post-crossing patch and commit accepted moves through Consec. |
+| redistribute | Same as kinetic | Pair an interior edge collapse with a centroid split elsewhere. |
 
 ## Objective and limits
 
@@ -23,7 +24,7 @@ Each opaque sRGB pixel is a constant unit square. Minimize the area integral of 
 
 On a fixed branch, the derivative of the minimized objective is the partial shape derivative at the optimal colors. It includes both the deformation of the affine field and the flux of the squared residual across a moving edge. The latter is integrated by two-point Gaussian quadrature on each pixel segment. At grid-aligned edges either one-sided derivative may be relevant. Backtracking tests the true loss at integer coordinates. The step direction is normalized per node. The image boundary is pinned.
 
-Each iteration may add centroids in high-error triangles, then tests disjoint swaps and moves batches of nonadjacent vertices. Tiny or inverted proposals, multiple crossings and collisions are excluded. This prototype does not remove nodes, optimize the complete rendering pipeline or backpropagate through event order. It may settle at a local optimum. The PNG preview uses area means of the quantized mesh, so its pixel PSNR measures a different quantity from the loss. Neither measurement includes WebGL filtering.
+Each iteration may add centroids in high-error triangles, then tests disjoint swaps and moves batches of nonadjacent vertices. Tiny or inverted proposals, multiple crossings and collisions are excluded. The prototype does not optimize the complete rendering pipeline or backpropagate through event order. It may settle at a local optimum. The PNG preview uses area means of the quantized mesh, so its pixel PSNR measures a different quantity from the loss. Neither measurement includes WebGL filtering.
 
 ## Eclipse experiment
 
@@ -38,3 +39,24 @@ Each iteration may add centroids in high-error triangles, then tests disjoint sw
 | 8 | 32 | 9600 | kinetic | 28800 | 1649.15 | 29.40 |
 
 Each invocation checks six shape derivatives by centered differences and exercises one Consec flip in a synthetic image. In the latter test the inherited affine patch agrees exactly at contact. Re-optimizing the two resulting triangles lowers the local loss from 48.249 to 11.276. Even if the transported colors are continuous, minimizing over new independent corner colors can make the reduced loss jump. Compare candidate topologies explicitly.
+
+## Constant node count
+
+```bash
+bash scripts/fit-image.sh data/eclipse.jpg data/my-fit/base 8 32 0 kinetic
+bash scripts/fit-image.sh data/eclipse.jpg data/my-fit/paired 8 32 400 redistribute
+node scripts/test-fit.mjs data/my-fit/{base,paired}{-grid,}.qua
+```
+
+Before moving nodes, score each possible centroid split and each interior node's cheapest valid collapse onto a floating neighbor. Refit the affected triangles for both estimates. Reject collapses with extra common neighbors or nonpositive or tiny surviving triangles. Greedily pair low costs with high gains, keeping their neighborhoods disjoint. Each accepted pair must reduce integrated loss. After the batch, check the predicted total gain against a full refit. Each iteration also checks the mesh budget. The pair count includes repeated replacements over time.
+
+| Nodes | Triangles | Iterations | Pair limit per iteration | Total pairs | Integrated loss | Pixel PSNR (dB) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1271 | 2400 | 24 | 0 | 0 | 6242.45 | 21.95 |
+| 1271 | 2400 | 48 | 0 | 0 | 6135.01 | 22.04 |
+| 1271 | 2400 | 24 | 100 | 621 | 4755.38 | 23.32 |
+| 4941 | 9600 | 32 | 0 | 0 | 3783.44 | 24.51 |
+| 4941 | 9600 | 64 | 0 | 0 | 3745.38 | 24.56 |
+| 4941 | 9600 | 32 | 400 | 2391 | 2653.06 | 26.46 |
+
+Zero-limit rows use `kinetic`. Each group starts on the same grid (cell widths 16 and 8 respectively). The earlier growing 9600-triangle mesh has only 4871 nodes because it starts with fewer boundary nodes. These runs measure image fidelity on Eclipse. There is no penalty for thin triangles beyond the area threshold.

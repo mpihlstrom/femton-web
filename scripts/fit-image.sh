@@ -2,7 +2,7 @@
 # Run from the repo root. Cell size must divide both dimensions.
 set -eu
 if [[ $# != 6 ]]; then
-    echo "Usage: bash scripts/fit-image.sh source.jpg output-prefix cell-size iterations extra-nodes fixed|diagonal|kinetic" >&2
+    echo "Usage: bash scripts/fit-image.sh source.jpg output-prefix cell-size iterations extra-nodes-or-transfer-limit fixed|diagonal|kinetic|redistribute" >&2
     exit 1
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)

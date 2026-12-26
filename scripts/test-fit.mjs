@@ -26,6 +26,9 @@ for (const file of files) {
     for (let j = 12; j < 15; j++) assert(v[i + j] >= 0 && v[i + j] <= 1)
     assert.equal(v[i + 15], 1)
   }
-  console.log(file, n / 3, 'triangles OK')
+  m._femton_get_stats(ptr)
+  const [nodes, triangles] = m.HEAP32.slice(ptr / 4, ptr / 4 + 2)
+  assert.equal(triangles, n / 3)
+  console.log(file, nodes, 'nodes,', triangles, 'triangles OK')
 }
 m._free(ptr)

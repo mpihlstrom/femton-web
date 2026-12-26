@@ -365,6 +365,137 @@ double refit(int splits = 0) {
     return std::accumulate(error.begin(), error.end(), 0.);
 }
 
+// Predict both halves of a budget-neutral change using the same fitted
+// integral as the line search. No mesh mutations during scoring.
+struct Birth {
+    Tri *t;
+    double gain = 0;
+};
+struct Removal {
+    Node *source;
+    Edge *edge = nullptr;
+    double cost = 0;
+};
+struct Transfers {
+    int count = 0;
+    double gain = 0;
+};
+
+Transfers redistribute(int limit) {
+    std::vector<Birth> births;
+    std::vector<Removal> removals;
+    for (auto t : com->ts)
+        births.push_back({t});
+    for (auto n : com->ns)
+        if (n->type_() == Node::Floating)
+            removals.push_back({n});
+
+#pragma omp parallel for schedule(dynamic, 32)
+    for (int i = 0; i < (int)births.size(); i++) {
+        Tri *t = births[i].t;
+        Points p = corners(t);
+        if (cross(p) < 1)
+            continue;
+        // Match the rounded centroid produced by Complex::split.
+        Vec2 m = (Vec2(t->a.n->cp) / 3. + Vec2(t->b.n->cp) / 3. + Vec2(t->c.n->cp) / 3.).round() / unit +
+                 Vec2(W * .5, H * .5);
+        double gain = fit(p).loss;
+        for (int k = 0; k < 3; k++) {
+            Points sub{p[k], p[(k + 1) % 3], m};
+            if (cross(sub) < .12) {
+                gain = 0;
+                break;
+            }
+            gain -= fit(sub).loss;
+        }
+        births[i].gain = gain;
+    }
+
+#pragma omp parallel for schedule(dynamic, 8)
+    for (int i = 0; i < (int)removals.size(); i++) {
+        auto &r = removals[i];
+        double original = 0;
+        for (auto e : *r.source)
+            original += fit(corners(e->t)).loss;
+        for (auto e : *r.source) {
+            Node *dst = e->nxt->n;
+            if (dst->type_() != Node::Floating)
+                continue;
+            // Link condition: only the two opposite vertices may be
+            // common neighbors. Keep every surviving face positive.
+            bool valid = true;
+            double after = 0;
+            for (auto h : *r.source) {
+                Node *v = h->nxt->n;
+                if (v != e->prv->n && v != e->j->prv->n) {
+                    for (auto j : *dst)
+                        if (j->nxt->n == v)
+                            valid = false;
+                }
+                if (!valid)
+                    break;
+                if (v == dst || h->prv->n == dst)
+                    continue;
+                Points q{pos(dst), pos(v), pos(h->prv->n)};
+                if (cross(q) < .12) {
+                    valid = false;
+                    break;
+                }
+                after += fit(q).loss;
+            }
+            if (valid && (!r.edge || after - original < r.cost)) {
+                r.edge = e;
+                r.cost = after - original;
+            }
+        }
+    }
+    std::stable_sort(births.begin(), births.end(), [](auto a, auto b) { return a.gain > b.gain; });
+    std::stable_sort(removals.begin(), removals.end(), [](auto a, auto b) { return a.cost < b.cost; });
+    std::unordered_set<Node *> used;
+    Transfers result;
+    size_t index = 0;
+    for (auto r : removals) {
+        if (!r.edge || used.count(r.source))
+            continue;
+        bool conflict = false;
+        for (auto e : *r.source)
+            if (used.count(e->nxt->n))
+                conflict = true;
+        if (conflict)
+            continue;
+        while (index < births.size()) {
+            Tri *t = births[index].t;
+            if (!used.count(t->a.n) && !used.count(t->b.n) && !used.count(t->c.n))
+                break;
+            ++index;
+        }
+        if (index == births.size())
+            break;
+        auto b = births[index];
+        if (b.gain <= std::max(0., r.cost) + 1e-8)
+            break;
+        for (auto e : *r.source)
+            for (auto j : *b.t)
+                if (j->n == e->nxt->n || j->n == r.source)
+                    conflict = true;
+        if (conflict)
+            continue;
+        used.insert(r.source);
+        for (auto e : *r.source)
+            used.insert(e->nxt->n);
+        for (auto e : *b.t)
+            used.insert(e->n);
+        if (!com->merge_edge(r.edge) || !com->split(*b.t, Vec3(1. / 3)))
+            throw std::runtime_error("transfer failed");
+        ++index;
+        result.gain += b.gain - r.cost;
+        if (++result.count >= limit)
+            break;
+    }
+    com->waste();
+    return result;
+}
+
 void save(std::string path) {
     com->color_to_line();
     if (!State::export_to(*com, path + ".qua"))
@@ -497,12 +628,14 @@ void check_gradient() {
 
 int main(int argc, char **argv) {
     if (argc != 7) {
-        std::cerr << "fit-image input.ppm output-prefix grid-cell-pixels iterations extra-nodes "
-                     "fixed|diagonal|kinetic\n";
+        std::cerr
+            << "fit-image input.ppm output-prefix grid-cell-pixels iterations extra-nodes-or-transfer-limit "
+               "fixed|diagonal|kinetic|redistribute\n";
         return 1;
     }
     std::string mode = argv[6];
-    if (mode != "fixed" && mode != "diagonal" && mode != "kinetic")
+    const bool recycle = mode == "redistribute";
+    if (!recycle && mode != "fixed" && mode != "diagonal" && mode != "kinetic")
         throw std::runtime_error("unknown mode");
     std::ifstream in(argv[1], std::ios::binary);
     std::string magic;
@@ -532,16 +665,26 @@ int main(int argc, char **argv) {
     double loss = refit();
     std::cout << "initial " << faces().size() << " triangles, loss " << loss << std::endl;
     save(prefix + "-grid");
+    const auto nodeCount = com->nodes.size(), triangleCount = com->trigons.size();
     for (int i = 0; i < iters; i++) {
-        int split = (extra + iters - i - 1) / (iters - i);
+        int split = recycle ? 0 : (extra + iters - i - 1) / (iters - i);
         if (split) {
             refit(split);
             extra -= split;
         }
+        if (recycle && extra > 0) {
+            auto swaps = redistribute(extra);
+            double measured = loss - refit();
+            if (std::abs(measured - swaps.gain) > 1e-5)
+                throw std::runtime_error("transfer gain mismatch");
+            std::cout << "pairs " << swaps.count << " gain " << measured << std::endl;
+        }
         int swapped = mode != "fixed" && (i % 3 == 0 || split) ? flips() : 0;
         double h = std::max(.08, cell * .24 * std::pow(.025, double(i) / iters));
         int crossings = 0;
-        int moves = descend(h, mode == "kinetic", crossings);
+        int moves = descend(h, recycle || mode == "kinetic", crossings);
+        if (recycle && (com->nodes.size() != nodeCount || com->trigons.size() != triangleCount))
+            throw std::runtime_error("mesh budget changed");
         double next = refit();
         std::cout << i + 1 << " triangles " << faces().size() << " loss " << next << " moved " << moves
                   << " flips " << swapped << " crossings " << crossings << std::endl;
