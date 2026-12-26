@@ -4,7 +4,7 @@ export function initialGrid(width: number, height: number, cell: number) {
   const rows = Math.max(1, Math.round(height / cell));
   return { cells: cols * rows, nodes: (cols + 1) * (rows + 1) };
 }
-export type Mode = 'fixed' | 'target' | 'refine' | 'decimate';
+export type Mode = 'fixed' | 'target' | 'refine' | 'decimate' | 'adaptive';
 export interface Job {
   baseUrl: string;
   width: number;
@@ -15,11 +15,13 @@ export interface Job {
   steps: number;
   target: number;
   threshold: number;
+  tolerance: number;
   batch: number;
   relax: boolean;
 }
 export interface Frame {
   step: number;
+  edits: number[];
   nodes: number;
   triangles: number;
   peak: number;

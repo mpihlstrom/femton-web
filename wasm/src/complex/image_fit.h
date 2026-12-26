@@ -180,6 +180,20 @@ Fit fit(const Points &p, bool gradients = false) {
     return f;
 }
 
+// Channel RMSE in 8-bit sRGB units. Suppress cancellation noise on exact fits.
+double localError(double loss, const Points &p) {
+    double mse = loss / (1.5 * cross(p));
+    return mse < 1e-12 ? 0 : 255 * std::sqrt(mse);
+}
+
+// An accepted patch must improve the integral AND fit every new face.
+// Include both sides when Consec crosses into an adjacent triangle.
+bool addLoss(const Points &p, double bound, double &total) {
+    double loss = fit(p).loss;
+    total += loss;
+    return bound >= 255 || localError(loss, p) <= bound;
+}
+
 using Faces = std::vector<Tri *>;
 Faces faces() {
     Faces v;
@@ -195,11 +209,12 @@ struct Step {
 
 // Proposals within each batch have disjoint triangle stars. Commit serially
 // through Consec after checking actual integer positions and objective.
-int descend(double radius, bool kinetic, int &crossings) {
+int descend(double radius, bool kinetic, int &crossings, double bound = 255,
+            const std::unordered_set<Node *> &front = {}) {
     std::unordered_map<Node *, int> group;
     std::vector<std::vector<Step>> batches;
     for (auto n : com->ns) {
-        if (n->type_() != Node::Floating)
+        if (n->type_() != Node::Floating || front.count(n))
             continue;
         std::vector<bool> used(batches.size() + 1);
         for (auto e : *n) {
@@ -247,12 +262,19 @@ int descend(double radius, bool kinetic, int &crossings) {
                     Vec2 a = p[0], b = p[1], c = p[2];
                     p[0] = q;
                     if (cross(p) >= .12) {
-                        change += fit(p).loss;
+                        if (!addLoss(p, bound, change)) {
+                            valid = false;
+                            break;
+                        }
                         continue;
                     }
                     Edge *other = opposite[k];
                     if (!kinetic || across || !other || other->t->invalid() || cross(p) >= 0 ||
                         cross({a, b, q}) <= 1e-8 || cross({a, q, c}) <= 1e-8) {
+                        valid = false;
+                        break;
+                    }
+                    if (front.count(other->prv->n)) {
                         valid = false;
                         break;
                     }
@@ -262,7 +284,12 @@ int descend(double radius, bool kinetic, int &crossings) {
                         break;
                     }
                     across = other->t;
-                    change += fit({b, d, q}).loss + fit({d, c, q}).loss - fit({c, b, d}).loss;
+                    double replacement = 0;
+                    if (!addLoss({b, d, q}, bound, replacement) || !addLoss({d, c, q}, bound, replacement)) {
+                        valid = false;
+                        break;
+                    }
+                    change += replacement - fit({c, b, d}).loss;
                 }
                 if (valid && change < -1e-10) {
                     batch[i].dest = dest;
@@ -299,7 +326,7 @@ int descend(double radius, bool kinetic, int &crossings) {
 
 // Compare both diagonals after fitting each alternative. Skip overlapping
 // changes within a sweep. Positive areas on both sides imply convexity.
-int flips() {
+int flips(double bound = 255, const std::unordered_set<Node *> &front = {}) {
     struct Swap {
         Edge *e;
         double gain = 0;
@@ -312,11 +339,15 @@ int flips() {
 #pragma omp parallel for schedule(dynamic, 16)
     for (int i = 0; i < (int)candidates.size(); i++) {
         auto e = candidates[i].e;
+        if (front.count(e->n) || front.count(e->nxt->n) ||
+            front.count(e->prv->n) || front.count(e->j->prv->n))
+            continue;
         Vec2 a = pos(e->n), b = pos(e->nxt->n), c = pos(e->prv->n), d = pos(e->j->prv->n);
         if (cross({a, d, c}) < .12 || cross({b, c, d}) < .12)
             continue;
-        candidates[i].gain =
-            fit({a, b, c}).loss + fit({b, a, d}).loss - fit({a, d, c}).loss - fit({b, c, d}).loss;
+        double left = 0, right = 0;
+        if (addLoss({a, d, c}, bound, left) && addLoss({b, c, d}, bound, right))
+            candidates[i].gain = fit({a, b, c}).loss + fit({b, a, d}).loss - left - right;
     }
     std::stable_sort(candidates.begin(), candidates.end(), [](auto a, auto b) { return a.gain > b.gain; });
     std::unordered_map<Tri *, bool> used;
@@ -332,12 +363,6 @@ int flips() {
         count++;
     }
     return count;
-}
-
-// Channel RMSE in 8-bit sRGB units. Suppress cancellation noise on exact fits.
-double localError(double loss, const Points &p) {
-    double mse = loss / (1.5 * cross(p));
-    return mse < 1e-12 ? 0 : 255 * std::sqrt(mse);
 }
 
 double refit(int splits = 0, double *peak = nullptr) {
@@ -420,10 +445,12 @@ std::vector<Birth> scoreBirths(double minCross = 1) {
 
 // A border node may only slide into the next node on its own side.
 // The padding ring participates in the link check but has no image area.
-std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255) {
+std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255,
+                                   const std::unordered_set<Node *> &protectedNodes = {}) {
     std::vector<Removal> removals;
     for (auto n : com->ns)
-        if (n->type_() == Node::Floating || (includeBorder && n->type_() == Node::Border))
+        if ((n->type_() == Node::Floating || (includeBorder && n->type_() == Node::Border)) &&
+            !protectedNodes.count(n))
             removals.push_back({n});
 #pragma omp parallel for schedule(dynamic, 8)
     for (int i = 0; i < (int)removals.size(); i++) {
@@ -436,7 +463,7 @@ std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255) {
             Node *dst = e->nxt->n;
             if (r.source->type_() == Node::Border && e != r.source->border())
                 continue;
-            if (dst->invalid() || (!includeBorder && dst->type_() != Node::Floating))
+            if (dst->invalid() || (!includeBorder && dst->type_() != Node::Floating) || protectedNodes.count(dst))
                 continue;
             // Link condition: only the two opposite vertices may be
             // common neighbors. Keep every surviving face positive.

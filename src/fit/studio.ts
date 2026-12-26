@@ -24,15 +24,16 @@ function parameters() {
   const { cells, nodes: count } = initialGrid(width, height, cell);
   const target = number('target');
   const current = mode();
+  const refining = current === 'refine' || current === 'adaptive';
   autoBatch = current === 'fixed' ? Math.max(1, Math.floor(cells / 12))
-    : current === 'refine' ? maxNodes
+    : refining ? maxNodes
     : Math.ceil(Math.max(count, current === 'target' ? target : 0) / 10);
-  input('batch').placeholder = current === 'refine' ? 'All' : `Auto · ${autoBatch}`;
-  const bounded = current === 'refine' || current === 'decimate';
+  input('batch').placeholder = refining ? 'All' : `Auto · ${autoBatch}`;
+  const bounded = refining || current === 'decimate';
   el('target-row').hidden = input('target').disabled = current !== 'target';
   el('threshold-row').hidden = input('threshold').disabled = !bounded;
-  el('relax-row').hidden = bounded;
-  el('error-label').textContent = current === 'refine' ? 'Max local RMSE' : 'Tolerance';
+  el('tolerance-row').hidden = input('tolerance').disabled = current !== 'adaptive';
+  el('error-label').textContent = refining ? 'Max local RMSE' : 'Tolerance';
   el('wire-row').hidden = select('record').value === 'off';
   el('estimate').textContent = Number.isFinite(count)
     ? `${format(count)} nodes · ${format(2 * cells)} triangles` : '';
@@ -41,11 +42,13 @@ function parameters() {
     target: target === count ? 'The grid already has this many nodes.' :
       target > count ? `Add ${format(target - count)} nodes where they reduce error most.` :
         `Remove ${format(count - target)} nodes at the lowest cost.`,
+    adaptive: 'Refine above the limit. Collapse only where the new triangles meet the lower tolerance.',
     refine: 'Split edges along pixel boundaries until every triangle meets the limit.',
     decimate: 'Remove nodes while all triangles stay within tolerance. Start at 1 px for an exact fit.',
   }[current];
   validation = !image ? 'Choose an image' :
     !(el('settings') as HTMLFormElement).checkValidity() ? 'Check the input values' :
+    current === 'adaptive' && number('tolerance') > number('threshold') ? 'Collapse tolerance must not exceed the refinement limit' :
     width * height > 4194304 ? 'Resize to at most 4,194,304 pixels' :
     count > maxNodes ? 'Grid exceeds 320,000 nodes · increase cell size' : '';
   input('start').disabled = !!validation;
@@ -92,7 +95,7 @@ input('overlay').onchange = layout;
 function clearFit() {
   frame = mesh = archive = undefined;
   input('qua').disabled = input('png').disabled = el('zip').hidden = true;
-  el('path').textContent = el('counter').textContent = '';
+  el('edits').textContent = el('path').textContent = el('counter').textContent = '';
   for (const id of ['nodes', 'faces', 'peak', 'rmse']) el(id).textContent = '—';
   progress.value = 0;
 }
@@ -269,6 +272,7 @@ el('settings').onsubmit = event => {
     rgba, width, height, baseUrl: new URL(import.meta.env.BASE_URL, location.href).href,
     mode: mode(), cell: number('cell'), steps: number('steps'), batch: number('batch') || autoBatch,
     target: mode() === 'target' ? number('target') : 4,
+    tolerance: mode() === 'adaptive' ? number('tolerance') : 0,
     threshold: input('threshold').disabled ? 0 : number('threshold'), relax: input('relax').checked,
   };
   paused = finishing = waiting = false;
@@ -296,6 +300,9 @@ el('settings').onsubmit = event => {
       el('peak').textContent = frame.peak.toFixed(3);
       el('rmse').textContent = frame.rmse.toFixed(2);
       el('counter').textContent = `Iteration ${frame.step} / ${job.steps}`;
+      const [added, removed, moved, flipped] = frame.edits.map(format);
+      el('edits').textContent = frame.step
+        ? `This step · ${added} added · ${removed} removed · ${moved} moved · ${flipped} flips` : '';
       progress.value = frame.step;
       await sequence.save(frame);
       if (worker !== active) return;

@@ -8,7 +8,7 @@ const w = 31, h = 21
 const rgba = Uint8Array.from({ length: 4 * w * h }, (_, i) =>
   i % 4 === 3 ? 255 : (i * 13 + Math.floor(i / 83) * 55) % 256)
 const input = m._malloc(rgba.length), output = m._malloc(rgba.length)
-const stats = m._malloc(12)
+const stats = m._malloc(16)
 m.HEAPU8.set(rgba, input)
 function geometry() {
   m._femton_verify_mesh(stats)
@@ -82,5 +82,51 @@ for (let i = 0; i < 4; ++i) {
   error = m._femton_fit_rmse()
 }
 roundTrip()
+// A flat left half offers cheap collapses while the textured right half
+// requires subdivision. Both can occur even when the net count is unchanged.
+for (let y = 0; y < h; ++y)
+  rgba.fill(255, 4 * y * w, 4 * (y * w + 15))
+m.HEAPU8.set(rgba, input)
+for (const relax of [0, 1]) {
+  let nodes = start(4, true)
+  assert.equal(m._femton_fit_adapt(4, 4, 40, 30, relax, 41), -1)
+  let simultaneous = false, moves = 0, flips = 0, within = false
+  for (let i = 0; i < 100; ++i) {
+    const changes = m._femton_fit_adapt(4, 4, 40, 30, relax, 24)
+    assert(changes >= 0 && changes <= 30)
+    m._femton_fit_edits(stats)
+    const [added, removed, moved, swapped] = m.HEAP32.subarray(stats / 4, stats / 4 + 4)
+    assert.equal(changes, added + removed)
+    simultaneous ||= added > 0 && removed > 0
+    nodes += added - removed
+    moves += moved
+    flips += swapped
+    assert.equal(geometry()[0], nodes)
+    if (within) assert(m._femton_fit_peak() <= 40 + 1e-6)
+    within = m._femton_fit_peak() <= 40
+    if (!changes) break
+  }
+  assert(within && simultaneous)
+  assert.equal(moves > 0, !!relax)
+  assert.equal(flips > 0, !!relax)
+  roundTrip()
+}
+for (const mode of [2, 3]) {
+  start(mode === 2 ? 6 : 1, mode === 2)
+  let moves = 0, flips = 0
+  for (let i = 0; i < 50; ++i) {
+    const changes = m._femton_fit_adapt(mode, 4, 40, 50, 1, 0)
+    assert(changes >= 0)
+    m._femton_fit_edits(stats)
+    moves += m.HEAP32[stats / 4 + 2]
+    flips += m.HEAP32[stats / 4 + 3]
+    geometry()
+    if (mode === 3) assert(m._femton_fit_peak() <= 40 + 1e-6)
+    if (!changes || (mode === 2 && m._femton_fit_peak() <= 40)) break
+  }
+  assert(moves && flips)
+  assert(m._femton_fit_peak() <= 40 + 1e-6)
+  roundTrip()
+}
 for (const ptr of [input, output, stats]) m._free(ptr)
 console.log('Mesh Studio modes, geometry, exact pixel rendering and .qua round trips OK')

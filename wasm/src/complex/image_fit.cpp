@@ -6,6 +6,10 @@ namespace {
 FitSession session{0, 0, 0};
 int iteration, iterations, pairLimit;
 double spacing, peak;
+int added, removed, moves, swaps;
+// Propagated cuts may be prerequisites for a later refinement. Keep their
+// support intact until the last face passes the upper error limit.
+std::unordered_set<Node *> protectedNodes;
 constexpr int maxNodes = 320000;
 
 // Supply representative colors for Node and Tri views as well.
@@ -51,6 +55,8 @@ int femton_fit_begin(const uint8_t *rgba, int width, int height, int cell, int s
     com = grid;
     unit = 2. * com->canvas().x / W;
     iteration = 0;
+    protectedNodes.clear();
+    added = removed = moves = swaps = 0;
     iterations = steps;
     spacing = cell;
     pairLimit = std::max(1, cols * rows / 12);
@@ -69,6 +75,21 @@ double femton_fit_step() {
 }
 
 namespace {
+// Keep a one-ring buffer around unresolved faces. Otherwise a move in
+// a neighboring face can continually redirect longest-edge propagation
+// into ever thinner triangles. Release this buffer after each sweep.
+std::unordered_set<Node *> refinementFront(double threshold) {
+    std::unordered_set<Node *> front;
+    for (auto t : com->ts) {
+        auto p = corners(t);
+        if (localError(fit(p).loss, p) > threshold)
+            for (auto e : *t)
+                for (auto h : *e->n)
+                    front.insert(h->nxt->n);
+    }
+    return front;
+}
+
 // Prefer long edges with balanced splits at a pixel line. Propagate
 // through the twin until the cut is suitable for both faces. This keeps
 // right isosceles grid cells self-similar under midpoint bisection and
@@ -98,7 +119,7 @@ Cut bestCut(Tri *t) {
     return best;
 }
 
-int refine(int limit, double threshold) {
+int refine(int limit, double threshold, bool protect) {
     std::vector<Cut> cuts;
     for (auto t : com->ts) {
         auto p = corners(t);
@@ -133,8 +154,14 @@ int refine(int limit, double threshold) {
     }
     int count = 0;
     for (auto cut : selected)
-        if (com->split_edge(cut.edge, cut.f))
+        if (auto n = com->split_edge(cut.edge, cut.f)) {
+            if (protect) {
+                protectedNodes.insert(n);
+                for (auto e : *n)
+                    protectedNodes.insert(e->nxt->n);
+            }
             ++count;
+        }
     return count;
 }
 
@@ -153,7 +180,7 @@ int grow(int limit) {
 int shrink(int limit, double tolerance) {
     int count = 0;
     std::unordered_set<Node *> used;
-    for (auto r : scoreRemovals(true, tolerance)) {
+    for (auto r : scoreRemovals(true, tolerance, protectedNodes)) {
         if (count == limit)
             break;
         if (!r.edge || used.count(r.source))
@@ -177,47 +204,81 @@ int shrink(int limit, double tolerance) {
 }
 } // namespace
 
-// Mode 0 keeps the original fixed budget, 1 approaches a node target,
-// 2 refines above a local error threshold, 3 collapses within tolerance.
+// Mode 0 redistributes nodes, 1 approaches a node target, 2 refines,
+// 3 decimates and 4 uses separate refinement and collapse thresholds.
 extern "C" EMSCRIPTEN_KEEPALIVE
-int femton_fit_adapt(int mode, int target, double threshold, int batch, int relax) {
-    if (iteration >= iterations || batch < 1 || mode < 0 || mode > 3 ||
-        target < 4 || target > maxNodes || !(threshold >= 0 && threshold <= 255))
+int femton_fit_adapt(int mode, int target, double threshold, int batch, int relax, double tolerance) {
+    if (iteration >= iterations || batch < 1 || mode < 0 || mode > 4 ||
+        target < 4 || target > maxNodes || !(threshold >= 0 && threshold <= 255) ||
+        (mode == 4 && !(tolerance >= 0 && tolerance <= threshold)))
         return -1;
+    added = removed = moves = swaps = 0;
     if (mode == 0 && relax) {
         session.step(iteration++, iterations, spacing, 0, batch, true, true, true, &peak);
-        return session.swaps.count;
+        added = removed = session.swaps.count;
+        moves = session.moves;
+        swaps = session.swapped + session.crossings;
+        return added;
     }
     const int before = int(com->nodes.size()) - 4; // four padding nodes
-    if (mode == 3 && peak > threshold)
+    if (mode == 3 && peak > threshold + 1e-6)
         return -2;
-    int delta = 0;
     if (mode == 1) {
         if (target > before)
-            delta = grow(std::min(batch, target - before));
+            added = grow(std::min(batch, target - before));
         else if (target < before)
-            delta = -shrink(std::min(batch, before - target), 255);
-    } else if (mode == 2) {
-        delta = refine(std::min(batch, maxNodes - before), threshold);
-    } else if (mode == 3) {
-        delta = -shrink(batch, threshold);
+            removed = shrink(std::min(batch, before - target), 255);
+    } else if (mode == 0) {
+        added = removed = redistribute(batch).count;
     } else {
-        session.swaps = redistribute(batch);
+        const bool needsRefinement = mode != 3 && peak > threshold;
+        // Reserve room for both operations. With one edit, prioritize
+        // refinement unless the node cap requires freeing space first.
+        if (!needsRefinement)
+            protectedNodes.clear();
+        if (needsRefinement && before < maxNodes) {
+            int budget = mode == 4 ? batch - batch / 2 : batch;
+            budget = std::min(budget, maxNodes - before);
+            // Give propagated splits time to reach the offending face
+            // before a position or diagonal change can redirect the cut.
+            const int passes = relax ? 4 : 1;
+            for (int pass = 0; pass < passes && added < budget; ++pass) {
+                int count = refine(budget - added, threshold, mode == 4);
+                if (!count)
+                    break;
+                added += count;
+            }
+        }
+        if (mode == 3 || (mode == 4 && added < batch))
+            removed = shrink(batch - added, mode == 3 ? threshold : tolerance);
     }
-    // A lower global loss can violate a local bound. In tolerance mode
-    // change only patches for which every new face passed the test.
-    if (relax && mode == 1) {
-        if (iteration % 3 == 0 || delta)
-            flips();
+    if (relax) {
+        double bound = mode == 1 ? 255 : threshold;
+        std::unordered_set<Node *> front;
+        if ((mode == 2 || mode == 4) && peak > threshold)
+            front = refinementFront(threshold);
+        if (mode != 1 || iteration % 3 == 0 || added || removed)
+            swaps = flips(bound, front);
         int crossings = 0;
         double radius = std::max(.08, spacing * .24 * std::pow(.025, double(iteration) / iterations));
-        descend(radius, true, crossings);
+        moves = descend(radius, true, crossings, bound, front);
+        swaps += crossings;
     }
     ++iteration;
+    bool wasWithin = peak <= threshold;
     session.loss = refit(0, &peak);
-    if (int(com->nodes.size()) != before + 4 + delta || (mode == 3 && peak > threshold + 1e-6))
+    if (int(com->nodes.size()) != before + 4 + added - removed ||
+        (mode >= 2 && wasWithin && peak > threshold + 1e-6))
         return -3;
-    return mode == 0 ? session.swaps.count : std::abs(delta);
+    return mode == 0 ? added : added + removed;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+void femton_fit_edits(int *out) {
+    out[0] = added;
+    out[1] = removed;
+    out[2] = moves;
+    out[3] = swaps;
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE
