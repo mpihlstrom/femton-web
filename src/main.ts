@@ -1,4 +1,5 @@
 import './style.css';
+import { initialGrid, maxNodes } from './fit/protocol';
 import {
   BrushAction,
   FemtonEngine,
@@ -735,6 +736,11 @@ async function boot() {
     const optimized = meshMode === 2;
     const { rgba, width, height } = sampleImageToRgba(image, optimized ? Math.min(maxDim || 1024, 1024) : maxDim);
     if (optimized) {
+      const cell = Number(fitCell.value);
+      if (initialGrid(width, height, cell).nodes > maxNodes) {
+        fitStatus.textContent = 'Grid exceeds 320,000 nodes. Reduce Max dim or increase cell size.';
+        return false;
+      }
       const request = loadRequest;
       try {
         const bytes = await fitInWorker(image, sample, rgba, width, height);

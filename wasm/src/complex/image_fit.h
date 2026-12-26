@@ -334,7 +334,13 @@ int flips() {
     return count;
 }
 
-double refit(int splits = 0) {
+// Channel RMSE in 8-bit sRGB units. Suppress cancellation noise on exact fits.
+double localError(double loss, const Points &p) {
+    double mse = loss / (1.5 * cross(p));
+    return mse < 1e-12 ? 0 : 255 * std::sqrt(mse);
+}
+
+double refit(int splits = 0, double *peak = nullptr) {
     auto tris = faces();
     std::vector<double> error(tris.size());
 #pragma omp parallel for schedule(dynamic, 32)
@@ -347,6 +353,11 @@ double refit(int splits = 0) {
             auto c = f.c[j++];
             e->c = Col(c[0], c[1], c[2]);
         }
+    }
+    if (peak) {
+        *peak = 0;
+        for (size_t i = 0; i < tris.size(); ++i)
+            *peak = std::max(*peak, localError(error[i], corners(tris[i])));
     }
     if (splits) {
         std::vector<int> order(tris.size());
@@ -366,7 +377,7 @@ double refit(int splits = 0) {
 // integral as the line search. No mesh mutations during scoring.
 struct Birth {
     Tri *t;
-    double gain = 0;
+    double gain = -1;
 };
 struct Removal {
     Node *source;
@@ -378,20 +389,15 @@ struct Transfers {
     double gain = 0;
 };
 
-Transfers redistribute(int limit) {
+std::vector<Birth> scoreBirths(double minCross = 1) {
     std::vector<Birth> births;
-    std::vector<Removal> removals;
     for (auto t : com->ts)
         births.push_back({t});
-    for (auto n : com->ns)
-        if (n->type_() == Node::Floating)
-            removals.push_back({n});
-
 #pragma omp parallel for schedule(dynamic, 32)
     for (int i = 0; i < (int)births.size(); i++) {
         Tri *t = births[i].t;
         Points p = corners(t);
-        if (cross(p) < 1)
+        if (cross(p) < minCross)
             continue;
         // Match the rounded centroid produced by Complex::split.
         Vec2 m = (Vec2(t->a.n->cp) / 3. + Vec2(t->b.n->cp) / 3. + Vec2(t->c.n->cp) / 3.).round() / unit +
@@ -400,7 +406,7 @@ Transfers redistribute(int limit) {
         for (int k = 0; k < 3; k++) {
             Points sub{p[k], p[(k + 1) % 3], m};
             if (cross(sub) < .12) {
-                gain = 0;
+                gain = -1;
                 break;
             }
             gain -= fit(sub).loss;
@@ -408,15 +414,29 @@ Transfers redistribute(int limit) {
         births[i].gain = gain;
     }
 
+    std::stable_sort(births.begin(), births.end(), [](auto a, auto b) { return a.gain > b.gain; });
+    return births;
+}
+
+// A border node may only slide into the next node on its own side.
+// The padding ring participates in the link check but has no image area.
+std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255) {
+    std::vector<Removal> removals;
+    for (auto n : com->ns)
+        if (n->type_() == Node::Floating || (includeBorder && n->type_() == Node::Border))
+            removals.push_back({n});
 #pragma omp parallel for schedule(dynamic, 8)
     for (int i = 0; i < (int)removals.size(); i++) {
         auto &r = removals[i];
         double original = 0;
         for (auto e : *r.source)
-            original += fit(corners(e->t)).loss;
+            if (!epadding(e))
+                original += fit(corners(e->t)).loss;
         for (auto e : *r.source) {
             Node *dst = e->nxt->n;
-            if (dst->type_() != Node::Floating)
+            if (r.source->type_() == Node::Border && e != r.source->border())
+                continue;
+            if (dst->invalid() || (!includeBorder && dst->type_() != Node::Floating))
                 continue;
             // Link condition: only the two opposite vertices may be
             // common neighbors. Keep every surviving face positive.
@@ -431,14 +451,19 @@ Transfers redistribute(int limit) {
                 }
                 if (!valid)
                     break;
-                if (v == dst || h->prv->n == dst)
+                if (epadding(h) || v == dst || h->prv->n == dst)
                     continue;
                 Points q{pos(dst), pos(v), pos(h->prv->n)};
                 if (cross(q) < .12) {
                     valid = false;
                     break;
                 }
-                after += fit(q).loss;
+                double loss = fit(q).loss;
+                if (localError(loss, q) > tolerance) {
+                    valid = false;
+                    break;
+                }
+                after += loss;
             }
             if (valid && (!r.edge || after - original < r.cost)) {
                 r.edge = e;
@@ -446,8 +471,13 @@ Transfers redistribute(int limit) {
             }
         }
     }
-    std::stable_sort(births.begin(), births.end(), [](auto a, auto b) { return a.gain > b.gain; });
     std::stable_sort(removals.begin(), removals.end(), [](auto a, auto b) { return a.cost < b.cost; });
+    return removals;
+}
+
+Transfers redistribute(int limit) {
+    auto births = scoreBirths();
+    auto removals = scoreRemovals(false);
     std::unordered_set<Node *> used;
     Transfers result;
     size_t index = 0;
@@ -500,7 +530,8 @@ struct FitSession {
     Transfers swaps{};
     int swapped = 0, crossings = 0, moves = 0;
 
-    void step(int i, int iters, double cell, int split, int limit, bool recycle, bool allowFlips, bool kinetic) {
+    void step(int i, int iters, double cell, int split, int limit, bool recycle, bool allowFlips, bool kinetic,
+              double *peak = nullptr) {
         if (split)
             refit(split);
         if (recycle && limit > 0) {
@@ -515,7 +546,7 @@ struct FitSession {
         moves = descend(h, kinetic, crossings);
         if (recycle && (com->nodes.size() != nodeCount || com->trigons.size() != triangleCount))
             throw std::runtime_error("mesh budget changed");
-        double next = refit();
+        double next = refit(0, peak);
         if (next > loss + 1e-5)
             throw std::runtime_error("loss increased");
         loss = next;

@@ -576,6 +576,7 @@
             <input id="input-file-qua" type="file" accept=".qua" hidden />
             <section class="panel-body image-import" aria-label="Image import">
               <h3>Image import</h3>
+              <a href="./fit.html" target="_blank" rel="noopener" style="color:var(--text)">Open Mesh Studio ↗</a>
               <label class="select-row">
                 <span>Max dim</span>
                 <select id="select-max-dim">
@@ -601,6 +602,9 @@
                 <label class="select-row" title="Approximate grid spacing in sampled image pixels. Smaller cells give more triangles.">
                   <span>Cell size</span>
                   <select id="fit-cell">
+                    <option value="1">1 px</option>
+                    <option value="2">2 px</option>
+                    <option value="3">3 px</option>
                     <option value="4">4 px</option>
                     <option value="8" selected>8 px</option>
                     <option value="12">12 px</option>

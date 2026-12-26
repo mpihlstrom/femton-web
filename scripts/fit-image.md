@@ -1,5 +1,28 @@
 # Fitting an image with Femton
 
+## Mesh Studio
+
+After `npm install`, `npm run build:wasm` and `npm run dev`, open `/fit.html`. The app starts with Eclipse. Browse or drop another image to replace it. Set width and height before starting. The aspect lock uses the original dimensions. Transparent pixels are composited onto black. Original restores the full size. The initial preview fits the longest side into 1024 px. You can manually select up to 4096 px per dimension and 4,194,304 pixels total.
+
+Cell size controls the starting grid. At 1 px each pixel is an independent quad with two triangles. The node count includes the image boundary and excludes the four padding nodes. A 640 × 480 image with 1 px cells uses 308,321 nodes, close to the 320,000 node limit. Large runs can require several hundred MB. Reduce the input dimensions or increase the cell size if needed.
+
+| Mode | Behavior |
+|---|---|
+| Target node count | Grow by the largest predicted reduction of integrated loss among valid centroid splits, or shrink by the least costly valid edge collapses. Stop at the requested count. Try 9600 with 8 px cells to grow and 4 px to shrink. |
+| Refine to error limit | Start on pixel boundaries and split edges of the worst offending triangles at pixel lines. Each split also updates the neighboring face. Stop when every triangle passes. |
+| Decimate within tolerance | Start with a grid that meets the tolerance (try 1 px). Reject a collapse if any newly formed triangle would exceed the limit. Stop when no candidate passes. |
+| Redistribute nodes | Keep the count fixed and pair splits and collapses as in the original optimized importer. |
+
+Local error is the square root of the integrated squared RGB residual on one triangle divided by three times its area, scaled by 255. Max local RMSE takes the maximum of these values. Image RMSE uses total loss and total image area. Both use the resized sRGB image and fitted colors before 8-bit rounding. Individual pixels can exceed a triangle's RMSE. The maximum can rise temporarily during refinement. A small or skinny triangle may have a high local error even when it contributes little to the total.
+
+For the node count and redistribution modes, enable position and diagonal optimization to run gradient descent with Consec and image-driven flips after edits. Error-based modes omit this step to preserve pixel alignment or tolerance. A border node may collapse along the boundary. Corners stay fixed. All strategies are greedy. The status reports an unmet goal when iteration, geometry or node limits intervene.
+
+Set **Edits per iteration** to slow down structural changes, e.g. 10 for ten insertions or removals per frame. An empty field uses automatic batching. Redistribution counts replacement pairs. The cap excludes position and diagonal changes. **Max iterations** set to zero gives the initial color fit only. Pause waits for a complete frame. Step advances one iteration, Finish exports the current mesh and Cancel discards unfinished work.
+
+Frame 00000 shows the color-fitted grid. Every iteration produces the next frame at the chosen image dimensions using pixel area averages of the fitted 8-bit colors. The Mesh preview toggle is independent of **Include mesh in frames**. With the Vite dev server, write directly to `data/frames/fit-<timestamp>/frame_00000.png` and subsequent numbered PNGs. The ZIP option works in production too. It retains the whole sequence until download, so prefer direct disk output for long runs. Save .qua exports the last mesh for import in Femton.
+
+Run `node scripts/test-studio.mjs` after rebuilding WASM to check both target directions, refinement to zero error, tolerance checks, constant-budget fitting, rendering and .qua round trips.
+
 ## Web import
 
 Build with `npm run build:wasm` and start `npm run dev`. Under **Mesh → Image import**, select **Optimized**. To reproduce the Eclipse experiment choose **Original**, **8 px** and **32** iterations, then load `data/eclipse.jpg`. The mode selects Edge rendering on completion. Node and Tri views average the fitted corner colors.

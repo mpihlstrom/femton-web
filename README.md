@@ -2,12 +2,14 @@
 
 WebAssembly + WebGL 2 port of **femton** (edge-semantic triangulation painter).
 
+Open **Mesh → Image import → Open Mesh Studio** or visit `/fit.html` to fit an image to a node budget or an error tolerance. See [Mesh Studio and image fitting](scripts/fit-image.md) for examples and PNG sequence export.
+
 ## Architecture
 
 - **WASM Core (`wasm/src/`)**: C++ triangulation engine (`Complex`, `Concur`, `Consec`, `KineticDelaunay`, `Hybrid`, `Sederberg DDT`, `Contour`, `Brush`, `Selecttool`, `Cameratool`, `Colorpicker`, `.qua` binary `State`), compiled with Emscripten to `public/femton.wasm` + `public/femton.js`.
 - **Exact Big-Integer Predicates (`wasm/include/mpir/mpir.h`)**: Lightweight 640-bit stack-allocated drop-in replacement for MPIR's `mpz_*` subset (`add`, `sub`, `mul`, `mul_si`, `sgn`) so `Concur` mode runs natively in WASM with zero external dependencies and zero heap allocations.
 - **WebGL 2 Renderer (`src/renderer/`)**: Direct GLSL ES 3.00 port of all 7 active OpenGL render passes (`surface`, `edges`, `control_net`, `nodes`, `gaussian_h`, `gaussian_v`, `painting`, `composition`) with MRT framebuffers, `R32UI` object picking, and FBO readback for `blend` and `colorpicker`.
-- **UI & File Support (`index.html`, `src/main.ts`, `src/style.css`)**: Sidebar controls, keyboard shortcuts (`B`, `X`, `C`, `R`, `A`, `Y`, `T`, `S`, `Q`, `Shift+Q`, `U`, `N`, `P`, `0`, `F3`–`F8`), PNG export + per-step `Run` PNG recording (`data/frames/`), image import (`Pixel quads` / `Pixel centers`), and `.qua` save/load/drag-and-drop.
+- **UI & File Support (`index.html`, `src/main.ts`, `src/style.css`)**: Sidebar controls, keyboard shortcuts (`B`, `X`, `C`, `R`, `A`, `Y`, `T`, `S`, `Q`, `Shift+Q`, `U`, `N`, `P`, `0`, `F3`–`F8`), PNG export + per-step `Run` PNG recording (`data/frames/`), image import (`Pixel quads` / `Pixel centers` / `Optimized`), and `.qua` save/load/drag-and-drop.
 
 ## Setup & Commands (Linux / WSL Ubuntu & Windows)
 

@@ -19,6 +19,6 @@ enum ImageMeshMode {
 };
 
 Complex* build_khalimsky_pixel_mesh(const uint8_t* rgba, int W, int H, int mode = PixelQuads,
-                                    int targetWidth = 0, int targetHeight = 0);
+                                    int targetWidth = 0, int targetHeight = 0, bool alignPixels = false);
 
 } // namespace image_mesh

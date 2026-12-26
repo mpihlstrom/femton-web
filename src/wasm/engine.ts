@@ -277,7 +277,12 @@ interface FemtonWasmModule {
   _femton_get_contour_seg_count(): number;
   _femton_get_stats(outPtr: number): void;
 
-  _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number): number;
+  _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number, alignPixels?: number): number;
+  _femton_fit_adapt(mode: number, target: number, threshold: number, batch: number, relax: number): number;
+  _femton_fit_peak(): number;
+  _femton_fit_rmse(): number;
+  _femton_fit_finish(): void;
+  _femton_fit_render(rgba: number, xy: number): void;
   _femton_fit_step(): number;
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
   _femton_load_qua(ptr: number, len: number): number;
@@ -302,6 +307,16 @@ export const SURFACE_VERTEX_STRIDE = 72;
 export const EDGE_VERTEX_STRIDE = 96;
 export const CONTOUR_SEG_STRIDE = 36;
 
+export async function loadFemtonModule(baseUrl: string): Promise<FemtonWasmModule> {
+  const bust = import.meta.env.DEV ? `?t=${Date.now()}` : '';
+  const jsUrl = new URL(`femton.js${bust}`, baseUrl).href;
+  const factoryMod = await import(/* @vite-ignore */ jsUrl);
+  const createFemtonModule = factoryMod.default as (opts?: Record<string, unknown>) => Promise<FemtonWasmModule>;
+  return createFemtonModule({
+    locateFile: (path: string) => new URL(`${path}${bust}`, baseUrl).href,
+  });
+}
+
 export class FemtonEngine {
   private mod: FemtonWasmModule;
   private scratchPtr: number;
@@ -313,13 +328,7 @@ export class FemtonEngine {
   }
 
   static async create(baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href): Promise<FemtonEngine> {
-    const bust = import.meta.env.DEV ? `?t=${Date.now()}` : '';
-    const jsUrl = new URL(`femton.js${bust}`, baseUrl).href;
-    const factoryMod = await import(/* @vite-ignore */ jsUrl);
-    const createFemtonModule = factoryMod.default as (opts?: Record<string, unknown>) => Promise<FemtonWasmModule>;
-    const mod = await createFemtonModule({
-      locateFile: (path: string) => new URL(`${path}${bust}`, baseUrl).href,
-    });
+    const mod = await loadFemtonModule(baseUrl);
     return new FemtonEngine(mod);
   }
 
