@@ -32,10 +32,12 @@ void updateViews() {
 } // namespace
 
 extern "C" EMSCRIPTEN_KEEPALIVE
-int femton_fit_begin(const uint8_t *rgba, int width, int height, int cell, int steps, int alignPixels) {
+int femton_fit_begin(const uint8_t *rgba, int width, int height, int cell, int steps, int alignPixels,
+                     double alpha) {
     if (!rgba || width < 1 || height < 1 || width > 4096 || height > 4096 || width * height > 4194304 ||
-        cell < 1 || cell > 256 || steps < 0 || steps > 2000)
+        cell < 1 || cell > 256 || steps < 0 || steps > 2000 || !(alpha >= 0 && alpha <= 1))
         return 0;
+    areaWeight = alpha;
     W = width;
     H = height;
     int cols = std::max(1, (W + cell / 2) / cell);
@@ -209,7 +211,7 @@ int shrink(int limit, double tolerance) {
 extern "C" EMSCRIPTEN_KEEPALIVE
 int femton_fit_adapt(int mode, int target, double threshold, int batch, int relax, double tolerance) {
     if (iteration >= iterations || batch < 1 || mode < 0 || mode > 4 ||
-        target < 4 || target > maxNodes || !(threshold >= 0 && threshold <= 255) ||
+        target < 4 || target > maxNodes || !(threshold >= 0 && std::isfinite(threshold)) ||
         (mode == 4 && !(tolerance >= 0 && tolerance <= threshold)))
         return -1;
     added = removed = moves = swaps = 0;
@@ -227,7 +229,7 @@ int femton_fit_adapt(int mode, int target, double threshold, int batch, int rela
         if (target > before)
             added = grow(std::min(batch, target - before));
         else if (target < before)
-            removed = shrink(std::min(batch, before - target), 255);
+            removed = shrink(std::min(batch, before - target), unbounded);
     } else if (mode == 0) {
         added = removed = redistribute(batch).count;
     } else {
@@ -253,7 +255,7 @@ int femton_fit_adapt(int mode, int target, double threshold, int batch, int rela
             removed = shrink(batch - added, mode == 3 ? threshold : tolerance);
     }
     if (relax) {
-        double bound = mode == 1 ? 255 : threshold;
+        double bound = mode == 1 ? unbounded : threshold;
         std::unordered_set<Node *> front;
         if ((mode == 2 || mode == 4) && peak > threshold)
             front = refinementFront(threshold);

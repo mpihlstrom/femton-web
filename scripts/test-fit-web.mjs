@@ -23,7 +23,7 @@ for (let y = 0; y < h; ++y) {
 const input = m._malloc(rgba.length)
 m.HEAPU8.set(rgba, input)
 for (const steps of [0, 5]) {
-  assert.equal(m._femton_fit_begin(input, w, h, 8, steps), 96)
+  assert.equal(m._femton_fit_begin(input, w, h, 8, steps, 0, 0), 96)
   let loss = Infinity
   for (let i = 0; i < steps; i++) {
     const next = m._femton_fit_step()

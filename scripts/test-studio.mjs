@@ -16,8 +16,8 @@ function geometry() {
   m._femton_get_stats(stats)
   return [...m.HEAP32.subarray(stats / 4, stats / 4 + 2)]
 }
-function start(cell, align = false) {
-  const size = m._femton_fit_begin(input, w, h, cell, 200, +align)
+function start(cell, align = false, alpha = 0) {
+  const size = m._femton_fit_begin(input, w, h, cell, 200, +align, alpha)
   assert(size > 0)
   assert.equal(geometry()[1], size)
   return geometry()[0]
@@ -36,6 +36,34 @@ function roundTrip() {
   assert(size > 0 && m._femton_load_qua(m._femton_get_export_ptr(), size))
   assert.deepEqual(geometry(), before)
 }
+
+// A single cell gives two triangles of identical area, so their peak
+// scales by exactly A^(alpha/2), independently of the color solution.
+const area = w * h / 2
+start(32)
+const baseline = m._femton_fit_peak(), globalError = m._femton_fit_rmse()
+for (const alpha of [0.25, 0.5, 0.75, 1]) {
+  start(32, false, alpha)
+  assert(Math.abs(m._femton_fit_peak() - baseline * area ** (alpha / 2)) < 1e-8)
+  assert.equal(m._femton_fit_rmse(), globalError)
+}
+assert(m._femton_fit_peak() > 300)
+assert.equal(m._femton_fit_adapt(3, 4, 300, 10, 1, 0), -2)
+assert(m._femton_fit_adapt(2, 4, 300, 10, 1, 0) > 0)
+for (const alpha of [-1, 1.01, NaN])
+  assert.equal(m._femton_fit_begin(input, w, h, 8, 10, 0, alpha), 0)
+
+// Triangles smaller than a pixel have less influence at full weight.
+start(1, false, 1)
+checkExact()
+for (let i = 0; i < 10; ++i) {
+  const count = m._femton_fit_adapt(3, 4, 80, 40, 1, 0)
+  assert(i ? count >= 0 : count > 0)
+  assert(m._femton_fit_peak() <= 80 + 1e-6)
+  geometry()
+  if (!count) break
+}
+roundTrip()
 
 // Same target, approached from both directions without overshoot.
 for (const cell of [2, 8]) {
@@ -87,8 +115,8 @@ roundTrip()
 for (let y = 0; y < h; ++y)
   rgba.fill(255, 4 * y * w, 4 * (y * w + 15))
 m.HEAPU8.set(rgba, input)
-for (const relax of [0, 1]) {
-  let nodes = start(4, true)
+for (const [relax, alpha] of [[0, 0], [1, 0], [1, 0.5], [1, 1]]) {
+  let nodes = start(4, true, alpha)
   assert.equal(m._femton_fit_adapt(4, 4, 40, 30, relax, 41), -1)
   let simultaneous = false, moves = 0, flips = 0, within = false
   for (let i = 0; i < 100; ++i) {

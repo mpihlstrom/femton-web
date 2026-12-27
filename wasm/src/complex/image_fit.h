@@ -7,6 +7,7 @@
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -16,6 +17,8 @@ using Points = std::array<Vec2, 3>;
 int W, H;
 std::vector<RGB> image;
 double unit;
+double areaWeight = 0;
+constexpr double unbounded = std::numeric_limits<double>::infinity();
 Vec2 pos(Node *n) { return Vec2(n->cp) / unit + Vec2(W * .5, H * .5); }
 Points corners(Tri *t) { return {pos(t->a.n), pos(t->b.n), pos(t->c.n)}; }
 double cross(const Points &p) { return (p[1] - p[0]) ^ (p[2] - p[0]); }
@@ -180,10 +183,18 @@ Fit fit(const Points &p, bool gradients = false) {
     return f;
 }
 
-// Channel RMSE in 8-bit sRGB units. Suppress cancellation noise on exact fits.
+// Local channel RMSE times area^(alpha/2), with area in resized pixels.
+// At alpha=1 this is the root of the integrated loss per channel.
+// Suppress cancellation noise on exact fits before scaling.
 double localError(double loss, const Points &p) {
     double mse = loss / (1.5 * cross(p));
-    return mse < 1e-12 ? 0 : 255 * std::sqrt(mse);
+    if (mse < 1e-12)
+        return 0;
+    if (areaWeight == 1)
+        return 255 * std::sqrt(loss / 3.);
+    if (areaWeight != 0)
+        mse *= std::pow(cross(p) * .5, areaWeight);
+    return 255 * std::sqrt(mse);
 }
 
 // An accepted patch must improve the integral AND fit every new face.
@@ -191,7 +202,7 @@ double localError(double loss, const Points &p) {
 bool addLoss(const Points &p, double bound, double &total) {
     double loss = fit(p).loss;
     total += loss;
-    return bound >= 255 || localError(loss, p) <= bound;
+    return bound == unbounded || localError(loss, p) <= bound;
 }
 
 using Faces = std::vector<Tri *>;
@@ -209,7 +220,7 @@ struct Step {
 
 // Proposals within each batch have disjoint triangle stars. Commit serially
 // through Consec after checking actual integer positions and objective.
-int descend(double radius, bool kinetic, int &crossings, double bound = 255,
+int descend(double radius, bool kinetic, int &crossings, double bound = unbounded,
             const std::unordered_set<Node *> &front = {}) {
     std::unordered_map<Node *, int> group;
     std::vector<std::vector<Step>> batches;
@@ -326,7 +337,7 @@ int descend(double radius, bool kinetic, int &crossings, double bound = 255,
 
 // Compare both diagonals after fitting each alternative. Skip overlapping
 // changes within a sweep. Positive areas on both sides imply convexity.
-int flips(double bound = 255, const std::unordered_set<Node *> &front = {}) {
+int flips(double bound = unbounded, const std::unordered_set<Node *> &front = {}) {
     struct Swap {
         Edge *e;
         double gain = 0;
@@ -445,7 +456,7 @@ std::vector<Birth> scoreBirths(double minCross = 1) {
 
 // A border node may only slide into the next node on its own side.
 // The padding ring participates in the link check but has no image area.
-std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255,
+std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = unbounded,
                                    const std::unordered_set<Node *> &protectedNodes = {}) {
     std::vector<Removal> removals;
     for (auto n : com->ns)
@@ -486,7 +497,7 @@ std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = 255,
                     break;
                 }
                 double loss = fit(q).loss;
-                if (localError(loss, q) > tolerance) {
+                if (tolerance != unbounded && localError(loss, q) > tolerance) {
                     valid = false;
                     break;
                 }

@@ -9,14 +9,20 @@ Cell size controls the starting grid. At 1 px each pixel is an independent quad 
 | Mode | Behavior |
 |---|---|
 | Target node count | Grow by the largest predicted reduction of integrated loss among valid centroid splits, or shrink by the least costly valid edge collapses. Stop at the requested count. Try 9600 with 8 px cells to grow and 4 px to shrink. |
-| Refine & decimate | Split above **Max local RMSE** and remove nodes where all new triangles meet **Collapse tolerance**. Both operations can happen in the same iteration. |
+| Refine & decimate | Split above **Max local error** and remove nodes where all new triangles meet **Collapse tolerance**. Both operations can happen in the same iteration. |
 | Refine to error limit | Start on pixel boundaries and split edges of the worst offending triangles at pixel lines. Each split also updates the neighboring face. Stop when every triangle passes. |
 | Decimate within tolerance | Start with a grid that meets the tolerance (try 1 px). Reject a collapse if any newly formed triangle would exceed the limit. Stop when no candidate passes. |
 | Redistribute nodes | Keep the count fixed and pair splits and collapses as in the original optimized importer. |
 
-Local error is the square root of the integrated squared RGB residual on one triangle divided by three times its area, scaled by 255. Max local RMSE takes the maximum of these values. Image RMSE uses total loss and total image area. Both use the resized sRGB image and fitted colors before 8-bit rounding. Individual pixels can exceed a triangle's RMSE. The maximum can rise temporarily during refinement. A small or skinny triangle may have a high local error even when it contributes little to the total.
+**Area weighting** controls every local error test in the three error-based modes. For triangle area A in resized pixels squared and integrated squared RGB residual E (channels in [0,1]), the score is `255 × sqrt(E / (3A)) × A^(α/2)`. All measurements use fitted colors before rounding. The readout shows the largest triangle score. Image RMSE always uses total loss and total image area.
 
-Try **Refine & decimate** with 8 px cells, max local RMSE 20 and collapse tolerance 12. A gap between the thresholds discourages repeated splitting and collapse in the same place. Collapse tolerance must be no greater than the upper limit. It tests the new triangles immediately after a proposed collapse. Subsequent position and diagonal optimization uses the upper limit. The combined run continues after reaching the upper limit until a step has no node edits or a stopping limit intervenes. This is a local stopping rule. Further geometry changes might allow additional collapses.
+- **0** restores the original triangle RMSE on a 0–255 scale.
+- **0.5** multiplies triangle RMSE by the fourth root of area.
+- **1** (default) gives `255 × sqrt(E / 3)`. The squared scores add up across the mesh. Scores can exceed 255.
+
+For positive weights, triangles smaller than one pixel in area count less and larger ones count more. Splitting a triangle can lower the maximum even with unchanged image RMSE. Retune the limits after changing weight or resolution. The weight applies to refinement, collapse checks, moves and flips. It leaves the global objective and node-budget modes unchanged.
+
+Try **Refine & decimate** with 8 px cells, max local error 20 and collapse tolerance 12. A gap between the thresholds discourages repeated splitting and collapse in the same place. Collapse tolerance must be no greater than the upper limit. It tests the new triangles immediately after a proposed collapse. Subsequent position and diagonal optimization uses the upper limit. The combined run continues after reaching the upper limit until a step has no node edits or a stopping limit intervenes. This is a local stopping rule. Further geometry changes might allow additional collapses.
 
 **Optimize positions and diagonals** is available in all modes. After structural edits it runs image-driven flips and position descent with Consec. In error-based modes each proposed move or flip must reduce integrated loss and keep every replacement face within the active upper bound. Standalone decimation uses its tolerance as this bound. A sweep temporarily leaves a ring around unresolved triangles alone so neighboring edits cannot keep redirecting pending splits. Refinement with optimization enabled can perform up to four split passes per step within the requested edit budget. The combined method protects split vertices and their neighbors from collapse until the refinement limit has been met. The live edit counts include kinetic crossings among flips.
 

@@ -50,8 +50,13 @@
               <option value="fixed">Redistribute nodes</option>
             </select>
             <label class="row" id="target-row">Target nodes<input id="target" type="number" min="4" max="320000" value="9600" required></label>
-            <label class="row" id="threshold-row" hidden><span id="error-label">Max local RMSE</span><input id="threshold" type="number" min="0" max="255" step="any" value="20" required></label>
-            <label class="row" id="tolerance-row" hidden>Collapse tolerance<input id="tolerance" type="number" min="0" max="255" step="any" value="12" required></label>
+            <div id="weight-row" hidden>
+              <label class="row" for="area-weight">Area weighting <output id="alpha" for="area-weight">1.00</output></label>
+              <input id="area-weight" type="range" min="0" max="1" step="0.01" value="1" aria-describedby="weight-hint">
+              <p id="weight-hint">0 uses local RMSE. 1 gives full weight to area.</p>
+            </div>
+            <label class="row" id="threshold-row" hidden><span id="error-label">Max local RMSE</span><input id="threshold" type="number" min="0" step="any" value="20" required></label>
+            <label class="row" id="tolerance-row" hidden>Collapse tolerance<input id="tolerance" type="number" min="0" step="any" value="12" required></label>
             <p id="hint"></p>
             <label class="row">Max iterations<input id="steps" type="number" min="0" max="2000" value="48" required></label>
             <label class="row" title="Maximum nodes added, removed or replaced per iteration">Edits per iteration<input id="batch" type="number" min="1" max="320000" placeholder="Auto"></label>
@@ -95,10 +100,10 @@
           <div><dt>Nodes</dt><dd id="nodes">—</dd></div>
           <div><dt>Triangles</dt><dd id="faces">—</dd></div>
           <div><dt>Image RMSE</dt><dd id="rmse">—</dd></div>
-          <div><dt>Max local RMSE</dt><dd id="peak">—</dd></div>
+          <div><dt id="peak-label">Max local error</dt><dd id="peak">—</dd></div>
         </dl>
         <p id="edits"></p>
-        <p>Local RMSE measures RGB error within one triangle, on a 0–255 scale before color rounding.</p>
+        <p id="metric">Local error is measured per triangle before color rounding.</p>
         <p id="path"></p>
       </div>
     </article>

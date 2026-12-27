@@ -12,7 +12,7 @@ async function run(job: Job) {
   const ptr = m._malloc(rgba.length);
   m.HEAPU8.set(rgba, ptr);
   const refining = mode === 'refine' || mode === 'adaptive';
-  const initial = m._femton_fit_begin(ptr, width, height, cell, steps, Number(refining));
+  const initial = m._femton_fit_begin(ptr, width, height, cell, steps, Number(refining), job.areaWeight);
   if (!initial) throw new Error('Grid is too large. Reduce the image size or increase cell size.');
   const stats = m._malloc(16);
   const method = { fixed: 0, target: 1, refine: 2, decimate: 3, adaptive: 4 }[mode];

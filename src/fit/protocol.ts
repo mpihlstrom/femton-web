@@ -14,6 +14,7 @@ export interface Job {
   cell: number;
   steps: number;
   target: number;
+  areaWeight: number;
   threshold: number;
   tolerance: number;
   batch: number;

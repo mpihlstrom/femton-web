@@ -19,6 +19,13 @@ let autoBatch = 1;
 
 if (!import.meta.env.DEV) select('record').options[0].remove();
 
+function describeMetric(alpha: number) {
+  el('peak-label').textContent = alpha ? 'Max weighted error' : 'Max local RMSE';
+  el('metric').textContent = alpha
+    ? `Local error = triangle RMSE × area^${(alpha / 2).toFixed(3)} (α = ${alpha.toFixed(2)}, area in px²). Values can exceed 255.`
+    : 'Local RMSE measures RGB error within one triangle, on a 0–255 scale before color rounding.';
+}
+
 function parameters() {
   const width = number('width'), height = number('height'), cell = number('cell');
   const { cells, nodes: count } = initialGrid(width, height, cell);
@@ -33,7 +40,11 @@ function parameters() {
   el('target-row').hidden = input('target').disabled = current !== 'target';
   el('threshold-row').hidden = input('threshold').disabled = !bounded;
   el('tolerance-row').hidden = input('tolerance').disabled = current !== 'adaptive';
-  el('error-label').textContent = refining ? 'Max local RMSE' : 'Tolerance';
+  el('weight-row').hidden = !bounded;
+  const alpha = bounded ? number('area-weight') : 0;
+  el('alpha').textContent = alpha.toFixed(2);
+  el('error-label').textContent = refining ? (alpha ? 'Max local error' : 'Max local RMSE') : 'Tolerance';
+  if (!frame) describeMetric(alpha);
   el('wire-row').hidden = select('record').value === 'off';
   el('estimate').textContent = Number.isFinite(count)
     ? `${format(count)} nodes · ${format(2 * cells)} triangles` : '';
@@ -272,9 +283,11 @@ el('settings').onsubmit = event => {
     rgba, width, height, baseUrl: new URL(import.meta.env.BASE_URL, location.href).href,
     mode: mode(), cell: number('cell'), steps: number('steps'), batch: number('batch') || autoBatch,
     target: mode() === 'target' ? number('target') : 4,
+    areaWeight: input('threshold').disabled ? 0 : number('area-weight'),
     tolerance: mode() === 'adaptive' ? number('tolerance') : 0,
     threshold: input('threshold').disabled ? 0 : number('threshold'), relax: input('relax').checked,
   };
+  describeMetric(job.areaWeight);
   paused = finishing = waiting = false;
   const active = worker = new Worker(new URL('./studio.worker.ts', import.meta.url), { type: 'module' });
   controls();

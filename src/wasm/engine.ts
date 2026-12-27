@@ -277,7 +277,7 @@ interface FemtonWasmModule {
   _femton_get_contour_seg_count(): number;
   _femton_get_stats(outPtr: number): void;
 
-  _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number, alignPixels?: number): number;
+  _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number, alignPixels: number, areaWeight: number): number;
   _femton_fit_adapt(mode: number, target: number, threshold: number, batch: number, relax: number, tolerance: number): number;
   _femton_fit_edits(ptr: number): void;
   _femton_fit_peak(): number;
@@ -1191,7 +1191,7 @@ export class FemtonEngine {
     let triangles: number;
     try {
       this.mod.HEAPU8.set(rgba, ptr);
-      triangles = this.mod._femton_fit_begin(ptr, w, h, cell, steps);
+      triangles = this.mod._femton_fit_begin(ptr, w, h, cell, steps, 0, 0);
     } finally {
       this.mod._free(ptr);
     }
