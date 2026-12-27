@@ -36,7 +36,7 @@ export interface FemtonConfig {
     reverse_flow?: boolean;
     tip_mode?: 'free' | 'pin' | 'grow' | 'retract';
     automata_line_pred?: 'default' | 'quasi' | 'full';
-    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel';
+    color_space?: 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel' | 'cielab_torus' | 'cielab_cyl_torus';
     color_metric?: ColorMetric;
     sphere_walk?: number;
     sphere_seed?: number;
@@ -57,10 +57,7 @@ export interface FemtonConfig {
     harmonic_laplace_inner?: number | boolean;
     harmonic_laplace_contrast?: boolean;
     harmonic_laplace_free?: boolean;
-    harmonic_laplace_weight?: 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area';
     harmonic_color?: boolean;
-    harmonic_weight?: 'angle' | 'area';
-    harmonic_contrast_mode?: 'sector' | 'cos' | 'cos_half';
     process?: {
       refract?: boolean;
       decimate?: boolean;
@@ -617,8 +614,8 @@ export function parseMixGuard(s: unknown): number | undefined {
 }
 
 export function colorSpaceToString(
-  space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
-): 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel' {
+  space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+): 'cielab' | 'oklab_sphere' | 'cielab_rel' | 'rgb_sphere' | 'rgb_wall' | 'oklab_wall' | 'cielab_sphere' | 'cielab_sphere_rel' | 'cielab_torus' | 'cielab_cyl_torus' {
   if (space === 1) return 'oklab_sphere';
   if (space === 2) return 'cielab_rel';
   if (space === 3) return 'rgb_sphere';
@@ -626,6 +623,8 @@ export function colorSpaceToString(
   if (space === 5) return 'oklab_wall';
   if (space === 6) return 'cielab_sphere';
   if (space === 7) return 'cielab_sphere_rel';
+  if (space === 8) return 'cielab_torus';
+  if (space === 9) return 'cielab_cyl_torus';
   return 'cielab';
 }
 
@@ -646,26 +645,6 @@ export function parseColorMixRule(s: unknown): 0 | 1 | undefined {
   }
 }
 
-export function harmonicWeightToString(mode: 0 | 1): 'angle' | 'area' {
-  return mode === 1 ? 'area' : 'angle';
-}
-
-export function parseHarmonicWeight(s: unknown): 0 | 1 | undefined {
-  if (typeof s !== 'string') return undefined;
-  switch (s.trim().toLowerCase()) {
-    case 'angle':
-    case 'theta': return 0;
-    case 'area': return 1;
-    default: return undefined;
-  }
-}
-
-export function harmonicContrastModeToString(mode: 0 | 1 | 2): 'sector' | 'cos' | 'cos_half' {
-  if (mode === 1) return 'cos';
-  if (mode === 2) return 'cos_half';
-  return 'sector';
-}
-
 export function harmonicContrastLenModeToString(
   mode: 0 | 1 | 2 | 3,
 ): 'linear_sector' | 'linear_sym' | 'power_sector' | 'power_sym' {
@@ -684,45 +663,6 @@ export function parseHarmonicContrastLenMode(s: unknown): 0 | 1 | 2 | 3 | undefi
     case 'power_sector':
     case 'power': return 2;
     case 'power_sym': return 3;
-    default: return undefined;
-  }
-}
-
-export function parseHarmonicContrastMode(s: unknown): 0 | 1 | 2 | undefined {
-  if (typeof s !== 'string') return undefined;
-  switch (s.trim().toLowerCase()) {
-    case 'sector':
-    case 'uniform': return 0;
-    case 'cos':
-    case 'cos_phi':
-    case '90': return 1;
-    case 'cos_half':
-    case 'cos_phi_2':
-    case '180': return 2;
-    default: return undefined;
-  }
-}
-
-export function harmonicLaplaceWeightToString(mode: 0 | 1 | 2 | 3): 'mean_value' | 'cotangent' | 'beltrami_5d' | 'area' {
-  if (mode === 1) return 'cotangent';
-  if (mode === 2) return 'beltrami_5d';
-  if (mode === 3) return 'area';
-  return 'mean_value';
-}
-
-export function parseHarmonicLaplaceWeight(s: unknown): 0 | 1 | 2 | 3 | undefined {
-  if (typeof s !== 'string') return undefined;
-  switch (s.trim().toLowerCase()) {
-    case 'mean_value':
-    case 'mvc':
-    case 'floater': return 0;
-    case 'cotangent':
-    case 'cot':
-    case '2d': return 1;
-    case 'beltrami_5d':
-    case 'beltrami':
-    case '5d': return 2;
-    case 'area': return 3;
     default: return undefined;
   }
 }
@@ -771,7 +711,7 @@ export function parseColorMetric(s: unknown): ColorMetric {
   return colorMetrics.find(metric => metric === name) ?? 'same';
 }
 
-export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | undefined {
+export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | undefined {
   if (typeof s !== 'string') return undefined;
   switch (s.trim().toLowerCase()) {
     case 'cielab':
@@ -788,6 +728,12 @@ export function parseColorSpace(s: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | und
     case 'lab_sphere': return 6;
     case 'cielab_sphere_rel':
     case 'lab_sphere_rel': return 7;
+    case 'cielab_torus':
+    case 'lab_torus':
+    case 'mirror_torus': return 8;
+    case 'cielab_cyl_torus':
+    case 'lab_cyl_torus':
+    case 'cyl_torus': return 9;
     default: return undefined;
   }
 }

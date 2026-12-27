@@ -642,6 +642,8 @@ void Complex::mix_global() {
             double w_sum = 0.0;
             double s0 = 0.0, s1 = 0.0, s2 = 0.0, sa = 0.0;
 
+            bool have_ref = false;
+            double ref0 = 0.0, ref1 = 0.0, ref2 = 0.0;
             for (auto e : *n) {
                 if (!e->t || e->t->invalid()) continue;
 
@@ -659,26 +661,55 @@ void Complex::mix_global() {
                 e->c.to_space(c0, c1, c2);
                 star_edges.push_back({ e, c0, c1, c2, e->c.a });
                 w_sum += w_e;
-                s0 += c0 * w_e;
-                s1 += c1 * w_e;
-                s2 += c2 * w_e;
+                if (Col::periodic()) {
+                    if (!have_ref) {
+                        ref0 = c0; ref1 = c1; ref2 = c2;
+                        have_ref = true;
+                    } else {
+                        double df0, df1, df2;
+                        Col::space_diff(ref0, ref1, ref2, c0, c1, c2, df0, df1, df2);
+                        s0 += df0 * w_e;
+                        s1 += df1 * w_e;
+                        s2 += df2 * w_e;
+                    }
+                } else {
+                    s0 += c0 * w_e;
+                    s1 += c1 * w_e;
+                    s2 += c2 * w_e;
+                }
                 sa += e->c.a * w_e;
             }
 
             if (star_edges.empty() || w_sum <= 1e-12) continue;
 
             double inv_w = 1.0 / w_sum;
-            double m0 = s0 * inv_w, m1 = s1 * inv_w, m2 = s2 * inv_w, ma = sa * inv_w;
+            double m0 = (Col::periodic() ? ref0 : 0.0) + s0 * inv_w;
+            double m1 = (Col::periodic() ? ref1 : 0.0) + s1 * inv_w;
+            double m2 = (Col::periodic() ? ref2 : 0.0) + s2 * inv_w;
+            double ma = sa * inv_w;
+            if (Col::periodic()) Col::space_wrap(m0, m1, m2);
             double q = 1.0 - s;
 
             for (auto const& st : star_edges) {
-                st.e->c = Col::from_space(
-                    st.c0 * q + m0 * s,
-                    st.c1 * q + m1 * s,
-                    st.c2 * q + m2 * s,
-                    st.alpha * q + ma * s,
-                    &sphere_walk
-                );
+                if (Col::periodic()) {
+                    double df0, df1, df2;
+                    Col::space_diff(st.c0, st.c1, st.c2, m0, m1, m2, df0, df1, df2);
+                    st.e->c = Col::from_space(
+                        st.c0 + df0 * s,
+                        st.c1 + df1 * s,
+                        st.c2 + df2 * s,
+                        st.alpha * q + ma * s,
+                        &sphere_walk
+                    );
+                } else {
+                    st.e->c = Col::from_space(
+                        st.c0 * q + m0 * s,
+                        st.c1 * q + m1 * s,
+                        st.c2 * q + m2 * s,
+                        st.alpha * q + ma * s,
+                        &sphere_walk
+                    );
+                }
             }
         }
     }
@@ -906,6 +937,9 @@ void Complex::split_normal_creases() {
         sec_c1.assign(num_sec, 0.0);
         sec_c2.assign(num_sec, 0.0);
         sec_ca.assign(num_sec, 0.0);
+        std::vector<double> sec_r0(num_sec, 0.0), sec_r1(num_sec, 0.0), sec_r2(num_sec, 0.0);
+        std::vector<uint8_t> sec_has_ref(num_sec, 0);
+        const bool per_crease = Col::periodic();
         for (int i = 0; i < deg; ++i) {
             int s = sec[i];
             if (s < 0 || !valid[i]) continue;
@@ -913,9 +947,22 @@ void Complex::split_normal_creases() {
             star[i]->c.to_space(c0, c1, c2);
             double w = area[i];
             sec_w[s]  += w;
-            sec_c0[s] += w * c0;
-            sec_c1[s] += w * c1;
-            sec_c2[s] += w * c2;
+            if (per_crease) {
+                if (!sec_has_ref[s]) {
+                    sec_r0[s] = c0; sec_r1[s] = c1; sec_r2[s] = c2;
+                    sec_has_ref[s] = 1;
+                } else {
+                    double df0, df1, df2;
+                    Col::space_diff(sec_r0[s], sec_r1[s], sec_r2[s], c0, c1, c2, df0, df1, df2);
+                    sec_c0[s] += w * df0;
+                    sec_c1[s] += w * df1;
+                    sec_c2[s] += w * df2;
+                }
+            } else {
+                sec_c0[s] += w * c0;
+                sec_c1[s] += w * c1;
+                sec_c2[s] += w * c2;
+            }
             sec_ca[s] += w * star[i]->c.a;
         }
         sec_col.resize(num_sec);
@@ -923,9 +970,9 @@ void Complex::split_normal_creases() {
             if (sec_w[s] > 1e-12) {
                 double inv = 1.0 / sec_w[s];
                 sec_col[s] = Col::from_space(
-                    sec_c0[s] * inv,
-                    sec_c1[s] * inv,
-                    sec_c2[s] * inv,
+                    (per_crease ? sec_r0[s] : 0.0) + sec_c0[s] * inv,
+                    (per_crease ? sec_r1[s] : 0.0) + sec_c1[s] * inv,
+                    (per_crease ? sec_r2[s] : 0.0) + sec_c2[s] * inv,
                     sec_ca[s] * inv,
                     nullptr
                 );
@@ -2263,9 +2310,11 @@ void Complex::apply_line_color_rule() {
             get_delta(sp);
             SpaceDelta& u0 = delta_list[e->scratch_idx];
             SpaceDelta& u1 = delta_list[sp->scratch_idx];
-            double d0 = (u1.base0 - u0.base0) * factor;
-            double d1 = (u1.base1 - u0.base1) * factor;
-            double d2 = (u1.base2 - u0.base2) * factor;
+            double df0, df1, df2;
+            Col::space_diff(u0.base0, u0.base1, u0.base2, u1.base0, u1.base1, u1.base2, df0, df1, df2);
+            double d0 = df0 * factor;
+            double d1 = df1 * factor;
+            double d2 = df2 * factor;
             double da = (factor > 0.0) ? ((sp->c.a - e->c.a) * factor) : 0.0;
             u0.c0 += d0; u0.c1 += d1; u0.c2 += d2; u0.a += da;
             u1.c0 -= d0; u1.c1 -= d1; u1.c2 -= d2; u1.a -= da;
@@ -2461,6 +2510,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     // coordinates match; otherwise cache active_space coordinates directly in
     // Edge::o stamped with dstamp (clearing oklab_valid when overwriting).
     const bool shared = Col::shared_coordinates();
+    const bool periodic = Col::periodic();
     reuse_contours = reuse_contours && shared;
 
     auto ensure_edge_space = [&](Edge* e) {
@@ -2476,18 +2526,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     auto read_base = [&](Edge* e, double& b0, double& b1, double& b2) {
         ensure_edge_space(e);
         b0 = e->o[0]; b1 = e->o[1]; b2 = e->o[2];
-    };
-
-    // Beltrami weights describe the color surface, while the weighted
-    // increments themselves must stay in the mixing space.
-    auto metric_delta_sq = [&](Edge const* a, Edge const* b, double x, double y, double z) {
-        if (!shared) {
-            double u, v, w;
-            a->c.to_metric(x, y, z);
-            b->c.to_metric(u, v, w);
-            x -= u; y -= v; z -= w;
-        }
-        return x * x + y * y + z * z;
     };
 
     struct OppColor {
@@ -2515,7 +2553,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     static std::vector<double>  heap_s0, heap_s1, heap_s2;
     static std::vector<double>  heap_d0, heap_d1, heap_d2, heap_da;
     static std::vector<double>  heap_abx, heap_aby, heap_tri_area;
-    static std::vector<double>  heap_theta, heap_wstar, heap_elen, heap_elen_ac, heap_cot_ab, heap_cot_ca;
+    static std::vector<double>  heap_theta, heap_elen, heap_elen_ac, heap_cot_ab, heap_cot_ca;
     static std::vector<int>     heap_sec;
     static std::vector<int>     heap_topo_sec;
     static std::vector<int>     heap_didx;
@@ -2614,8 +2652,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     static std::vector<double>  heap_sec_rho;
     static std::vector<int>     heap_sec_ilen_cnt;
 
-    const double tan_cap = std::tan(0.5 * (PI - 1e-6));
-
     // Pass 2a (Unified star pass):
     // Gather each star ONCE, deduplicate ray vectors/lengths and consecutive identical
     // color conversions, cache SpaceDelta base coords for 100% hit rate in Pass 2b Laplace,
@@ -2646,7 +2682,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
         double stack_s0[32], stack_s1[32], stack_s2[32];
         double stack_d0[32], stack_d1[32], stack_d2[32], stack_da[32];
         double stack_abx[32], stack_aby[32], stack_tri_area[32];
-        double stack_theta[32], stack_wstar[32], stack_elen[32], stack_elen_ac[32];
+        double stack_theta[32], stack_elen[32], stack_elen_ac[32];
         double stack_cot_ab[32], stack_cot_ca[32];
         int stack_sec[32], stack_topo_sec[32], stack_didx[32];
 
@@ -2666,7 +2702,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
         double* ab_y       = stack_aby;
         double* tri_area   = stack_tri_area;
         double* theta      = stack_theta;
-        double* w_star     = stack_wstar;
         double* edge_len   = stack_elen;
         double* edge_len_ac = stack_elen_ac;
         double* cot_ab     = stack_cot_ab;
@@ -2684,7 +2719,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             heap_s0.resize(deg); heap_s1.resize(deg); heap_s2.resize(deg);
             heap_d0.resize(deg); heap_d1.resize(deg); heap_d2.resize(deg); heap_da.resize(deg);
             heap_abx.resize(deg); heap_aby.resize(deg); heap_tri_area.resize(deg);
-            heap_theta.resize(deg); heap_wstar.resize(deg);
+            heap_theta.resize(deg);
             heap_elen.resize(deg); heap_elen_ac.resize(deg);
             heap_cot_ab.resize(deg); heap_cot_ca.resize(deg);
             heap_sec.resize(deg);
@@ -2699,7 +2734,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             d0 = heap_d0.data(); d1 = heap_d1.data(); d2 = heap_d2.data(); da = heap_da.data();
             ab_x = heap_abx.data(); ab_y = heap_aby.data(); tri_area = heap_tri_area.data();
             theta       = heap_theta.data();
-            w_star      = heap_wstar.data();
             edge_len    = heap_elen.data();
             edge_len_ac = heap_elen_ac.data();
             cot_ab      = heap_cot_ab.data();
@@ -2714,9 +2748,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
 
         const int break_count = sectors.breaks;
         const int first_break = sectors.first_break;
-        const bool need_angles = (in_scope && (harmonic_weight_mode != 1 ||
-                                 (c_contrast != 0.0 && harmonic_contrast_mode != 0))) ||
-                                 break_count == 1;
+        const bool need_angles = (break_count == 1);
         const bool need_weights = in_scope && (break_count ? lap_inner : lap_free);
         const bool need_lengths = in_scope || break_count == 1;
 
@@ -2759,7 +2791,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                 double pb = e->c.b * e->c.a;
                 e->scratch_stamp = dstamp;
                 e->scratch_idx = -1;
-                if (has_prev_col && pr == prev_pr && pg == prev_pg && pb == prev_pb) {
+                if (!periodic && has_prev_col && pr == prev_pr && pg == prev_pg && pb == prev_pb) {
                     s0[i] = prev_s0; s1[i] = prev_s1; s2[i] = prev_s2;
                     e->o[0] = prev_s0; e->o[1] = prev_s1; e->o[2] = prev_s2;
                 } else {
@@ -2774,12 +2806,11 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
         }
 
         // Second micro-pass over star wedges: reuse ab[i+1] as ac[i] on interior rays (bit-identical!),
-        // compute triangle area, angles (only when needed), and Laplace half-weights.
+        // compute triangle area, angles (only on 1-line tips), and Area Laplace half-weights.
         for (int i = 0; i < deg; ++i) {
             if (!valid[i]) {
                 tri_area[i] = 0.0;
                 theta[i] = 0.0;
-                w_star[i] = 0.0;
                 edge_len_ac[i] = 0.0;
                 cot_ab[i] = 0.0;
                 cot_ca[i] = 0.0;
@@ -2807,12 +2838,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             double ta = 0.5 * abs_area2;
             tri_area[i] = std::max(1e-6, ta);
 
-            // Contour boundary rays use inverse lengths directly. A wedge
-            // bounded by two contours contributes no interior half-weights.
-            const bool use_weights = need_weights && !(is_line[i] && is_line[ip]);
-            const bool direct_half = fast && !need_angles && area2 > 0.0;
-            if ((need_angles || (!direct_half && use_weights && harmonic_laplace_weight == 0)) &&
-                lab > 1e-12 && lac > 1e-12) {
+            if (need_angles && lab > 1e-12 && lac > 1e-12) {
                 double inv = 1.0 / (lab * lac);
                 double sin_t = std::max(0.0, area2 * inv);
                 double cos_t = (abx * acx + aby * acy) * inv;
@@ -2820,70 +2846,13 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             } else {
                 theta[i] = 0.0;
             }
-            w_star[i] = (harmonic_weight_mode == 1) ? tri_area[i] : std::max(1e-6, theta[i]);
 
+            // Area-weighted 1-ring diffusion: 0.5 * (Area(T_left) + Area(T_right)).
+            // A wedge bounded by two contours contributes no interior half-weights.
+            const bool use_weights = need_weights && !(is_line[i] && is_line[ip]);
             if (use_weights) {
-                if (harmonic_laplace_weight == 0) {
-                    // Mean Value Coordinates (Floater 2003): tan(theta/2) / |edge|, strictly positive & exact linear precision
-                    double tan_h;
-                    if (direct_half) {
-                        // Select the half-angle identity without cancellation near 0 or π.
-                        double dot = abx * acx + aby * acy;
-                        tan_h = dot >= 0.0 ? area2 / (lab * lac + dot) : (lab * lac - dot) / area2;
-                        if (tan_h > tan_cap) tan_h = tan_cap;
-                    } else {
-                        tan_h = std::tan(0.5 * std::min(theta[i], PI - 1e-6));
-                    }
-                    cot_ab[i] = (lab > 1e-12) ? (tan_h / lab) : 0.0;
-                    cot_ca[i] = (lac > 1e-12) ? (tan_h / lac) : 0.0;
-                } else if (harmonic_laplace_weight == 3) {
-                    // Area-weighted 1-ring diffusion: 0.5 * (Area(T_left) + Area(T_right))
-                    cot_ab[i] = 0.5 * ta;
-                    cot_ca[i] = 0.5 * ta;
-                } else if (harmonic_laplace_weight == 2) {
-                    // 5D Beltrami operator (Desbrun et al. 2000, Eq. 14): cotangents in (x, y, zscale*c0, zscale*c1, zscale*c2)
-                    const double zscale = std::max(0.01, color_z_q) * ev_quant;
-                    const double cs = Col::metric_scale() * 0.01 * zscale;
-                    Vec2 bc = Vec2(edge_vec_i(e->nxt));
-                    double a0 = s0[i], a1 = s1[i], a2 = s2[i];
-                    double b0, b1, b2, c0, c1, c2;
-                    if (shared) {
-                        read_base(e->nxt, b0, b1, b2);
-                        read_base(e->prv, c0, c1, c2);
-                    } else {
-                        e->c.to_metric(a0, a1, a2);
-                        e->nxt->c.to_metric(b0, b1, b2);
-                        e->prv->c.to_metric(c0, c1, c2);
-                    }
-                    auto cot5 = [](double const u[5], double const v[5]) -> double {
-                        double uu = 0.0, vv = 0.0, uv = 0.0;
-                        for (int d = 0; d < 5; ++d) {
-                            uu += u[d] * u[d];
-                            vv += v[d] * v[d];
-                            uv += u[d] * v[d];
-                        }
-                        double det2 = uu * vv - uv * uv;
-                        if (det2 <= 1e-24) return 0.0;
-                        return uv / std::sqrt(det2);
-                    };
-                    double uCA[5] = { -acx, -acy, cs * (a0 - c0), cs * (a1 - c1), cs * (a2 - c2) };
-                    double uCB[5] = { -bc.x, -bc.y, cs * (b0 - c0), cs * (b1 - c1), cs * (b2 - c2) };
-                    double uBC[5] = { bc.x, bc.y, cs * (c0 - b0), cs * (c1 - b1), cs * (c2 - b2) };
-                    double uBA[5] = { -abx, -aby, cs * (a0 - b0), cs * (a1 - b1), cs * (a2 - b2) };
-                    cot_ab[i] = 0.5 * cot5(uCA, uCB);
-                    cot_ca[i] = 0.5 * cot5(uBC, uBA);
-                } else {
-                    // 2D Cotangent Laplacian (Meyer et al. 2002, Eq. 5): 0.5 * (cot alpha + cot beta)
-                    if (abs_area2 > 1e-12) {
-                        Vec2 bc = Vec2(edge_vec_i(e->nxt));
-                        double inv_a2 = 0.5 / abs_area2;
-                        cot_ab[i] = -((-acx) * bc.x + (-acy) * bc.y) * inv_a2;
-                        cot_ca[i] = -(bc.x * abx + bc.y * aby) * inv_a2;
-                    } else {
-                        cot_ab[i] = 0.0;
-                        cot_ca[i] = 0.0;
-                    }
-                }
+                cot_ab[i] = 0.5 * ta;
+                cot_ca[i] = 0.5 * ta;
             } else {
                 cot_ab[i] = 0.0;
                 cot_ca[i] = 0.0;
@@ -2932,39 +2901,106 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             std::fill_n(sec_c1, num_walk_sec, 0.0);
             std::fill_n(sec_c2, num_walk_sec, 0.0);
             std::fill_n(sec_ca, num_walk_sec, 0.0);
-            double tot_w = 0.0, tot_c0 = 0.0, tot_c1 = 0.0, tot_c2 = 0.0, tot_ca = 0.0;
+            if (!periodic) {
+                double tot_w = 0.0, tot_c0 = 0.0, tot_c1 = 0.0, tot_c2 = 0.0, tot_ca = 0.0;
 
-            for (int i = 0; i < deg; ++i) {
-                if (!valid[i]) continue;
-                int s = wedge_sec[i] - sec_offset;
-                if (s < 0) continue;
-                double w = tri_area[i];
-                double a_i = star[i]->c.a;
-                sec_w[s]  += w;
-                sec_c0[s] += w * s0[i];
-                sec_c1[s] += w * s1[i];
-                sec_c2[s] += w * s2[i];
-                sec_ca[s] += w * a_i;
-                tot_w  += w;
-                tot_c0 += w * s0[i];
-                tot_c1 += w * s1[i];
-                tot_c2 += w * s2[i];
-                tot_ca += w * a_i;
-            }
+                for (int i = 0; i < deg; ++i) {
+                    if (!valid[i]) continue;
+                    int s = wedge_sec[i] - sec_offset;
+                    if (s < 0) continue;
+                    double w = tri_area[i];
+                    double a_i = star[i]->c.a;
+                    sec_w[s]  += w;
+                    sec_c0[s] += w * s0[i];
+                    sec_c1[s] += w * s1[i];
+                    sec_c2[s] += w * s2[i];
+                    sec_ca[s] += w * a_i;
+                    tot_w  += w;
+                    tot_c0 += w * s0[i];
+                    tot_c1 += w * s1[i];
+                    tot_c2 += w * s2[i];
+                    tot_ca += w * a_i;
+                }
 
-            for (int s = 0; s < num_walk_sec; ++s) {
-                double ow = tot_w - sec_w[s];
-                if (ow > 1e-12) {
-                    double inv = 1.0 / ow;
-                    sec_opp_idx[s] = (int)opp_colors.size();
-                    opp_colors.push_back({
-                        (tot_c0 - sec_c0[s]) * inv,
-                        (tot_c1 - sec_c1[s]) * inv,
-                        (tot_c2 - sec_c2[s]) * inv,
-                        (tot_ca - sec_ca[s]) * inv
-                    });
-                } else {
-                    sec_opp_idx[s] = -1;
+                for (int s = 0; s < num_walk_sec; ++s) {
+                    double ow = tot_w - sec_w[s];
+                    if (ow > 1e-12) {
+                        double inv = 1.0 / ow;
+                        sec_opp_idx[s] = (int)opp_colors.size();
+                        opp_colors.push_back({
+                            (tot_c0 - sec_c0[s]) * inv,
+                            (tot_c1 - sec_c1[s]) * inv,
+                            (tot_c2 - sec_c2[s]) * inv,
+                            (tot_ca - sec_ca[s]) * inv
+                        });
+                    } else {
+                        sec_opp_idx[s] = -1;
+                    }
+                }
+
+                if (in_scope && break_count >= 2 && num_topo_sec == num_walk_sec) {
+                    reused_sec_sums = true;
+                }
+            } else {
+                // Anchored periodic sector means, then anchored periodic mean over all other sectors.
+                std::fill_n(sec_cnt, num_walk_sec, 0);
+                for (int i = 0; i < deg; ++i) {
+                    if (!valid[i]) continue;
+                    int s = wedge_sec[i] - sec_offset;
+                    if (s < 0) continue;
+                    double w = tri_area[i];
+                    sec_w[s]  += w;
+                    sec_ca[s] += w * star[i]->c.a;
+                    if (sec_cnt[s] == 0) {
+                        sec_d0[s] = s0[i]; sec_d1[s] = s1[i]; sec_d2[s] = s2[i];
+                        sec_cnt[s] = 1;
+                    } else {
+                        double df0, df1, df2;
+                        Col::space_diff(sec_d0[s], sec_d1[s], sec_d2[s], s0[i], s1[i], s2[i], df0, df1, df2);
+                        sec_c0[s] += w * df0;
+                        sec_c1[s] += w * df1;
+                        sec_c2[s] += w * df2;
+                    }
+                }
+                for (int s = 0; s < num_walk_sec; ++s) {
+                    if (sec_w[s] > 1e-12) {
+                        double inv = 1.0 / sec_w[s];
+                        sec_c0[s] = sec_d0[s] + sec_c0[s] * inv;
+                        sec_c1[s] = sec_d1[s] + sec_c1[s] * inv;
+                        sec_c2[s] = sec_d2[s] + sec_c2[s] * inv;
+                        Col::space_wrap(sec_c0[s], sec_c1[s], sec_c2[s]);
+                        sec_ca[s] *= inv;
+                    }
+                }
+                for (int s = 0; s < num_walk_sec; ++s) {
+                    double ow = 0.0, oc0 = 0.0, oc1 = 0.0, oc2 = 0.0, oca = 0.0;
+                    double ref0 = 0.0, ref1 = 0.0, ref2 = 0.0;
+                    bool has_ref = false;
+                    for (int t = 0; t < num_walk_sec; ++t) {
+                        if (t == s || sec_w[t] <= 1e-12) continue;
+                        double wt = sec_w[t];
+                        ow += wt;
+                        oca += wt * sec_ca[t];
+                        if (!has_ref) {
+                            ref0 = sec_c0[t]; ref1 = sec_c1[t]; ref2 = sec_c2[t];
+                            has_ref = true;
+                        } else {
+                            double df0, df1, df2;
+                            Col::space_diff(ref0, ref1, ref2, sec_c0[t], sec_c1[t], sec_c2[t], df0, df1, df2);
+                            oc0 += wt * df0;
+                            oc1 += wt * df1;
+                            oc2 += wt * df2;
+                        }
+                    }
+                    if (ow > 1e-12) {
+                        double inv = 1.0 / ow;
+                        double m0 = ref0 + oc0 * inv, m1 = ref1 + oc1 * inv, m2 = ref2 + oc2 * inv;
+                        Col::space_wrap(m0, m1, m2);
+                        sec_opp_idx[s] = (int)opp_colors.size();
+                        opp_colors.push_back({m0, m1, m2, oca * inv});
+                    } else {
+                        sec_opp_idx[s] = -1;
+                    }
                 }
             }
 
@@ -2976,10 +3012,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                 if (oi >= 0) {
                     star[i]->scratch_idx = oi;
                 }
-            }
-
-            if (in_scope && break_count >= 2 && harmonic_weight_mode == 1 && num_topo_sec == num_walk_sec) {
-                reused_sec_sums = true;
             }
         }
 
@@ -3052,31 +3084,72 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
             }
         };
 
-        if (c_contrast != 0.0 && harmonic_contrast_mode == 0 && num_topo_sec >= 2 && sectors.lines > 0) {
+        if (c_contrast != 0.0 && num_topo_sec >= 2 && sectors.lines > 0) {
             if (!reused_sec_sums) {
                 std::fill_n(sec_w, num_topo_sec, 0.0);
                 std::fill_n(sec_c0, num_topo_sec, 0.0);
                 std::fill_n(sec_c1, num_topo_sec, 0.0);
                 std::fill_n(sec_c2, num_topo_sec, 0.0);
                 std::fill_n(sec_ca, num_topo_sec, 0.0);
-                for (int k = 0; k < deg; ++k) {
-                    int ls = topo_sec[k];
-                    if (ls < 0 || !valid[k]) continue;
-                    double w = w_star[k];
-                    sec_w[ls]  += w;
-                    sec_c0[ls] += w * s0[k];
-                    sec_c1[ls] += w * s1[k];
-                    sec_c2[ls] += w * s2[k];
-                    sec_ca[ls] += w * star[k]->c.a;
+                if (!periodic) {
+                    for (int k = 0; k < deg; ++k) {
+                        int ls = topo_sec[k];
+                        if (ls < 0 || !valid[k]) continue;
+                        double w = tri_area[k];
+                        sec_w[ls]  += w;
+                        sec_c0[ls] += w * s0[k];
+                        sec_c1[ls] += w * s1[k];
+                        sec_c2[ls] += w * s2[k];
+                        sec_ca[ls] += w * star[k]->c.a;
+                    }
+                    for (int ls = 0; ls < num_topo_sec; ++ls) {
+                        if (sec_w[ls] > 1e-12) {
+                            double inv_w = 1.0 / sec_w[ls];
+                            sec_c0[ls] *= inv_w;
+                            sec_c1[ls] *= inv_w;
+                            sec_c2[ls] *= inv_w;
+                            sec_ca[ls] *= inv_w;
+                        }
+                    }
+                } else {
+                    std::fill_n(sec_cnt, num_topo_sec, 0);
+                    for (int k = 0; k < deg; ++k) {
+                        int ls = topo_sec[k];
+                        if (ls < 0 || !valid[k]) continue;
+                        double w = tri_area[k];
+                        sec_w[ls]  += w;
+                        sec_ca[ls] += w * star[k]->c.a;
+                        if (sec_cnt[ls] == 0) {
+                            sec_d0[ls] = s0[k]; sec_d1[ls] = s1[k]; sec_d2[ls] = s2[k];
+                            sec_cnt[ls] = 1;
+                        } else {
+                            double df0, df1, df2;
+                            Col::space_diff(sec_d0[ls], sec_d1[ls], sec_d2[ls], s0[k], s1[k], s2[k], df0, df1, df2);
+                            sec_c0[ls] += w * df0;
+                            sec_c1[ls] += w * df1;
+                            sec_c2[ls] += w * df2;
+                        }
+                    }
+                    for (int ls = 0; ls < num_topo_sec; ++ls) {
+                        if (sec_w[ls] > 1e-12) {
+                            double inv_w = 1.0 / sec_w[ls];
+                            sec_c0[ls] = sec_d0[ls] + sec_c0[ls] * inv_w;
+                            sec_c1[ls] = sec_d1[ls] + sec_c1[ls] * inv_w;
+                            sec_c2[ls] = sec_d2[ls] + sec_c2[ls] * inv_w;
+                            Col::space_wrap(sec_c0[ls], sec_c1[ls], sec_c2[ls]);
+                            sec_ca[ls] *= inv_w;
+                        }
+                    }
                 }
-            }
-            for (int ls = 0; ls < num_topo_sec; ++ls) {
-                if (sec_w[ls] > 1e-12) {
-                    double inv_w = 1.0 / sec_w[ls];
-                    sec_c0[ls] *= inv_w;
-                    sec_c1[ls] *= inv_w;
-                    sec_c2[ls] *= inv_w;
-                    sec_ca[ls] *= inv_w;
+            } else {
+                for (int ls = 0; ls < num_topo_sec; ++ls) {
+                    if (sec_w[ls] > 1e-12) {
+                        double inv_w = 1.0 / sec_w[ls];
+                        sec_c0[ls] *= inv_w;
+                        sec_c1[ls] *= inv_w;
+                        sec_c2[ls] *= inv_w;
+                        sec_ca[ls] *= inv_w;
+                    }
                 }
             }
             std::fill_n(sec_d0, num_topo_sec, 0.0);
@@ -3106,9 +3179,8 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
 
                 double c_l, c_r;
                 contrast_pair_gains(sl, sr, c_l, c_r);
-                double diff0 = sec_c0[sr] - sec_c0[sl];
-                double diff1 = sec_c1[sr] - sec_c1[sl];
-                double diff2 = sec_c2[sr] - sec_c2[sl];
+                double diff0, diff1, diff2;
+                Col::space_diff(sec_c0[sl], sec_c1[sl], sec_c2[sl], sec_c0[sr], sec_c1[sr], sec_c2[sr], diff0, diff1, diff2);
                 double diffa = sec_ca[sr] - sec_ca[sl];
                 double da_l = (c_l > 0.0) ? (diffa * c_l) : 0.0;
                 double da_r = (c_r > 0.0) ? (diffa * c_r) : 0.0;
@@ -3134,95 +3206,35 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                 da[k] += sec_da[ls] * inv_c;
                 touched_k[k] = 1;
             }
-        } else if (c_contrast != 0.0 && harmonic_contrast_mode != 0 && sectors.lines > 0) {
-            const double phi_max = (harmonic_contrast_mode == 1) ? (0.5 * PI) : PI;
-            const double phi_scale = (harmonic_contrast_mode == 1) ? 1.0 : 0.5;
-            for (int i = 0; i < deg; ++i) {
-                if (!is_line[i]) continue;
-                Edge* e = star[i];
-                Edge* sp = e->sprv();
-                if (!sp || !sp->t || sp->t->invalid()) continue;
-                int pm = (i == 0) ? (deg - 1) : (i - 1);
-                if (do_len_guard) {
-                    double d1_sq = edge_len_ac[i] * edge_len_ac[i];
-                    double d2_sq = (star[pm] == sp && valid[pm])
-                        ? (edge_len[pm] * edge_len[pm])
-                        : Vec2(edge_vec_i(sp)).dot();
-                    if (d1_sq > mixlen_guard_sq || d2_sq > mixlen_guard_sq) continue;
-                }
-
-                double p0, p1, p2;
-                if (star[pm] == sp && valid[pm]) {
-                    p0 = s0[pm]; p1 = s1[pm]; p2 = s2[pm];
-                } else {
-                    read_base(sp, p0, p1, p2);
-                }
-                double c_l, c_r;
-                contrast_pair_gains(topo_sec[i], topo_sec[pm], c_l, c_r);
-                double diff0 = p0 - s0[i];
-                double diff1 = p1 - s1[i];
-                double diff2 = p2 - s2[i];
-                double diffa = sp->c.a - e->c.a;
-                double d0_l = diff0 * c_l, d1_l = diff1 * c_l, d2_l = diff2 * c_l, da_l = (c_l > 0.0) ? (diffa * c_l) : 0.0;
-                double d0_r = diff0 * c_r, d1_r = diff1 * c_r, d2_r = diff2 * c_r, da_r = (c_r > 0.0) ? (diffa * c_r) : 0.0;
-
-                // CCW leak into e's smooth sector (stops at next contour wall or Δφ >= phi_max)
-                double acc = 0.0;
-                for (int step = 0; step < deg; ++step) {
-                    int k = (i + step) % deg;
-                    if (step > 0 && is_line[k]) break;
-                    if (!valid[k]) break;
-                    double phi = acc + 0.5 * theta[k];
-                    if (phi >= phi_max) break;
-                    double w = std::cos(phi_scale * phi);
-                    d0[k] += d0_l * w; d1[k] += d1_l * w; d2[k] += d2_l * w; da[k] += da_l * w;
-                    touched_k[k] = 1;
-                    if (step == 0) clamp_l[k] = 1;
-                    acc += theta[k];
-                    if (acc >= phi_max) break;
-                }
-
-                // CW leak into sp's smooth sector (stops at next contour wall or Δφ >= phi_max)
-                acc = 0.0;
-                for (int step = 0; step < deg; ++step) {
-                    int k = (i - 1 - step + 2 * deg) % deg;
-                    if (step > 0 && is_line[(k + 1) % deg]) break;
-                    if (!valid[k]) break;
-                    double phi = acc + 0.5 * theta[k];
-                    if (phi >= phi_max) break;
-                    double w = std::cos(phi_scale * phi);
-                    d0[k] -= d0_r * w; d1[k] -= d1_r * w; d2[k] -= d2_r * w; da[k] -= da_r * w;
-                    touched_k[k] = 1;
-                    if (step == 0) clamp_r[k] = 1;
-                    acc += theta[k];
-                    if (acc >= phi_max) break;
-                }
-            }
         }
 
-        // --- Term 2: Star weld (angle- or area-weighted convex smoothing across !e->line() edges) ---
+        // --- Term 2: Star weld (area-weighted convex smoothing across !e->line() edges) ---
         if (c_weld > 0.0 && deg > 1) {
             for (int k = 0; k < deg; ++k) {
                 if (!valid[k]) continue;
                 int km = (k == 0) ? (deg - 1) : (k - 1);
                 int kp = (k + 1 == deg) ? 0 : (k + 1);
-                double w_sum = w_star[k];
+                double w_sum = tri_area[k];
                 double n0 = 0.0, n1 = 0.0, n2 = 0.0, na = 0.0;
                 bool has_nbr = false;
                 if (!is_line[k] && valid[km]) {
-                    double w = w_star[km];
-                    n0 += w * (s0[km] - s0[k]);
-                    n1 += w * (s1[km] - s1[k]);
-                    n2 += w * (s2[km] - s2[k]);
+                    double w = tri_area[km];
+                    double df0, df1, df2;
+                    Col::space_diff(s0[k], s1[k], s2[k], s0[km], s1[km], s2[km], df0, df1, df2);
+                    n0 += w * df0;
+                    n1 += w * df1;
+                    n2 += w * df2;
                     na += w * (star[km]->c.a - star[k]->c.a);
                     w_sum += w;
                     has_nbr = true;
                 }
                 if (kp != km && !is_line[kp] && valid[kp]) {
-                    double w = w_star[kp];
-                    n0 += w * (s0[kp] - s0[k]);
-                    n1 += w * (s1[kp] - s1[k]);
-                    n2 += w * (s2[kp] - s2[k]);
+                    double w = tri_area[kp];
+                    double df0, df1, df2;
+                    Col::space_diff(s0[k], s1[k], s2[k], s0[kp], s1[kp], s2[kp], df0, df1, df2);
+                    n0 += w * df0;
+                    n1 += w * df1;
+                    n2 += w * df2;
                     na += w * (star[kp]->c.a - star[k]->c.a);
                     w_sum += w;
                     has_nbr = true;
@@ -3252,17 +3264,20 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                         if (!e_nxt || !e_nxt->t || e_nxt->t->invalid()) continue;
                         double b0, b1, b2;
                         read_base(e_nxt, b0, b1, b2);
+                        double db0, db1, db2;
+                        Col::space_diff(s0[k], s1[k], s2[k], b0, b1, b2, db0, db1, db2);
                         if (e_j && e_j->t && !e_j->t->invalid() && !epadding(e_j)) {
-                            double j0, j1, j2;
+                            double j0, j1, j2, dj0, dj1, dj2;
                             read_base(e_j, j0, j1, j2);
-                            num0 += 0.5 * w_e * ((b0 - s0[k]) + (j0 - s0[km]));
-                            num1 += 0.5 * w_e * ((b1 - s1[k]) + (j1 - s1[km]));
-                            num2 += 0.5 * w_e * ((b2 - s2[k]) + (j2 - s2[km]));
+                            Col::space_diff(s0[km], s1[km], s2[km], j0, j1, j2, dj0, dj1, dj2);
+                            num0 += 0.5 * w_e * (db0 + dj0);
+                            num1 += 0.5 * w_e * (db1 + dj1);
+                            num2 += 0.5 * w_e * (db2 + dj2);
                             numA += 0.5 * w_e * ((e_nxt->c.a - star[k]->c.a) + (e_j->c.a - star[km]->c.a));
                         } else {
-                            num0 += w_e * (b0 - s0[k]);
-                            num1 += w_e * (b1 - s1[k]);
-                            num2 += w_e * (b2 - s2[k]);
+                            num0 += w_e * db0;
+                            num1 += w_e * db1;
+                            num2 += w_e * db2;
                             numA += w_e * (e_nxt->c.a - star[k]->c.a);
                         }
                         den += w_e;
@@ -3274,19 +3289,21 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                             Edge* e_nxt = star[k]->nxt;
                             Edge* e_j   = star[k]->j;
                             if (!e_nxt || !e_nxt->t || e_nxt->t->invalid()) continue;
-                            double b0, b1, b2;
+                            double b0, b1, b2, db0, db1, db2;
                             read_base(e_nxt, b0, b1, b2);
+                            Col::space_diff(s0[k], s1[k], s2[k], b0, b1, b2, db0, db1, db2);
                             if (e_j && e_j->t && !e_j->t->invalid() && !epadding(e_j)) {
-                                double j0, j1, j2;
+                                double j0, j1, j2, dj0, dj1, dj2;
                                 read_base(e_j, j0, j1, j2);
-                                num0 += 0.5 * w_e * ((b0 - s0[k]) + (j0 - s0[km]));
-                                num1 += 0.5 * w_e * ((b1 - s1[k]) + (j1 - s1[km]));
-                                num2 += 0.5 * w_e * ((b2 - s2[k]) + (j2 - s2[km]));
+                                Col::space_diff(s0[km], s1[km], s2[km], j0, j1, j2, dj0, dj1, dj2);
+                                num0 += 0.5 * w_e * (db0 + dj0);
+                                num1 += 0.5 * w_e * (db1 + dj1);
+                                num2 += 0.5 * w_e * (db2 + dj2);
                                 numA += 0.5 * w_e * ((e_nxt->c.a - star[k]->c.a) + (e_j->c.a - star[km]->c.a));
                             } else {
-                                num0 += w_e * (b0 - s0[k]);
-                                num1 += w_e * (b1 - s1[k]);
-                                num2 += w_e * (b2 - s2[k]);
+                                num0 += w_e * db0;
+                                num1 += w_e * db1;
+                                num2 += w_e * db2;
                                 numA += w_e * (e_nxt->c.a - star[k]->c.a);
                             }
                             den += w_e;
@@ -3302,11 +3319,6 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                     }
                 }
             } else if (first_break >= 0 && (lap_along || lap_inner)) {
-                const double beltrami_cs = (harmonic_laplace_weight == 2)
-                    ? (Col::metric_scale() * 0.01 * std::max(0.01, color_z_q) * ev_quant)
-                    : 0.0;
-                const double beltrami_cs2 = beltrami_cs * beltrami_cs;
-
                 int start = 0;
                 for (int end : sectors.ends) {
                     int const* r = sectors.order.data() + start;
@@ -3326,18 +3338,14 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                         if (is_contour_ray && lap_along) {
                             Edge* e_nxt = ek0->nxt;
                             if (e_nxt && e_nxt->t && !e_nxt->t->invalid()) {
-                                double b0, b1, b2;
+                                double b0, b1, b2, db0, db1, db2;
                                 read_base(e_nxt, b0, b1, b2);
-                                double len = edge_len[k0];
-                                if (harmonic_laplace_weight == 2) {
-                                    double dc0 = b0 - s0[k0], dc1 = b1 - s1[k0], dc2 = b2 - s2[k0];
-                                    len = std::sqrt(len * len + beltrami_cs2 * metric_delta_sq(e_nxt, ek0, dc0, dc1, dc2));
-                                }
-                                double w0 = 1.0 / std::max(1.0, len);
+                                double w0 = 1.0 / std::max(1.0, edge_len[k0]);
                                 if (w0 > 1e-12) {
-                                    num_a0 += w0 * (b0 - s0[k0]);
-                                    num_a1 += w0 * (b1 - s1[k0]);
-                                    num_a2 += w0 * (b2 - s2[k0]);
+                                    Col::space_diff(s0[k0], s1[k0], s2[k0], b0, b1, b2, db0, db1, db2);
+                                    num_a0 += w0 * db0;
+                                    num_a1 += w0 * db1;
+                                    num_a2 += w0 * db2;
                                     num_aA += w0 * (e_nxt->c.a - ek0->c.a);
                                     den_a  += w0;
                                 }
@@ -3350,11 +3358,12 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                                     if (lap_inner_contrast) {
                                         lap_inner_rays.push_back({e_nxt, nullptr, ek0, nullptr, w0});
                                     } else {
-                                        double b0, b1, b2;
+                                        double b0, b1, b2, db0, db1, db2;
                                         read_base(e_nxt, b0, b1, b2);
-                                        num_i0 += w0 * (b0 - s0[k0]);
-                                        num_i1 += w0 * (b1 - s1[k0]);
-                                        num_i2 += w0 * (b2 - s2[k0]);
+                                        Col::space_diff(s0[k0], s1[k0], s2[k0], b0, b1, b2, db0, db1, db2);
+                                        num_i0 += w0 * db0;
+                                        num_i1 += w0 * db1;
+                                        num_i2 += w0 * db2;
                                         num_iA += w0 * (e_nxt->c.a - ek0->c.a);
                                         den_i  += w0;
                                     }
@@ -3379,19 +3388,21 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                             if (lap_inner_contrast) {
                                 lap_inner_rays.push_back({e_nxt, j_ok ? e_j : nullptr, ek, ekm, wm});
                             } else {
-                                double b0, b1, b2;
+                                double b0, b1, b2, db0, db1, db2;
                                 read_base(e_nxt, b0, b1, b2);
+                                Col::space_diff(s0[k], s1[k], s2[k], b0, b1, b2, db0, db1, db2);
                                 if (j_ok) {
-                                    double j0, j1, j2;
+                                    double j0, j1, j2, dj0, dj1, dj2;
                                     read_base(e_j, j0, j1, j2);
-                                    num_i0 += 0.5 * wm * ((b0 - s0[k]) + (j0 - s0[km]));
-                                    num_i1 += 0.5 * wm * ((b1 - s1[k]) + (j1 - s1[km]));
-                                    num_i2 += 0.5 * wm * ((b2 - s2[k]) + (j2 - s2[km]));
+                                    Col::space_diff(s0[km], s1[km], s2[km], j0, j1, j2, dj0, dj1, dj2);
+                                    num_i0 += 0.5 * wm * (db0 + dj0);
+                                    num_i1 += 0.5 * wm * (db1 + dj1);
+                                    num_i2 += 0.5 * wm * (db2 + dj2);
                                     num_iA += 0.5 * wm * ((e_nxt->c.a - ek->c.a) + (e_j->c.a - ekm->c.a));
                                 } else {
-                                    num_i0 += wm * (b0 - s0[k]);
-                                    num_i1 += wm * (b1 - s1[k]);
-                                    num_i2 += wm * (b2 - s2[k]);
+                                    num_i0 += wm * db0;
+                                    num_i1 += wm * db1;
+                                    num_i2 += wm * db2;
                                     num_iA += wm * (e_nxt->c.a - ek->c.a);
                                 }
                                 den_i += wm;
@@ -3408,18 +3419,14 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                         if (is_contour_ray && lap_along) {
                             Edge* e_prv = ekL->prv;
                             if (e_prv && e_prv->t && !e_prv->t->invalid()) {
-                                double b0, b1, b2;
+                                double b0, b1, b2, db0, db1, db2;
                                 read_base(e_prv, b0, b1, b2);
-                                double len = edge_len_ac[kL];
-                                if (harmonic_laplace_weight == 2) {
-                                    double dc0 = b0 - s0[kL], dc1 = b1 - s1[kL], dc2 = b2 - s2[kL];
-                                    len = std::sqrt(len * len + beltrami_cs2 * metric_delta_sq(e_prv, ekL, dc0, dc1, dc2));
-                                }
-                                double wL = 1.0 / std::max(1.0, len);
+                                double wL = 1.0 / std::max(1.0, edge_len_ac[kL]);
                                 if (wL > 1e-12) {
-                                    num_a0 += wL * (b0 - s0[kL]);
-                                    num_a1 += wL * (b1 - s1[kL]);
-                                    num_a2 += wL * (b2 - s2[kL]);
+                                    Col::space_diff(s0[kL], s1[kL], s2[kL], b0, b1, b2, db0, db1, db2);
+                                    num_a0 += wL * db0;
+                                    num_a1 += wL * db1;
+                                    num_a2 += wL * db2;
                                     num_aA += wL * (e_prv->c.a - ekL->c.a);
                                     den_a  += wL;
                                 }
@@ -3432,11 +3439,12 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                                     if (lap_inner_contrast) {
                                         lap_inner_rays.push_back({e_prv, nullptr, ekL, nullptr, wL});
                                     } else {
-                                        double b0, b1, b2;
+                                        double b0, b1, b2, db0, db1, db2;
                                         read_base(e_prv, b0, b1, b2);
-                                        num_i0 += wL * (b0 - s0[kL]);
-                                        num_i1 += wL * (b1 - s1[kL]);
-                                        num_i2 += wL * (b2 - s2[kL]);
+                                        Col::space_diff(s0[kL], s1[kL], s2[kL], b0, b1, b2, db0, db1, db2);
+                                        num_i0 += wL * db0;
+                                        num_i1 += wL * db1;
+                                        num_i2 += wL * db2;
                                         num_iA += wL * (e_prv->c.a - ekL->c.a);
                                         den_i  += wL;
                                     }
@@ -3512,28 +3520,37 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
                 double j0, j1, j2, ja;
                 bool has_j = ray.e_j && read_opp(ray.e_j, j0, j1, j2, ja);
                 if (has_b && has_j) {
-                    num_i0 += 0.5 * ray.w * ((b0 - ray.ek->o[0]) + (j0 - ray.ekm->o[0]));
-                    num_i1 += 0.5 * ray.w * ((b1 - ray.ek->o[1]) + (j1 - ray.ekm->o[1]));
-                    num_i2 += 0.5 * ray.w * ((b2 - ray.ek->o[2]) + (j2 - ray.ekm->o[2]));
+                    double db0, db1, db2, dj0, dj1, dj2;
+                    Col::space_diff(ray.ek->o[0], ray.ek->o[1], ray.ek->o[2], b0, b1, b2, db0, db1, db2);
+                    Col::space_diff(ray.ekm->o[0], ray.ekm->o[1], ray.ekm->o[2], j0, j1, j2, dj0, dj1, dj2);
+                    num_i0 += 0.5 * ray.w * (db0 + dj0);
+                    num_i1 += 0.5 * ray.w * (db1 + dj1);
+                    num_i2 += 0.5 * ray.w * (db2 + dj2);
                     num_iA += 0.5 * ray.w * ((ba - ray.ek->c.a) + (ja - ray.ekm->c.a));
                     den_i  += ray.w;
                 } else if (has_j) {
-                    num_i0 += ray.w * (j0 - ray.ekm->o[0]);
-                    num_i1 += ray.w * (j1 - ray.ekm->o[1]);
-                    num_i2 += ray.w * (j2 - ray.ekm->o[2]);
+                    double dj0, dj1, dj2;
+                    Col::space_diff(ray.ekm->o[0], ray.ekm->o[1], ray.ekm->o[2], j0, j1, j2, dj0, dj1, dj2);
+                    num_i0 += ray.w * dj0;
+                    num_i1 += ray.w * dj1;
+                    num_i2 += ray.w * dj2;
                     num_iA += ray.w * (ja - ray.ekm->c.a);
                     den_i  += ray.w;
                 } else if (has_b) {
-                    num_i0 += ray.w * (b0 - ray.ek->o[0]);
-                    num_i1 += ray.w * (b1 - ray.ek->o[1]);
-                    num_i2 += ray.w * (b2 - ray.ek->o[2]);
+                    double db0, db1, db2;
+                    Col::space_diff(ray.ek->o[0], ray.ek->o[1], ray.ek->o[2], b0, b1, b2, db0, db1, db2);
+                    num_i0 += ray.w * db0;
+                    num_i1 += ray.w * db1;
+                    num_i2 += ray.w * db2;
                     num_iA += ray.w * (ba - ray.ek->c.a);
                     den_i  += ray.w;
                 }
             } else if (has_b) {
-                num_i0 += ray.w * (b0 - ray.ek->o[0]);
-                num_i1 += ray.w * (b1 - ray.ek->o[1]);
-                num_i2 += ray.w * (b2 - ray.ek->o[2]);
+                double db0, db1, db2;
+                Col::space_diff(ray.ek->o[0], ray.ek->o[1], ray.ek->o[2], b0, b1, b2, db0, db1, db2);
+                num_i0 += ray.w * db0;
+                num_i1 += ray.w * db1;
+                num_i2 += ray.w * db2;
                 num_iA += ray.w * (ba - ray.ek->c.a);
                 den_i  += ray.w;
             }
@@ -3603,7 +3620,7 @@ void Complex::apply_harmonic_star_color_rule(bool reuse_contours, bool fast) {
     }
 
     const bool use_coherent_walk =
-        (sphere_walk.sigma > 0.0 && next_sector_id > 0);
+        (!periodic && sphere_walk.sigma > 0.0 && next_sector_id > 0);
     static std::vector<SphereWalkGuide> sec_guides;
     static std::vector<uint8_t> sec_ready;
     if (use_coherent_walk) {

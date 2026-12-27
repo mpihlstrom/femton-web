@@ -258,9 +258,17 @@ void Brush::mix()
                 e->c.to_space(c0, c1, c2);
                 star_edges.push_back({ e, c0, c1, c2, e->c.a });
                 w_sum += w_e;
-                s0 += c0 * w_e;
-                s1 += c1 * w_e;
-                s2 += c2 * w_e;
+                if (Col::periodic()) {
+                    double df0, df1, df2;
+                    Col::space_diff(star_edges[0].c0, star_edges[0].c1, star_edges[0].c2, c0, c1, c2, df0, df1, df2);
+                    s0 += df0 * w_e;
+                    s1 += df1 * w_e;
+                    s2 += df2 * w_e;
+                } else {
+                    s0 += c0 * w_e;
+                    s1 += c1 * w_e;
+                    s2 += c2 * w_e;
+                }
                 sa += e->c.a * w_e;
             }
 
@@ -268,16 +276,31 @@ void Brush::mix()
                 continue;
 
             double inv_w = 1.0 / w_sum;
-            double m0 = s0 * inv_w, m1 = s1 * inv_w, m2 = s2 * inv_w, ma = sa * inv_w;
+            double m0 = (Col::periodic() ? star_edges[0].c0 : 0.0) + s0 * inv_w;
+            double m1 = (Col::periodic() ? star_edges[0].c1 : 0.0) + s1 * inv_w;
+            double m2 = (Col::periodic() ? star_edges[0].c2 : 0.0) + s2 * inv_w;
+            double ma = sa * inv_w;
+            if (Col::periodic()) Col::space_wrap(m0, m1, m2);
             double q = 1.0 - s;
 
             for (auto const& st : star_edges) {
-                st.e->c = Col::from_space(
-                    st.c0 * q + m0 * s,
-                    st.c1 * q + m1 * s,
-                    st.c2 * q + m2 * s,
-                    st.alpha * q + ma * s
-                );
+                if (Col::periodic()) {
+                    double df0, df1, df2;
+                    Col::space_diff(st.c0, st.c1, st.c2, m0, m1, m2, df0, df1, df2);
+                    st.e->c = Col::from_space(
+                        st.c0 + df0 * s,
+                        st.c1 + df1 * s,
+                        st.c2 + df2 * s,
+                        st.alpha * q + ma * s
+                    );
+                } else {
+                    st.e->c = Col::from_space(
+                        st.c0 * q + m0 * s,
+                        st.c1 * q + m1 * s,
+                        st.c2 * q + m2 * s,
+                        st.alpha * q + ma * s
+                    );
+                }
             }
         }
     }

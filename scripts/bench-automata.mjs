@@ -52,13 +52,10 @@ assert(['concur', 'consec'].includes(mode));
 // changes to the reference workload cannot silently select different defaults.
 const enums = {
   color_metric: ['same', 'cielab', 'oklab', 'oklab_sphere', 'rgb_sphere', 'rgb', 'cielab_sphere'],
-  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall', 'oklab_wall', 'cielab_sphere', 'cielab_sphere_rel'],
+  color_space: ['cielab', 'oklab_sphere', 'cielab_rel', 'rgb_sphere', 'rgb_wall', 'oklab_wall', 'cielab_sphere', 'cielab_sphere_rel', 'cielab_torus', 'cielab_cyl_torus'],
   tip_mode: ['free', 'pin', 'grow', 'retract'],
   automata_line_pred: ['default', 'quasi', 'full'],
-  harmonic_weight: ['angle', 'area'],
-  harmonic_contrast_mode: ['sector', 'cos', 'cos_half'],
   harmonic_contrast_len_mode: ['linear_sector', 'linear_sym', 'power_sector', 'power_sym'],
-  harmonic_laplace_weight: ['mean_value', 'cotangent', 'beltrami_5d', 'area'],
   delaunay_mode: ['unconstrained', 'constrained', 'none'],
   mix_guard: ['none', 'length', 'merge_clamp', 'both'],
   automata_radial_field: ['point_2d', 'wave_y', 'ring_sin'],
@@ -68,7 +65,7 @@ const enums = {
   boids_vel_bal_mode: ['active', 'moving'],
 };
 const setters = {
-  harmonic_weight: 'harmonic_weight_mode', contour_delta_e: 'color_dist_th',
+  contour_delta_e: 'color_dist_th',
   merge_delta_e: 'merge_color_dist_th', merge_cos: 'merge_cos_thresh',
   color_z_q: 'color_z_scale', refract_q: 'refract_len', refract_cos: 'refract_cos_thresh',
   min_edge_q: 'min_edge_len', mix_q: 'mix_len',
@@ -91,8 +88,10 @@ function configure(m) {
     (t.harmonic_laplace_free << 2) | (t.harmonic_laplace_contrast << 3));
   for (const [key, value] of Object.entries(t)) {
     if (['move_mode', 'fast_automata', 'process', 'harmonic_laplace_along', 'harmonic_laplace_free',
-      'harmonic_laplace_contrast', 'boids_n', 'run_frames', 'save_frames', 'save_video', 'video_fps', 'video_crf',
-      'video_speed', 'video_blend', 'png_size', 'png_width', 'png_height', 'automata_max_hz'].includes(key)) continue;
+      'harmonic_laplace_contrast', 'harmonic_laplace_contrast_mode', 'harmonic_laplace_weight',
+      'harmonic_weight', 'harmonic_contrast_mode', 'boids_n', 'run_frames', 'save_frames', 'save_video',
+      'video_fps', 'video_crf', 'video_speed', 'video_blend', 'png_size', 'png_width', 'png_height',
+      'automata_max_hz'].includes(key)) continue;
     const v = enums[key] ? enums[key].indexOf(value) : Number(value);
     assert(Number.isFinite(v) && (!enums[key] || v >= 0), key);
     m['_femton_set_' + (setters[key] ?? key)](v);

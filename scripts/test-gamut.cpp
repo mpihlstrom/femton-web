@@ -222,6 +222,105 @@ static bool test_cielab_sphere() {
     return true;
 }
 
+static bool test_cielab_torus() {
+    Col::color_metric = Col::FollowMix;
+    // 1) Mirror 3-Torus: roundtrip on RGB grid, fast parity, phase preservation, mirror continuity.
+    Col::active_space = Col::CieLabTorus;
+    if (!Col::periodic() || Col::shared_coordinates() || Col::metric() != Col::LabMetric) {
+        std::fprintf(stderr, "CieLabTorus metadata check failed\n");
+        return false;
+    }
+    for (int i = 0; i <= 10; ++i)
+    for (int j = 0; j <= 10; ++j)
+    for (int k = 0; k <= 10; ++k) {
+        Col c(i / 10.0, j / 10.0, k / 10.0);
+        double p0, p1, p2, fp0, fp1, fp2;
+        c.to_space(p0, p1, p2, false);
+        c.to_space(fp0, fp1, fp2, true);
+        if (std::max({std::abs(p0 - fp0), std::abs(p1 - fp1), std::abs(p2 - fp2)}) > 1e-10) {
+            std::fprintf(stderr, "CieLabTorus fast to_space diff at (%d,%d,%d)\n", i, j, k);
+            return false;
+        }
+        Col out = Col::from_space(p0, p1, p2, 1.0, nullptr, nullptr, true);
+        Col ref = Col::from_space(p0, p1, p2, 1.0, nullptr, nullptr, false);
+        if (difference(c, out) > 2e-3 || difference(out, ref) > 1e-10) {
+            std::fprintf(stderr, "CieLabTorus roundtrip %.6g / fast %.6g at (%d,%d,%d)\n",
+                         difference(c, out), difference(out, ref), i, j, k);
+            return false;
+        }
+    }
+    // Mirror fold continuity: 0.99 and 1.01 must produce the same RGB while preserving distinct phase!
+    Col m_lo = Col::from_space(0.99, 0.4, -0.3, 1.0, nullptr, nullptr, true);
+    Col m_hi = Col::from_space(1.01, 0.4, -0.3, 1.0, nullptr, nullptr, true);
+    if (difference(m_lo, m_hi) > 1e-12) {
+        std::fprintf(stderr, "CieLabTorus mirror continuity failed: %.6g\n", difference(m_lo, m_hi));
+        return false;
+    }
+    double mp0, mp1, mp2;
+    m_hi.to_space(mp0, mp1, mp2, true);
+    if (std::abs(mp0 - 1.01) > 1e-12) {
+        std::fprintf(stderr, "CieLabTorus phase lost: %.6g\n", mp0);
+        return false;
+    }
+    // Wrap seam continuity: 1.99 and -1.99 must be within tiny distance across +-2.
+    Col w_pos = Col::from_space(1.99, 0.2, -0.2, 1.0, nullptr, nullptr, true);
+    Col w_neg = Col::from_space(-1.99, 0.2, -0.2, 1.0, nullptr, nullptr, true);
+    if (difference(w_pos, w_neg) > 0.03) {
+        std::fprintf(stderr, "CieLabTorus wrap continuity failed: %.6g\n", difference(w_pos, w_neg));
+        return false;
+    }
+
+    // 2) Cylindrical Torus: roundtrip, mirror continuity in L & C, free 360° Hue wrap across 0 / 4.
+    Col::active_space = Col::CieLabCylTorus;
+    if (!Col::periodic() || Col::shared_coordinates() || Col::metric() != Col::LabMetric) {
+        std::fprintf(stderr, "CieLabCylTorus metadata check failed\n");
+        return false;
+    }
+    for (int i = 0; i <= 10; ++i)
+    for (int j = 0; j <= 10; ++j)
+    for (int k = 0; k <= 10; ++k) {
+        Col c(i / 10.0, j / 10.0, k / 10.0);
+        double p0, p1, p2, fp0, fp1, fp2;
+        c.to_space(p0, p1, p2, false);
+        c.to_space(fp0, fp1, fp2, true);
+        if (std::max({std::abs(p0 - fp0), std::abs(p1 - fp1), std::abs(p2 - fp2)}) > 1e-10) {
+            std::fprintf(stderr, "CieLabCylTorus fast to_space diff at (%d,%d,%d)\n", i, j, k);
+            return false;
+        }
+        Col out = Col::from_space(p0, p1, p2, 1.0, nullptr, nullptr, true);
+        Col ref = Col::from_space(p0, p1, p2, 1.0, nullptr, nullptr, false);
+        if (difference(c, out) > 2e-3 || difference(out, ref) > 1e-10) {
+            std::fprintf(stderr, "CieLabCylTorus roundtrip %.6g / fast %.6g at (%d,%d,%d)\n",
+                         difference(c, out), difference(out, ref), i, j, k);
+            return false;
+        }
+    }
+    // Hue periodic wrap across 0 / 4 (0° == 360°) and geodesic lerp across seam:
+    Col h_a = Col::from_space(0.1, 0.7, 3.9, 1.0, nullptr, nullptr, true);
+    Col h_b = Col::from_space(0.1, 0.7, 0.1, 1.0, nullptr, nullptr, true);
+    Col h_mid = Col::lerp(h_a, h_b, 0.5);
+    double hp0, hp1, hp2;
+    h_mid.to_space(hp0, hp1, hp2, true);
+    if (std::min(hp2, 4.0 - hp2) > 1e-9) {
+        std::fprintf(stderr, "CieLabCylTorus hue lerp across 0/4 seam failed: hp2=%.6g\n", hp2);
+        return false;
+    }
+    // Chroma mirror fold continuity at C=1 (0.98 and 1.02 produce identical RGB, distinct phase):
+    Col c_lo = Col::from_space(0.2, 0.98, 1.3, 1.0, nullptr, nullptr, true);
+    Col c_hi = Col::from_space(0.2, 1.02, 1.3, 1.0, nullptr, nullptr, true);
+    if (difference(c_lo, c_hi) > 1e-12) {
+        std::fprintf(stderr, "CieLabCylTorus chroma mirror continuity failed: %.6g\n", difference(c_lo, c_hi));
+        return false;
+    }
+    c_hi.to_space(hp0, hp1, hp2, true);
+    if (std::abs(hp1 - 1.02) > 1e-12) {
+        std::fprintf(stderr, "CieLabCylTorus chroma phase lost: %.6g\n", hp1);
+        return false;
+    }
+    std::puts("CIELAB Mirror Torus & Cylindrical Torus: roundtrip, continuity, phase & hue seam lerp passed");
+    return true;
+}
+
 static bool test_metrics() {
     Col::active_space = Col::RgbSphere;
     Col a(0.9, 0.25, 0.7), b(0.1, 0.72, 0.45);
@@ -237,5 +336,5 @@ static bool test_metrics() {
 }
 
 int main() {
-    return test_cielab() == 0 && test_cielab_sphere() && test_oklab() && test_oklab_wall() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
+    return test_cielab() == 0 && test_cielab_sphere() && test_cielab_torus() && test_oklab() && test_oklab_wall() && test_rgb() && test_rgb_wall() && test_metrics() ? 0 : 1;
 }

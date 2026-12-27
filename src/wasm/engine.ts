@@ -155,12 +155,6 @@ interface FemtonWasmModule {
   _femton_get_harmonic_laplace_inner(): number;
   _femton_set_harmonic_laplace_mask(mask: number): void;
   _femton_get_harmonic_laplace_mask(): number;
-  _femton_set_harmonic_laplace_weight(mode: number): void;
-  _femton_get_harmonic_laplace_weight(): number;
-  _femton_set_harmonic_weight_mode(mode: number): void;
-  _femton_get_harmonic_weight_mode(): number;
-  _femton_set_harmonic_contrast_mode(mode: number): void;
-  _femton_get_harmonic_contrast_mode(): number;
   _femton_set_harmonic_contrast_len(v: number): void;
   _femton_get_harmonic_contrast_len(): number;
   _femton_set_harmonic_contrast_len_mode(mode: number): void;
@@ -688,32 +682,6 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_laplace_mask() & 15;
   }
 
-  setHarmonicLaplaceWeight(mode: 0 | 1 | 2 | 3): void {
-    this.mod._femton_set_harmonic_laplace_weight(mode);
-  }
-
-  getHarmonicLaplaceWeight(): 0 | 1 | 2 | 3 {
-    const m = this.mod._femton_get_harmonic_laplace_weight();
-    return (m === 1 ? 1 : m === 2 ? 2 : m === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
-  }
-
-  setHarmonicWeightMode(mode: 0 | 1): void {
-    this.mod._femton_set_harmonic_weight_mode(mode);
-  }
-
-  getHarmonicWeightMode(): 0 | 1 {
-    return this.mod._femton_get_harmonic_weight_mode() === 1 ? 1 : 0;
-  }
-
-  setHarmonicContrastMode(mode: 0 | 1 | 2): void {
-    this.mod._femton_set_harmonic_contrast_mode(mode);
-  }
-
-  getHarmonicContrastMode(): 0 | 1 | 2 {
-    const m = this.mod._femton_get_harmonic_contrast_mode();
-    return (m === 1 ? 1 : m === 2 ? 2 : 0) as 0 | 1 | 2;
-  }
-
   setHarmonicContrastLen(v: number): void {
     this.mod._femton_set_harmonic_contrast_len(v);
   }
@@ -739,12 +707,12 @@ export class FemtonEngine {
     return this.mod._femton_get_harmonic_color() !== 0;
   }
 
-  setColorSpace(space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7): void {
+  setColorSpace(space: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9): void {
     this.mod._femton_set_color_space(space);
   }
 
-  getColorSpace(): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 {
-    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  getColorSpace(): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 {
+    return this.mod._femton_get_color_space() as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   }
 
   setColorMetric(metric: ColorMetric): void {

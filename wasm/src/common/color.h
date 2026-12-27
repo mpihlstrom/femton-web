@@ -31,7 +31,9 @@ struct Col : Vec3 {
         RgbWall = 4,
         OklabWall = 5,
         CieLabSphere = 6,
-        CieLabSphereRel = 7
+        CieLabSphereRel = 7,
+        CieLabTorus = 8,
+        CieLabCylTorus = 9
     };
 
     // Mixing includes contrast, interpolation, gamut projection and walk.
@@ -39,16 +41,25 @@ struct Col : Vec3 {
     enum ColorMetric { FollowMix, LabMetric, OklabMetric, OklabSphereMetric, RgbSphereMetric, RgbMetric, LabSphereMetric };
     static ColorSpace active_space;
     static ColorMetric color_metric;
+    static bool periodic() {
+        return active_space == CieLabTorus || active_space == CieLabCylTorus;
+    }
+    static uint8_t active_phase_id() {
+        return active_space == CieLabTorus ? 1 : (active_space == CieLabCylTorus ? 2 : 0);
+    }
     static ColorMetric mix_metric() {
         if (active_space == OklabSphere) return OklabSphereMetric;
         if (active_space == OklabWall) return OklabMetric;
         if (active_space == RgbSphere) return RgbSphereMetric;
         if (active_space == RgbWall) return RgbMetric;
         if (active_space == CieLabSphere || active_space == CieLabSphereRel) return LabSphereMetric;
-        return LabMetric; // Both CIELAB wall modes use the same coordinates.
+        return LabMetric; // CIELAB wall and torus modes use visible CIE76 ΔE.
     }
     static ColorMetric metric() { return color_metric == FollowMix ? mix_metric() : color_metric; }
-    static bool shared_coordinates() { return color_metric == FollowMix || color_metric == mix_metric(); }
+    static bool shared_coordinates() {
+        if (periodic()) return false;
+        return color_metric == FollowMix || color_metric == mix_metric();
+    }
     static double metric_scale() {
         auto m = metric();
         if (m == RgbMetric) return 100.0 / std::sqrt(3.0); // Black to white = 100.
@@ -58,6 +69,44 @@ struct Col : Vec3 {
     static bool spherical() {
         return active_space == OklabSphere || active_space == RgbSphere ||
                active_space == CieLabSphere || active_space == CieLabSphereRel;
+    }
+    static inline double wrap_interval(double x, double lo, double period) {
+        double t = std::fmod(x - lo, period);
+        if (t < 0.0) t += period;
+        return lo + t;
+    }
+    static inline double wrap_diff(double d, double period) {
+        double half = 0.5 * period;
+        double t = std::fmod(d + half, period);
+        if (t < 0.0) t += period;
+        return t - half;
+    }
+    static inline void space_diff(double a0, double a1, double a2,
+                                  double b0, double b1, double b2,
+                                  double& d0, double& d1, double& d2) {
+        d0 = b0 - a0;
+        d1 = b1 - a1;
+        d2 = b2 - a2;
+        if (active_space == CieLabTorus) {
+            d0 = wrap_diff(d0, 4.0);
+            d1 = wrap_diff(d1, 4.0);
+            d2 = wrap_diff(d2, 4.0);
+        } else if (active_space == CieLabCylTorus) {
+            d0 = wrap_diff(d0, 4.0);
+            d1 = wrap_diff(d1, 2.0);
+            d2 = wrap_diff(d2, 4.0);
+        }
+    }
+    static inline void space_wrap(double& c0, double& c1, double& c2) {
+        if (active_space == CieLabTorus) {
+            c0 = wrap_interval(c0, -2.0, 4.0);
+            c1 = wrap_interval(c1, -2.0, 4.0);
+            c2 = wrap_interval(c2, -2.0, 4.0);
+        } else if (active_space == CieLabCylTorus) {
+            c0 = wrap_interval(c0, -2.0, 4.0);
+            c1 = wrap_interval(c1, 0.0, 2.0);
+            c2 = wrap_interval(c2, 0.0, 4.0);
+        }
     }
 
     static const Col Red, Yellow, Green, Cyan, Blue, Magenta, Black, White, Orange, Gray;
@@ -71,6 +120,7 @@ struct Col : Vec3 {
 
     Col const& operator=(Col const& s) {
         r = s.r; g = s.g; b = s.b; a = s.a;
+        p0 = s.p0; p1 = s.p1; p2 = s.p2; phase_space = s.phase_space;
         return *this;
     }
 
@@ -111,6 +161,11 @@ struct Col : Vec3 {
     static void blend(Col &t, Col &s, double w, double f = 1.0);
     static double dist(Col const& f, Col const& s);
     static Col lerp(Col const& c0, Col const& c1, double t) {
+        if (periodic()) {
+            uint8_t pid = active_phase_id();
+            if (c0.phase_space == pid || c1.phase_space == pid)
+                return lerp_space(c0, c1, t, nullptr);
+        }
         double s = 1.0 - t;
         return Col(
             c0.r * s + c1.r * t,
@@ -123,5 +178,7 @@ struct Col : Vec3 {
     static Col random_a();
 
     double a;
+    double p0 = 0.0, p1 = 0.0, p2 = 0.0;
+    uint8_t phase_space = 0; // 0 = none, 1 = CieLabTorus, 2 = CieLabCylTorus
 };
 

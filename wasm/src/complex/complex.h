@@ -124,15 +124,12 @@ struct Complex {
     int line_blend_split;
     int line_blend_split_2;
     double harmonic_contrast;     // [-1, 1] negative = contrast push across e->line() (Contour ΔE)
-    double harmonic_contrast_len; // [0, 2]  sector interior-edge length scaling for Contour contrast (0 = off)
+    double harmonic_contrast_len; // [-10, 10] sector interior-edge length scaling for Contour contrast (0 = off)
     int harmonic_contrast_len_mode; // 0 = Linear (per sector), 1 = Linear (sym), 2 = Power (per sector), 3 = Power (sym)
-    double harmonic_star_weld;// [0, 1]  angle/area-weighted convex smoothing across !e->line() star wedges
-    double harmonic_laplace;       // [0, 1]  1-ring Laplace diffusion (along contour & free nodes)
-    double harmonic_laplace_inner; // [0, 1]  inner -> contour Laplace diffusion along !e->line() support edges
+    double harmonic_star_weld;// [0, 1]  area-weighted convex smoothing across !e->line() star wedges
+    double harmonic_laplace;       // [0, 1]  1-ring Area Laplace diffusion (along contour & free nodes)
+    double harmonic_laplace_inner; // [0, 1]  inner -> contour Area Laplace diffusion along !e->line() support edges
     int harmonic_laplace_mask;     // bitmask: 1=along contour, 4=free nodes, 8=contrast sectors (default 5)
-    int harmonic_laplace_weight; // 0 = Mean Value (Floater), 1 = Cotangent (2D), 2 = Beltrami 5D, 3 = Area
-    int harmonic_weight_mode; // 0 = Angle, 1 = Area
-    int harmonic_contrast_mode; // 0 = Sector (uniform), 1 = cos(Δφ) (90° cutoff), 2 = cos(Δφ/2) (180° cutoff)
     SphereWalk sphere_walk;
     TipMode tip_mode;
     int automata_line_pred; // 0 = directed line(), 1 = quasi_line, 2 = full_line

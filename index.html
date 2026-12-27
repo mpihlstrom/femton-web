@@ -340,6 +340,8 @@
                 <option value="7">CIELAB Sphere (/R)</option>
                 <option value="0">CIELAB (wall, /50)</option>
                 <option value="2">CIELAB (wall, /R)</option>
+                <option value="8">CIELAB Mirror Torus</option>
+                <option value="9">CIELAB Cylindrical Torus</option>
               </select>
             </label>
             <label class="select-row" title="Distances for contours, merging, brush comparisons and color geometry. CIELAB uses CIE76. Oklab uses 100 times the native distance. Sphere distances use 50 per unit radius. RGB measures the cube diagonal as 100. Thresholds may need adjustment.">
@@ -366,15 +368,7 @@
               <label title="Apply Harmonic star color mixing (Contour contrast + Star weld + Interior Laplace) on every automata step in both Boids and BFS (when Triangulation -> color mix is enabled)"><input id="cb-harmonic-color" type="checkbox" checked /> harmonic mix</label>
             </div>
             <div id="color-rule-harmonic" class="panel-body">
-              <label class="select-row" title="How Contour contrast is distributed across each !line star sector: Sector (uniform Star-weighted sector mean, cancels on 1-line tips), cos(Δφ) (0 at 90°), or cos(Δφ/2) (0 at 180°)">
-                <span>Contrast mode</span>
-                <select id="select-harm-contrast-mode">
-                  <option value="0" selected>Sector</option>
-                  <option value="1">cos(Δφ)</option>
-                  <option value="2">cos(Δφ/2)</option>
-                </select>
-              </label>
-              <label class="slider-row" title="Contrast push across e->line() (Contour ΔE) contours [-1, 1] on a signed exponential scale (distributed per Contrast mode)">
+              <label class="slider-row" title="Contrast push across e->line() (Contour ΔE) contours [-1, 1] on a signed exponential scale">
                 <span>Contour contrast <strong id="val-harm-contrast">-0.050</strong></span>
                 <input id="slider-harm-contrast" type="range" min="-1000" max="1000" step="1" value="-675" />
               </label>
@@ -391,11 +385,11 @@
                   <option value="3">Power (sym)</option>
                 </select>
               </label>
-              <label class="slider-row" title="Convex angle- or area-weighted smoothing across !e->line() star wedges around each node [0, 1] (unconditionally stable, eliminates feathery fans)">
+              <label class="slider-row" title="Convex area-weighted smoothing across !e->line() star wedges around each node [0, 1] (unconditionally stable, eliminates feathery fans)">
                 <span>Star weld <strong id="val-harm-weld">0.200</strong></span>
                 <input id="slider-harm-weld" type="range" min="0" max="1000" step="5" value="200" />
               </label>
-              <label class="slider-row" title="Strictly 1-ring Laplace diffusion for along contour &amp; free nodes [0, 1]">
+              <label class="slider-row" title="Strictly 1-ring Area Laplace diffusion for along contour &amp; free nodes [0, 1]">
                 <span>Interior Laplace <strong id="val-harm-laplace">0.150</strong></span>
                 <input id="slider-harm-laplace" type="range" min="0" max="1000" step="5" value="150" />
               </label>
@@ -403,29 +397,13 @@
                 <label title="Contour nodes diffuse along their e->line() contour banks (never crossing contours)"><input id="cb-harm-lap-along" type="checkbox" checked /> along contour</label>
                 <label title="Free-floating nodes (0 e->line() edges) diffuse toward their 1-ring star neighbors"><input id="cb-harm-lap-free" type="checkbox" checked /> free nodes</label>
               </div>
-              <label class="slider-row" title="Inner &rarr; contour Laplace diffusion along !e->line() support edges [0, 1] (pulls contour nodes toward interior neighbors)">
+              <label class="slider-row" title="Inner &rarr; contour Area Laplace diffusion along !e->line() support edges [0, 1] (pulls contour nodes toward interior neighbors)">
                 <span>Inner &rarr; contour <strong id="val-harm-lap-inner">0.000</strong></span>
                 <input id="slider-harm-lap-inner" type="range" min="0" max="1000" step="1" value="0" />
               </label>
               <div class="check-grid">
                 <label title="Contrast sectors mode: Inner &rarr; contour pulls toward the area-weighted mean of all OTHER color sectors at the opposite node e->j->n (skipping opposite nodes with no e->line())"><input id="cb-harm-lap-contrast" type="checkbox" /> contrast sectors</label>
               </div>
-              <label class="select-row" title="Neighbor weighting for Interior Laplace: Mean Value (Floater, strictly positive &amp; exact linear precision on non-Delaunay stars), Cotangent (2D Meyer et al.), Beltrami 5D (Desbrun et al. 2000 surface-area minimization using Color z-scale), or Area">
-                <span>Laplace weight</span>
-                <select id="select-harm-lap-weight">
-                  <option value="0" selected>Mean Value</option>
-                  <option value="1">Cotangent</option>
-                  <option value="2">Beltrami 5D</option>
-                  <option value="3">Area</option>
-                </select>
-              </label>
-              <label class="select-row" title="Geometric wedge weight for Contour contrast sector means &amp; Star weld: Angle (corner angle θ) or Area (triangle area)">
-                <span>Star weight</span>
-                <select id="select-harm-weight">
-                  <option value="0" selected>Angle</option>
-                  <option value="1">Area</option>
-                </select>
-              </label>
             </div>
           </div>
         </details>

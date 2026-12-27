@@ -820,8 +820,142 @@ Col Col::from_oklab_sphere(double x, double y, double z, double alpha, SphereWal
     return from_sphere(x, y, z, alpha, walk, guide, fast_gamut, false);
 }
 
+// Triangle-wave mirror folds for continuous periodic CIELAB torus mappings:
+// fold4: period 4, identity on [-1, 1], continuous across +-1 and +-2.
+// fold2: period 2, identity on [0, 1], continuous across 0 and 1.
+static inline double fold4(double p) {
+    p = Col::wrap_interval(p, -2.0, 4.0);
+    if (p > 1.0) return 2.0 - p;
+    if (p < -1.0) return -2.0 - p;
+    return p;
+}
+
+static inline double fold2(double p) {
+    p = Col::wrap_interval(p, 0.0, 2.0);
+    return (p > 1.0) ? (2.0 - p) : p;
+}
+
+// CIELAB Mirror 3-Torus: phase (p0, p1, p2) in [-2, 2)^3 (period 4 on all 3 axes)
+// folded via triangle wave onto [-1, 1]^3 and radially mapped onto the exact CIELAB sRGB gamut.
+static void to_cielab_torus(Col const& col, double& p0, double& p1, double& p2, bool fast) {
+    if (col.phase_space == 1) {
+        p0 = col.p0; p1 = col.p1; p2 = col.p2;
+        return;
+    }
+    double ux, uy, uz;
+    cielab_sphere(col, ux, uy, uz, fast);
+    double r = std::sqrt(ux * ux + uy * uy + uz * uz);
+    double m = std::max({std::fabs(ux), std::fabs(uy), std::fabs(uz)});
+    if (m < 1e-12) {
+        p0 = p1 = p2 = 0.0;
+        return;
+    }
+    double s = r / m;
+    p0 = std::clamp(ux * s, -1.0, 1.0);
+    p1 = std::clamp(uy * s, -1.0, 1.0);
+    p2 = std::clamp(uz * s, -1.0, 1.0);
+}
+
+static Col from_cielab_torus(double p0, double p1, double p2, double alpha, bool fast) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    p0 = Col::wrap_interval(p0, -2.0, 4.0);
+    p1 = Col::wrap_interval(p1, -2.0, 4.0);
+    p2 = Col::wrap_interval(p2, -2.0, 4.0);
+    double x = fold4(p0);
+    double y = fold4(p1);
+    double z = fold4(p2);
+    double r_cube = std::max({std::fabs(x), std::fabs(y), std::fabs(z)});
+    double len = std::sqrt(x * x + y * y + z * z);
+    Col out;
+    if (len < 1e-12 || r_cube < 1e-12) {
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        out = Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    } else {
+        double inv = 1.0 / len;
+        double dx = x * inv, dy = y * inv, dz = z * inv;
+        double R = lab_gamut_radius(dx, dy, dz, fast);
+        double rad = r_cube * R;
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER + rad * dx, rad * dy, rad * dz, rl, gl, bl);
+        out = Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+    out.p0 = p0;
+    out.p1 = p1;
+    out.p2 = p2;
+    out.phase_space = 1;
+    return out;
+}
+
+// CIELAB Cylindrical Torus:
+//   p0 in [-2, 2) (period 4) -> mirror-folded lightness L_norm in [-1, 1]
+//   p1 in [0, 2)  (period 2) -> mirror-folded chroma C_norm in [0, 1]
+//   p2 in [0, 4)  (period 4) -> free hue angle h = p2 * (pi / 2) in [0, 2*pi)
+// Radially maps (L_norm, C_norm, h) onto the exact CIELAB sRGB gamut with zero clipping.
+static void to_cielab_cyl_torus(Col const& col, double& p0, double& p1, double& p2, bool fast) {
+    if (col.phase_space == 2) {
+        p0 = col.p0; p1 = col.p1; p2 = col.p2;
+        return;
+    }
+    double ux, uy, uz;
+    cielab_sphere(col, ux, uy, uz, fast);
+    double uL = ux;
+    double uC = std::sqrt(uy * uy + uz * uz);
+    double rho = std::sqrt(uL * uL + uC * uC);
+    double m = std::max(std::fabs(uL), uC);
+    if (m < 1e-12) {
+        p0 = p1 = p2 = 0.0;
+        return;
+    }
+    double s = rho / m;
+    p0 = std::clamp(uL * s, -1.0, 1.0);
+    p1 = std::clamp(uC * s, 0.0, 1.0);
+    double h = (uC > 1e-12) ? std::atan2(uz, uy) : 0.0;
+    if (h < 0.0) h += 2.0 * M_PI;
+    p2 = Col::wrap_interval(h * (2.0 / M_PI), 0.0, 4.0);
+}
+
+static Col from_cielab_cyl_torus(double p0, double p1, double p2, double alpha, bool fast) {
+    double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    p0 = Col::wrap_interval(p0, -2.0, 4.0);
+    p1 = Col::wrap_interval(p1, 0.0, 2.0);
+    p2 = Col::wrap_interval(p2, 0.0, 4.0);
+    double L_norm = fold4(p0);
+    double C_norm = fold2(p1);
+    double h = p2 * (0.5 * M_PI);
+    double rho = std::max(std::fabs(L_norm), C_norm);
+    double len = std::sqrt(L_norm * L_norm + C_norm * C_norm);
+    Col out;
+    if (len < 1e-12 || rho < 1e-12) {
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER, 0.0, 0.0, rl, gl, bl);
+        out = Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    } else {
+        double inv = 1.0 / len;
+        double dL = L_norm * inv;
+        double dC = C_norm * inv;
+        double dx = dL;
+        double dy = dC * std::cos(h);
+        double dz = dC * std::sin(h);
+        double R = lab_gamut_radius(dx, dy, dz, fast);
+        double rad = rho * R;
+        double rl, gl, bl;
+        lab_to_linear_rgb(LAB_L_CENTER + rad * dx, rad * dy, rad * dz, rl, gl, bl);
+        out = Col(linear_to_srgb(rl), linear_to_srgb(gl), linear_to_srgb(bl), ca);
+    }
+    out.p0 = p0;
+    out.p1 = p1;
+    out.p2 = p2;
+    out.phase_space = 2;
+    return out;
+}
+
 void Col::to_space(double& c0, double& c1, double& c2, bool fast_gamut) const {
-    if (active_space == OklabSphere) {
+    if (active_space == CieLabTorus) {
+        to_cielab_torus(*this, c0, c1, c2, fast_gamut);
+    } else if (active_space == CieLabCylTorus) {
+        to_cielab_cyl_torus(*this, c0, c1, c2, fast_gamut);
+    } else if (active_space == OklabSphere) {
         to_oklab_sphere(c0, c1, c2, fast_gamut);
     } else if (active_space == CieLabSphere || active_space == CieLabSphereRel) {
         cielab_sphere(*this, c0, c1, c2, fast_gamut);
@@ -870,6 +1004,12 @@ void Col::to_metric(double& x, double& y, double& z, bool fast_gamut) const {
 }
 
 Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* walk, SphereWalkGuide const* guide, bool fast_gamut) {
+    if (active_space == CieLabTorus) {
+        return from_cielab_torus(c0, c1, c2, alpha, fast_gamut);
+    }
+    if (active_space == CieLabCylTorus) {
+        return from_cielab_cyl_torus(c0, c1, c2, alpha, fast_gamut);
+    }
     if (active_space == CieLabSphere || active_space == CieLabSphereRel) {
         return from_cielab_sphere(c0, c1, c2, alpha, walk, guide, fast_gamut, active_space == CieLabSphereRel);
     }
@@ -894,6 +1034,14 @@ Col Col::from_space(double c0, double c1, double c2, double alpha, SphereWalk* w
 }
 
 bool Col::try_from_space_in_gamut(double c0, double c1, double c2, double alpha, Col& out, bool fast_gamut) {
+    if (active_space == CieLabTorus) {
+        out = from_cielab_torus(c0, c1, c2, alpha, fast_gamut);
+        return true;
+    }
+    if (active_space == CieLabCylTorus) {
+        out = from_cielab_cyl_torus(c0, c1, c2, alpha, fast_gamut);
+        return true;
+    }
     double ca = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
     if (active_space == RgbWall) {
         if (c0 < 0.0 || c0 > 1.0 || c1 < 0.0 || c1 > 1.0 || c2 < 0.0 || c2 > 1.0) return false;
@@ -924,6 +1072,7 @@ bool Col::try_from_space_in_gamut(double c0, double c1, double c2, double alpha,
 }
 
 bool Col::space_out_of_gamut(double c0, double c1, double c2) {
+    if (periodic()) return false;
     if (active_space == RgbWall)
         return c0 < 0 || c0 > 1 || c1 < 0 || c1 > 1 || c2 < 0 || c2 > 1;
     if (spherical()) {
@@ -943,8 +1092,19 @@ Col Col::lerp_space(Col const& c0, Col const& c1, double t, SphereWalk* walk) {
     double a0, a1, a2, b0, b1, b2;
     c0.to_space(a0, a1, a2);
     c1.to_space(b0, b1, b2);
-    double s = 1.0 - t;
     double ta = (t < 0.0) ? 0.0 : (t > 1.0 ? 1.0 : t);
+    if (periodic()) {
+        double d0, d1, d2;
+        space_diff(a0, a1, a2, b0, b1, b2, d0, d1, d2);
+        return from_space(
+            a0 + d0 * t,
+            a1 + d1 * t,
+            a2 + d2 * t,
+            c0.a * (1.0 - ta) + c1.a * ta,
+            walk
+        );
+    }
+    double s = 1.0 - t;
     return from_space(
         a0 * s + b0 * t,
         a1 * s + b1 * t,

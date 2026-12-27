@@ -39,9 +39,6 @@ import {
   frameAspectRatio,
   gammaToBrushStrength,
   harmonicContrastLenModeToString,
-  harmonicContrastModeToString,
-  harmonicLaplaceWeightToString,
-  harmonicWeightToString,
   invBlendLen,
   invBoidsSpeed,
   invColorThreshold,
@@ -69,9 +66,6 @@ import {
   parseDelaunayMode,
   parseFrameAspect,
   parseHarmonicContrastLenMode,
-  parseHarmonicContrastMode,
-  parseHarmonicLaplaceWeight,
-  parseHarmonicWeight,
   parseLinePred,
   parseLogPolarFit,
   parseMeshMode,
@@ -226,9 +220,6 @@ async function boot() {
   const sliderHarmLapInner = document.getElementById('slider-harm-lap-inner') as HTMLInputElement;
   const valHarmLapInner = document.getElementById('val-harm-lap-inner') as HTMLElement;
   const cbHarmLapContrast = document.getElementById('cb-harm-lap-contrast') as HTMLInputElement;
-  const selectHarmLapWeight = document.getElementById('select-harm-lap-weight') as HTMLSelectElement;
-  const selectHarmWeight = document.getElementById('select-harm-weight') as HTMLSelectElement;
-  const selectHarmContrastMode = document.getElementById('select-harm-contrast-mode') as HTMLSelectElement;
   const lblAutoV3_1 = document.getElementById('lbl-auto-v3-1') as HTMLElement;
   const lblAutoV3_2 = document.getElementById('lbl-auto-v3-2') as HTMLElement;
   const lblAutoV3_3 = document.getElementById('lbl-auto-v3-3') as HTMLElement;
@@ -1350,7 +1341,7 @@ async function boot() {
 
   const syncColorSpace = (redraw: boolean) => {
     const raw = Number(selectColorSpace.value);
-    const sp = raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 || raw === 7 ? raw : 0;
+    const sp = raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 || raw === 7 || raw === 8 || raw === 9 ? raw : 0;
     engine.setColorSpace(sp);
     if (redraw) markDirty(true);
   };
@@ -1513,29 +1504,6 @@ async function boot() {
   cbHarmLapFree?.addEventListener('change', syncHarmLaplaceMask);
   cbHarmLapContrast?.addEventListener('change', syncHarmLaplaceMask);
   syncHarmLaplaceMask();
-
-  const syncHarmLapWeight = () => {
-    const raw = Number(selectHarmLapWeight.value);
-    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : raw === 3 ? 3 : 0) as 0 | 1 | 2 | 3;
-    engine.setHarmonicLaplaceWeight(mode);
-  };
-  selectHarmLapWeight.addEventListener('change', syncHarmLapWeight);
-  syncHarmLapWeight();
-
-  const syncHarmWeight = () => {
-    const mode = (Number(selectHarmWeight.value) === 1 ? 1 : 0) as 0 | 1;
-    engine.setHarmonicWeightMode(mode);
-  };
-  selectHarmWeight.addEventListener('change', syncHarmWeight);
-  syncHarmWeight();
-
-  const syncHarmContrastMode = () => {
-    const raw = Number(selectHarmContrastMode.value);
-    const mode = (raw === 1 ? 1 : raw === 2 ? 2 : 0) as 0 | 1 | 2;
-    engine.setHarmonicContrastMode(mode);
-  };
-  selectHarmContrastMode.addEventListener('change', syncHarmContrastMode);
-  syncHarmContrastMode();
 
   const syncHarmContrastLen = () => {
     const v = Number(sliderHarmContrastLen.value) / 1000.0;
@@ -2509,10 +2477,7 @@ async function boot() {
         harmonic_laplace_inner: roundNum(engine.getHarmonicLaplaceInner(), 4),
         harmonic_laplace_contrast: (engine.getHarmonicLaplaceMask() & 8) !== 0,
         harmonic_laplace_free: (engine.getHarmonicLaplaceMask() & 4) !== 0,
-        harmonic_laplace_weight: harmonicLaplaceWeightToString(engine.getHarmonicLaplaceWeight()),
         harmonic_color: engine.getHarmonicColor(),
-        harmonic_weight: harmonicWeightToString(engine.getHarmonicWeightMode()),
-        harmonic_contrast_mode: harmonicContrastModeToString(engine.getHarmonicContrastMode()),
         harmonic_contrast_len: roundNum(engine.getHarmonicContrastLen(), 4),
         harmonic_contrast_len_mode: harmonicContrastLenModeToString(engine.getHarmonicContrastLenMode()),
         process: {
@@ -2856,24 +2821,9 @@ async function boot() {
         if (typeof t.harmonic_laplace_contrast === 'boolean') cbHarmLapContrast.checked = t.harmonic_laplace_contrast;
         syncHarmLaplaceMask();
       }
-      const hlw = parseHarmonicLaplaceWeight(t.harmonic_laplace_weight);
-      if (hlw !== undefined) {
-        selectHarmLapWeight.value = String(hlw);
-        engine.setHarmonicLaplaceWeight(hlw);
-      }
-      const hw = parseHarmonicWeight(t.harmonic_weight);
-      if (hw !== undefined) {
-        selectHarmWeight.value = String(hw);
-        engine.setHarmonicWeightMode(hw);
-      }
       if (typeof t.harmonic_color === 'boolean') {
         cbHarmonicColor.checked = t.harmonic_color;
         syncHarmonicColor();
-      }
-      const hcm = parseHarmonicContrastMode(t.harmonic_contrast_mode);
-      if (hcm !== undefined) {
-        selectHarmContrastMode.value = String(hcm);
-        engine.setHarmonicContrastMode(hcm);
       }
       if (typeof t.harmonic_contrast_len === 'number' && Number.isFinite(t.harmonic_contrast_len)) {
         const v = Math.max(-2, Math.min(2, t.harmonic_contrast_len));
