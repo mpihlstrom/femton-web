@@ -1141,7 +1141,7 @@ bool Complex::redelaunay_tri(Edge* e, int depth) {
         return false;
 
     if (torus_mode && !can_flip_torus(e)) return false;
-    if (delaunay_mode == 1 && !quad_is_planar(e)) return false;
+    if (delaunay_mode == 1 && constrained(e)) return false;
 
     Core::dflip(e, true, 1.0);
     ++last_delaunay_flips;
@@ -3924,7 +3924,12 @@ bool Complex::jt_inside_circumcircle(Edge* e) {
 }
 
 bool Complex::constrained(Edge* e) {
-    return !quad_is_planar(e);
+    // A diagonal swap removes both half-edges. Either line flag protects it.
+    if (!e || !e->j || e->quasi_line() || !quad_is_planar(e)) return true;
+    // Earlier flips in this sweep can create contours before weights refresh.
+    // Only recheck when the planarity thresholds don't already exclude them.
+    return (color_dist_th < merge_color_dist_th ||
+            (line_normal && refract_cos_thresh > merge_cos_thresh)) && contour_edge(e);
 }
 
 bool Complex::flip_delaunay(Edge* e, bool constrained) {
@@ -3959,7 +3964,6 @@ void Complex::delaunify_bounded(bool constrained) {
     // until either incident triangle changes. A blocked torus diagonal
     // remains dirty because a distant flip may unblock it.
     for (auto t : ts) t->a.delaunay_dirty = t->b.delaunay_dirty = t->c.delaunay_dirty = true;
-    const bool check_contours = constrained && torus_mode && !line_normal;
     // Bound the tail on difficult meshes. Any unfinished work is
     // reconsidered from scratch after the next automata step.
     for (int pass = 0; pass < 8; ++pass) {
@@ -3968,10 +3972,7 @@ void Complex::delaunify_bounded(bool constrained) {
             for (Edge* e : {&t->a, &t->b, &t->c}) {
                 if (!e->delaunay_dirty || !e->j) continue;
                 Edge* j = e->j;
-                // A fresh jump above Merge ΔE already fails quad_is_planar.
-                if (check_contours &&
-                    ((e->w > merge_color_dist_th + 1e-9 && !e->n->contours_dirty) ||
-                     (j->w > merge_color_dist_th + 1e-9 && !j->n->contours_dirty))) {
+                if (constrained && e->quasi_line()) {
                     e->delaunay_dirty = j->delaunay_dirty = false;
                 } else if (flip_delaunay(e, constrained)) {
                     flipped = true;
