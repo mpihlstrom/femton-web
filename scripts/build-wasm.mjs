@@ -31,6 +31,7 @@ const relSources = [
   'complex/edge.cpp',
   'complex/equations.cpp',
   'complex/image_mesh.cpp',
+  'complex/image_fit.cpp',
   'complex/moveconcur.cpp',
   'complex/moveconsec.cpp',
   'complex/node.cpp',

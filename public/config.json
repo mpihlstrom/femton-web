@@ -81,7 +81,7 @@
     "line_normal": false,
     "norm_split": false,
     "refract_cos": 0.970077,
-    "min_edge_q": 0.6725,
+    "min_edge_q": 0.9119,
     "mix_q": 13.1291,
     "mix_guard": "none",
     "automata_ngh": 2,
@@ -129,7 +129,7 @@
     "log_polar_rings": 1,
     "log_polar_twist": 0,
     "log_polar_fit": "radial",
-    "log_polar_fit_pow": 1,
+    "log_polar_fit_pow": 1.5,
     "log_polar_octaves": 4,
     "log_polar_cols": 40,
     "nodes": false,
@@ -140,6 +140,8 @@
   },
   "image_import": {
     "max_dim": 256,
-    "mesh_mode": "pixel_centers"
+    "mesh_mode": "pixel_centers",
+    "fit_cell": 8,
+    "fit_steps": 16
   }
 }

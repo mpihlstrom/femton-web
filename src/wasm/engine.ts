@@ -271,6 +271,14 @@ interface FemtonWasmModule {
   _femton_get_contour_seg_count(): number;
   _femton_get_stats(outPtr: number): void;
 
+  _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number, alignPixels: number, areaWeight: number): number;
+  _femton_fit_adapt(mode: number, target: number, threshold: number, batch: number, relax: number, tolerance: number): number;
+  _femton_fit_edits(ptr: number): void;
+  _femton_fit_peak(): number;
+  _femton_fit_rmse(): number;
+  _femton_fit_finish(): void;
+  _femton_fit_render(rgba: number, xy: number): void;
+  _femton_fit_step(): number;
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
   _femton_load_qua(ptr: number, len: number): number;
   _femton_export_qua(): number;
@@ -294,6 +302,16 @@ export const SURFACE_VERTEX_STRIDE = 72;
 export const EDGE_VERTEX_STRIDE = 96;
 export const CONTOUR_SEG_STRIDE = 36;
 
+export async function loadFemtonModule(baseUrl: string): Promise<FemtonWasmModule> {
+  const bust = import.meta.env.DEV ? `?t=${Date.now()}` : '';
+  const jsUrl = new URL(`femton.js${bust}`, baseUrl).href;
+  const factoryMod = await import(/* @vite-ignore */ jsUrl);
+  const createFemtonModule = factoryMod.default as (opts?: Record<string, unknown>) => Promise<FemtonWasmModule>;
+  return createFemtonModule({
+    locateFile: (path: string) => new URL(`${path}${bust}`, baseUrl).href,
+  });
+}
+
 export class FemtonEngine {
   private mod: FemtonWasmModule;
   private scratchPtr: number;
@@ -304,15 +322,8 @@ export class FemtonEngine {
     mod._femton_init();
   }
 
-  static async create(): Promise<FemtonEngine> {
-    const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
-    const bust = import.meta.env.DEV ? `?t=${Date.now()}` : '';
-    const jsUrl = new URL(`femton.js${bust}`, baseUrl).href;
-    const factoryMod = await import(/* @vite-ignore */ jsUrl);
-    const createFemtonModule = factoryMod.default as (opts?: Record<string, unknown>) => Promise<FemtonWasmModule>;
-    const mod = await createFemtonModule({
-      locateFile: (path: string) => new URL(`${path}${bust}`, baseUrl).href,
-    });
+  static async create(baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href): Promise<FemtonEngine> {
+    const mod = await loadFemtonModule(baseUrl);
     return new FemtonEngine(mod);
   }
 
@@ -1138,6 +1149,30 @@ export class FemtonEngine {
     const u = this.mod.HEAPU32;
     const off = this.scratchPtr >> 2;
     return { nodes: u[off + 0], trigons: u[off + 1] };
+  }
+
+  // Replaces this instance's mesh. Run only on a fresh worker engine.
+  fitImage(rgba: Uint8Array, w: number, h: number, cell: number, steps: number,
+           progress: (step: number, triangles: number) => void): Uint8Array {
+    if (rgba.length !== 4 * w * h) throw new Error('Invalid image dimensions');
+    const ptr = this.mod._malloc(rgba.length);
+    let triangles: number;
+    try {
+      this.mod.HEAPU8.set(rgba, ptr);
+      triangles = this.mod._femton_fit_begin(ptr, w, h, cell, steps, 0, 0);
+    } finally {
+      this.mod._free(ptr);
+    }
+    if (!triangles) throw new Error('Could not build the initial grid');
+    progress(0, triangles);
+    for (let i = 1; i <= steps; i++) {
+      const loss = this.mod._femton_fit_step();
+      if (!Number.isFinite(loss) || loss < -1e-5) throw new Error('Invalid fit');
+      progress(i, triangles);
+    }
+    const bytes = this.exportQua();
+    if (!bytes) throw new Error('Could not export fitted mesh');
+    return bytes;
   }
 
   loadImage(rgba: Uint8Array, w: number, h: number, mode: 0 | 1 = 0): boolean {

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Mesh Studio · Femton</title>
+  <link rel="stylesheet" href="./src/fit/studio.css">
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 34 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 28 13 3l18 5-6 21L2 28 19 16 13 3m6 13 12-8m-12 8 6 13Z"/>
+      <path d="M2 28 13 3l6 13Z" fill="currentColor"/>
+    </svg>
+    <a href="./">Femton</a><span>/</span><h1>Mesh Studio</h1>
+    <div class="actions">
+      <button id="png" disabled>Save PNG</button>
+      <button id="zip" hidden>Frames .zip</button>
+      <button id="qua" disabled>Save .qua ↓</button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <form id="settings">
+        <fieldset id="controls">
+          <section>
+            <h2>Source image</h2>
+            <input id="file" type="file" accept="image/*" hidden>
+            <button type="button" id="open"><span id="filename">Open image</span><b>Browse…</b></button>
+            <div class="pair">
+              <label>Width <input id="width" type="number" min="1" max="4096" required></label>
+              <label>Height <input id="height" type="number" min="1" max="4096" required></label>
+            </div>
+            <div class="row"><label><input id="lock" type="checkbox" checked> Lock aspect ratio</label>
+              <button type="button" id="reset">Original</button></div>
+          </section>
+          <section>
+            <h2>Initial grid</h2>
+            <label class="row">Cell size (px)<input id="cell" type="number" min="1" max="256" value="8" required></label>
+            <p id="estimate"></p>
+          </section>
+          <section>
+            <h2>Optimization</h2>
+            <select id="mode" aria-label="Optimization mode">
+              <option value="target">Target node count</option>
+              <option value="adaptive">Refine &amp; decimate</option>
+              <option value="refine">Refine to error limit</option>
+              <option value="decimate">Decimate within tolerance</option>
+              <option value="fixed">Redistribute nodes</option>
+            </select>
+            <label class="row" id="target-row">Target nodes<input id="target" type="number" min="4" max="320000" value="9600" required></label>
+            <div id="weight-row" hidden>
+              <label class="row" for="area-weight">Area weighting <output id="alpha" for="area-weight">1.00</output></label>
+              <input id="area-weight" type="range" min="0" max="1" step="0.01" value="1" aria-describedby="weight-hint">
+              <p id="weight-hint">0 uses local RMSE. 1 gives full weight to area.</p>
+            </div>
+            <label class="row" id="threshold-row" hidden><span id="error-label">Max local RMSE</span><input id="threshold" type="number" min="0" step="any" value="20" required></label>
+            <label class="row" id="tolerance-row" hidden>Collapse tolerance<input id="tolerance" type="number" min="0" step="any" value="12" required></label>
+            <p id="hint"></p>
+            <label class="row">Max iterations<input id="steps" type="number" min="0" max="2000" value="48" required></label>
+            <label class="row" title="Maximum nodes added, removed or replaced per iteration">Edits per iteration<input id="batch" type="number" min="1" max="320000" placeholder="Auto"></label>
+            <label id="relax-row"><input id="relax" type="checkbox" checked> Optimize positions and diagonals</label>
+          </section>
+          <section>
+            <h2>PNG sequence</h2>
+            <select id="record" aria-label="Save PNG sequence">
+              <option value="disk">Write to data/frames</option>
+              <option value="zip">Download as ZIP</option>
+              <option value="off">Preview only</option>
+            </select>
+            <label id="wire-row"><input id="wire" type="checkbox"> Include mesh in frames</label>
+          </section>
+        </fieldset>
+        <div id="runbar">
+          <button id="start" class="primary" disabled>▶ &nbsp; Start fit</button>
+          <button id="pause" type="button" hidden>Pause</button>
+          <button id="next" type="button" hidden>Step</button>
+          <button id="finish" type="button" hidden>Finish</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+    </aside>
+    <article>
+      <div class="tools">
+        <div class="tabs">
+          <button id="result" aria-pressed="true">Fit</button>
+          <button id="original" aria-pressed="false">Source</button>
+        </div>
+        <label><input id="overlay" type="checkbox"> Mesh</label>
+        <span id="resolution"></span>
+      </div>
+      <div id="stage">
+        <div id="picture"><canvas id="view"></canvas><canvas id="lines"></canvas></div>
+      </div>
+      <div class="readout">
+        <div class="row"><strong id="status" role="status">Loading image…</strong><span id="counter"></span></div>
+        <progress id="progress" value="0" max="1"></progress>
+        <dl>
+          <div><dt>Nodes</dt><dd id="nodes">—</dd></div>
+          <div><dt>Triangles</dt><dd id="faces">—</dd></div>
+          <div><dt>Image RMSE</dt><dd id="rmse">—</dd></div>
+          <div><dt id="peak-label">Max local error</dt><dd id="peak">—</dd></div>
+        </dl>
+        <p id="edits"></p>
+        <p id="metric">Local error is measured per triangle before color rounding.</p>
+        <p id="path"></p>
+      </div>
+    </article>
+  </main>
+  <script type="module" src="./src/fit/studio.ts"></script>
+</body>
+</html>

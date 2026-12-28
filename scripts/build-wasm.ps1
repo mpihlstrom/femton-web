@@ -27,7 +27,7 @@ $sources = @(
     "complex/image_mesh.cpp",
     "complex/moveconcur.cpp",
     "complex/moveconsec.cpp",
-    "complex/movekinetic.cpp",
+    "complex/image_fit.cpp",
     "complex/node.cpp",
     "complex/trigon.cpp",
     "camera.cpp",

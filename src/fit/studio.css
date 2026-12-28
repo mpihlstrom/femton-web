@@ -1,0 +1,87 @@
+:root {
+  color-scheme: dark;
+  --bg: #101213;
+  --panel: #191c1e;
+  --line: #323739;
+  --muted: #a4afb2;
+  --accent: #c4f479;
+  color: #f0f3f4;
+  font: 14px/1.45 system-ui, sans-serif;
+  background: var(--bg);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p, dl, dd, fieldset { margin: 0 }
+header, .actions, .row, .pair, .tools, .tabs, label, #runbar, #open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header { height: 66px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--panel) }
+header svg, #path, #open b { color: var(--accent) }
+header a, p, dt, #counter, #resolution, header span { color: var(--muted); text-decoration: none }
+header a:hover { color: white }
+h1 { font-size: 17px; font-weight: 600; letter-spacing: -.03em }
+.actions, #resolution { margin-left: auto }
+main { display: grid; grid-template-columns: 308px 1fr; height: calc(100dvh - 66px) }
+aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto }
+form { min-height: 100%; display: flex; flex-direction: column }
+fieldset { border: 0; padding: 0; min-width: 0; flex: 1 }
+fieldset:disabled { opacity: .7 }
+section { padding: 16px 21px; display: grid; gap: 10px; border-bottom: 1px solid var(--line) }
+h2 { text-transform: uppercase; letter-spacing: .13em; font-weight: 650; color: var(--muted); font-size: 11px }
+.row, #open { justify-content: space-between }
+label, input, select, button { font: inherit; font-size: 13px }
+input, progress { accent-color: var(--accent); margin: 0 }
+button, select, input[type=number] {
+  border-radius: 6px; border: 1px solid #3c4345; background: #232729;
+  padding: 7px 10px; color: inherit; font-variant-numeric: tabular-nums; min-width: 0;
+}
+button, select, input[type=checkbox] { cursor: pointer }
+button { font-weight: 550 }
+button:hover:enabled, select:hover:enabled { border-color: var(--muted); background: #303638 }
+button:disabled { opacity: .45; cursor: default }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent) }
+#open { min-width: 0; width: 100% }
+#filename { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+#open b { font-weight: 500 }
+#alpha { color: var(--accent); font-variant-numeric: tabular-nums }
+#area-weight { width: 100%; margin: 6px 0; cursor: pointer }
+#reset { padding: 3px 7px; font-size: 12px }
+input[type=number] { width: 98px; background: #121517; padding: 6px 8px }
+.pair label { align-items: stretch; flex: 1; flex-direction: column; gap: 4px; min-width: 0 }
+.pair input { width: 100% }
+p { font-size: 12px; overflow-wrap: anywhere }
+#runbar { position: sticky; bottom: 0; padding: 14px; background: var(--panel); gap: 5px; border-top: 1px solid var(--line) }
+#runbar button { padding: 10px 5px; flex: 1 }
+button.primary, button.primary:hover:enabled { background: var(--accent); color: #17200c; border-color: transparent; font-weight: 700 }
+button.primary:hover:enabled { filter: brightness(1.09) }
+article { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 16px 26px 20px; gap: 14px }
+.tools { gap: 22px; font-size: 12px }
+.tabs { gap: 3px; border-radius: 7px; padding: 3px; background: var(--panel) }
+.tabs button { border: none; background: transparent; padding: 5px 16px; color: var(--muted) }
+.tabs button[aria-pressed=true] { color: white; background: #394043 }
+#stage { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: radial-gradient(#292d30 1px, transparent 1px) 0 0 / 14px 14px, #141618 }
+#picture { position: relative; box-shadow: 0 4px 24px #0006 }
+canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.readout { font-variant-numeric: tabular-nums }
+#counter { font-size: 13px; white-space: nowrap }
+progress { width: 100%; height: 6px; display: block; margin-top: 10px }
+dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 16px 0 }
+dl div { padding-left: 20px; border-left: 1px solid var(--line) }
+dl div:first-child { padding-left: 0; border: none }
+dt { font-size: 12px }
+dd { font-size: clamp(18px, 2.2vw, 29px); font-weight: 500; letter-spacing: -.04em }
+#path:not(:empty) { margin-top: 5px }
+@media (max-width: 760px) {
+  header { height: auto; padding: 10px; flex-wrap: wrap }
+  .actions { gap: 4px }
+  main { display: flex; flex-direction: column-reverse; height: auto }
+  article { grid-template-rows: auto 43vh auto; padding: 12px }
+  .tools { gap: 10px }
+  dl div { padding-left: 6px }
+  dt { font-size: 10px }
+  aside { overflow: visible }
+  .tabs button { padding: 6px }
+}

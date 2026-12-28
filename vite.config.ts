@@ -23,6 +23,7 @@ interface VideoSession {
 
 export default defineConfig({
   base: './',
+  build: { rollupOptions: { input: ['index.html', 'fit.html'] } },
   plugins: [
     {
       name: 'reload-on-wasm-rebuild',
