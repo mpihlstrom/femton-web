@@ -1,4 +1,5 @@
 #include "complex/image_fit.h"
+#include "complex/image_observations.h"
 #include <emscripten/emscripten.h>
 
 namespace {
@@ -37,6 +38,9 @@ int femton_fit_begin(const uint8_t *rgba, int width, int height, int cell, int s
     if (!rgba || width < 1 || height < 1 || width > 4096 || height > 4096 || width * height > 4194304 ||
         cell < 1 || cell > 256 || steps < 0 || steps > 2000 || !(alpha >= 0 && alpha <= 1))
         return 0;
+    observations::model = 0;
+    observations::residual.clear();
+    observations::owners.clear();
     areaWeight = alpha;
     W = width;
     H = height;
@@ -77,14 +81,23 @@ double femton_fit_step() {
 }
 
 namespace {
+bool sampled() {
+    return observations::model == observations::Center || observations::model == observations::Average;
+}
+
+double triangleError(Tri *t) {
+    if (sampled()) return observations::error(observations::current(&t->a));
+    auto p = corners(t);
+    return localError(fit(p).loss, p);
+}
+
 // Keep a one-ring buffer around unresolved faces. Otherwise a move in
 // a neighboring face can continually redirect longest-edge propagation
 // into ever thinner triangles. Release this buffer after each sweep.
 std::unordered_set<Node *> refinementFront(double threshold) {
     std::unordered_set<Node *> front;
     for (auto t : com->ts) {
-        auto p = corners(t);
-        if (localError(fit(p).loss, p) > threshold)
+        if (triangleError(t) > threshold)
             for (auto e : *t)
                 for (auto h : *e->n)
                     front.insert(h->nxt->n);
@@ -124,8 +137,7 @@ Cut bestCut(Tri *t) {
 int refine(int limit, double threshold, bool protect) {
     std::vector<Cut> cuts;
     for (auto t : com->ts) {
-        auto p = corners(t);
-        double error = localError(fit(p).loss, p);
+        double error = triangleError(t);
         if (error <= threshold)
             continue;
         Cut cut = bestCut(t);
@@ -169,11 +181,11 @@ int refine(int limit, double threshold, bool protect) {
 
 int grow(int limit) {
     int count = 0;
-    for (auto b : scoreBirths(.36)) {
+    for (auto b : scoreBirths(.36, sampled() ? &observations::patches : nullptr)) {
         // Zero-gain splits can still satisfy an explicit node budget.
         if (b.gain < -1e-8 || count == limit)
             break;
-        if (com->split(*b.t, Vec3(1. / 3)))
+        if (sampled() ? observations::edit(nullptr, b.t, unbounded, 1e-8) : com->split(*b.t, Vec3(1. / 3)) != nullptr)
             ++count;
     }
     return count;
@@ -182,7 +194,7 @@ int grow(int limit) {
 int shrink(int limit, double tolerance) {
     int count = 0;
     std::unordered_set<Node *> used;
-    for (auto r : scoreRemovals(true, tolerance, protectedNodes)) {
+    for (auto r : scoreRemovals(true, tolerance, protectedNodes, sampled() ? &observations::patches : nullptr)) {
         if (count == limit)
             break;
         if (!r.edge || used.count(r.source))
@@ -197,7 +209,9 @@ int shrink(int limit, double tolerance) {
         for (auto e : *r.source)
             if (!e->nxt->n->invalid())
                 used.insert(e->nxt->n);
-        if (!com->merge_edge(r.edge))
+        if (sampled()) {
+            if (!observations::edit(r.edge, nullptr, tolerance, unbounded)) continue;
+        } else if (!com->merge_edge(r.edge))
             throw std::runtime_error("collapse failed");
         ++count;
     }
@@ -215,7 +229,7 @@ int femton_fit_adapt(int mode, int target, double threshold, int batch, int rela
         (mode == 4 && !(tolerance >= 0 && tolerance <= threshold)))
         return -1;
     added = removed = moves = swaps = 0;
-    if (mode == 0 && relax) {
+    if (mode == 0 && relax && !sampled()) {
         session.step(iteration++, iterations, spacing, 0, batch, true, true, true, &peak);
         added = removed = session.swaps.count;
         moves = session.moves;
@@ -231,7 +245,7 @@ int femton_fit_adapt(int mode, int target, double threshold, int batch, int rela
         else if (target < before)
             removed = shrink(std::min(batch, before - target), unbounded);
     } else if (mode == 0) {
-        added = removed = redistribute(batch).count;
+        added = removed = redistribute(batch, sampled() ? &observations::patches : nullptr).count;
     } else {
         const bool needsRefinement = mode != 3 && peak > threshold;
         // Reserve room for both operations. With one edit, prioritize
@@ -249,26 +263,40 @@ int femton_fit_adapt(int mode, int target, double threshold, int batch, int rela
                 if (!count)
                     break;
                 added += count;
+                if (sampled()) observations::solveColors(5);
             }
         }
+        if (sampled()) observations::indexPixels();
         if (mode == 3 || (mode == 4 && added < batch))
             removed = shrink(batch - added, mode == 3 ? threshold : tolerance);
     }
     if (relax) {
-        double bound = mode == 1 ? unbounded : threshold;
+        double bound = mode < 2 ? unbounded : threshold;
         std::unordered_set<Node *> front;
         if ((mode == 2 || mode == 4) && peak > threshold)
             front = refinementFront(threshold);
-        if (mode != 1 || iteration % 3 == 0 || added || removed)
-            swaps = flips(bound, front);
-        int crossings = 0;
+        bool flip = mode != 1 || iteration % 3 == 0 || added || removed;
         double radius = std::max(.08, spacing * .24 * std::pow(.025, double(iteration) / iterations));
-        moves = descend(radius, true, crossings, bound, front);
-        swaps += crossings;
+        if (sampled()) {
+            if (flip) swaps = observations::diagonals(bound, front);
+            moves = observations::positions(iteration, radius, bound, front);
+        } else {
+            if (flip) swaps = flips(bound, front);
+            int crossings = 0;
+            moves = descend(radius, true, crossings, bound, front);
+            swaps += crossings;
+        }
     }
     ++iteration;
     bool wasWithin = peak <= threshold;
-    session.loss = refit(0, &peak);
+    if (sampled()) {
+        // Bounded edits already solve their patch. A further unconstrained
+        // sweep here could push a neighboring triangle above its limit.
+        double next = observations::solveColors(mode >= 2 ? 0 : 3);
+        if (mode == 0 && next > session.loss + 1e-5) return -3;
+        session.loss = next;
+        peak = observations::peakError();
+    } else session.loss = refit(0, &peak);
     if (int(com->nodes.size()) != before + 4 + added - removed ||
         (mode >= 2 && wasWithin && peak > threshold + 1e-6))
         return -3;
@@ -295,7 +323,7 @@ void femton_fit_finish() { updateViews(); }
 // Integrate the affine colors over the pixel footprint. Return a top-down
 // image and independent triangle coordinates for the optional mesh overlay.
 extern "C" EMSCRIPTEN_KEEPALIVE
-void femton_fit_render(uint8_t *rgba, float *xy) {
+void femton_fit_render(uint8_t *rgba, float *xy, uint8_t *cornerRGB) {
     std::vector<std::array<float, 3>> preview(W * H);
     for (auto t : com->ts) {
         auto p = corners(t);
@@ -305,8 +333,11 @@ void femton_fit_render(uint8_t *rgba, float *xy) {
         for (auto e : *t) {
             *xy++ = p[i].x;
             *xy++ = H - p[i].y;
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < 3; k++) {
                 c[i][k] = std::round(255 * e->c[k]);
+                if (cornerRGB)
+                    *cornerRGB++ = static_cast<uint8_t>(c[i][k]);
+            }
             ++i;
         }
         pixels(p, [&](int id, double a, Vec2 q) {
@@ -321,4 +352,38 @@ void femton_fit_render(uint8_t *rgba, float *xy) {
                 *rgba++ = std::clamp(std::round(channel), 0.f, 255.f);
             *rgba++ = 255;
         }
+}
+
+// First call selects the objective for subsequent fit_adapt calls.
+// Repeated calls optimize the original grid without births or removals.
+// Geometry: 0 locked, 1 positions and flips, 2 flips only.
+extern "C" EMSCRIPTEN_KEEPALIVE int femton_fit_observations(int model, int relax) {
+    if (model < 1 || model > 3 || !com || relax < 0 || relax > 2)
+        return 0;
+    if (!observations::model) {
+        observations::model = model;
+        if (sampled()) {
+            session.loss = observations::solveColors(12);
+            peak = observations::peakError();
+        }
+        return 1;
+    }
+    if (observations::model != model || iteration >= iterations)
+        return 0;
+    moves = swaps = 0;
+    if (relax) {
+        if (relax == 2 || iteration % 3 == 0)
+            swaps = observations::diagonals();
+        double h = std::max(.04, spacing * .18 * std::pow(.025, double(iteration) / iterations));
+        if (relax == 1)
+            moves = observations::positions(iteration, h);
+    }
+    ++iteration;
+    double next = sampled() ? observations::solveColors(3) : refit(0, &peak);
+    if (next > session.loss + 1e-6)
+        return 0;
+    session.loss = next;
+    if (sampled())
+        peak = observations::peakError();
+    return 1;
 }

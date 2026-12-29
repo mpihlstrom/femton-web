@@ -1,3 +1,4 @@
+import { surfacePreview } from './surface';
 import { Zip, ZipPassThrough } from 'fflate';
 import { initialGrid, maxNodes, type Frame, type Job, type Mode, type Result } from './protocol';
 
@@ -8,7 +9,14 @@ const number = (id: string) => input(id).valueAsNumber;
 const status = el('status'), progress = el('progress') as HTMLProgressElement;
 const source = document.createElement('canvas'), output = document.createElement('canvas');
 const view = el('view') as HTMLCanvasElement, lines = el('lines') as HTMLCanvasElement;
+const surface = el('surface') as HTMLCanvasElement;
+const drawSurface = surfacePreview(surface);
+const surfaceTab = input('surface-tab');
+if (!drawSurface) surfaceTab.title = 'WebGL 2 is required for the .qua view';
+type Preview = 'surface-tab' | 'result' | 'original';
+let preview: Preview = 'original';
 const format = (n: number) => n.toLocaleString('en-US');
+const selectedModel = () => Number(select('model').value);
 const mode = () => select('mode').value as Mode;
 let image: ImageBitmap | undefined, frame: Frame | undefined;
 let mesh: Blob | undefined, archive: Blob | undefined;
@@ -21,9 +29,9 @@ if (!import.meta.env.DEV) select('record').options[0].remove();
 
 function describeMetric(alpha: number) {
   el('peak-label').textContent = alpha ? 'Max weighted error' : 'Max local RMSE';
-  el('metric').textContent = alpha
-    ? `Local error = triangle RMSE × area^${(alpha / 2).toFixed(3)} (α = ${alpha.toFixed(2)}, area in px²). Values can exceed 255.`
-    : 'Local RMSE measures RGB error within one triangle, on a 0–255 scale before color rounding.';
+  const weighting = alpha ? ` × area^${(alpha / 2).toFixed(3)} (px²)` : '';
+  el('metric').textContent = select('model').selectedOptions[0].textContent +
+    ` · Local error = triangle RMSE${weighting}. Model errors use unrounded colors.`;
 }
 
 function parameters() {
@@ -31,6 +39,16 @@ function parameters() {
   const { cells, nodes: count } = initialGrid(width, height, cell);
   const target = number('target');
   const current = mode();
+  const grid = current === 'grid';
+  el('grid-row').hidden = !grid;
+  el('relax-row').hidden = grid;
+  el('model-hint').textContent = [
+    '',
+    'Fit one RGB sample at each pixel center. Triangles with no centers have zero local error.',
+    'Fit the mean RGB of each pixel. Triangles share its squared error in proportion to coverage.',
+    'Fit a uniform color across each input pixel. Variation inside the pixel adds error.',
+  ][selectedModel()];
+  el('batch-row').hidden = input('batch').disabled = grid;
   const refining = current === 'refine' || current === 'adaptive';
   autoBatch = current === 'fixed' ? Math.max(1, Math.floor(cells / 12))
     : refining ? maxNodes
@@ -49,6 +67,7 @@ function parameters() {
   el('estimate').textContent = Number.isFinite(count)
     ? `${format(count)} nodes · ${format(2 * cells)} triangles` : '';
   el('hint').textContent = {
+    grid: 'Keep the initial nodes. Test each diagonal against the resized image after refitting colors on both sides.',
     fixed: 'Replace low-impact nodes where they improve the fit. Keep the node count constant.',
     target: target === count ? 'The grid already has this many nodes.' :
       target > count ? `Add ${format(target - count)} nodes where they reduce error most.` :
@@ -89,23 +108,35 @@ function layout() {
   el('picture').style.height = `${view.height * scale}px`;
   lines.width = Math.round(view.width * scale);
   lines.height = Math.round(view.height * scale);
+  if (frame && !surface.hidden) drawSurface?.(frame, view.width, view.height);
   if (frame && input('overlay').checked) drawMesh(lines.getContext('2d')!, frame.xy, scale);
 }
 new ResizeObserver(layout).observe(el('stage'));
 
-function show(original = false) {
-  el('original').setAttribute('aria-pressed', String(original));
-  el('result').setAttribute('aria-pressed', String(!original));
-  view.getContext('2d')!.drawImage(original || !frame ? source : output, 0, 0);
+function show(next: Preview = preview) {
+  preview = next;
+  for (const id of ['original', 'result', 'surface-tab'])
+    el(id).setAttribute('aria-pressed', String(id === preview));
+  surfaceTab.disabled = !drawSurface || !frame;
+  surface.hidden = preview !== 'surface-tab' || surfaceTab.disabled;
+  view.hidden = !surface.hidden;
+  if (view.hidden) {
+    el('resolution').textContent = 'Edge · display size';
+  } else {
+    view.getContext('2d')!.drawImage(preview === 'original' || !frame ? source : output, 0, 0);
+    el('resolution').textContent = `${view.width} × ${view.height} px`;
+  }
   layout();
 }
-el('original').onclick = () => show(true);
-el('result').onclick = () => show();
+el('original').onclick = () => show('original');
+el('result').onclick = () => show('result');
+surfaceTab.onclick = () => show('surface-tab');
 input('overlay').onchange = layout;
 
 function clearFit() {
   frame = mesh = archive = undefined;
   input('qua').disabled = input('png').disabled = el('zip').hidden = true;
+  el('render-error').textContent = '';
   el('edits').textContent = el('path').textContent = el('counter').textContent = '';
   for (const id of ['nodes', 'faces', 'peak', 'rmse']) el(id).textContent = '—';
   progress.value = 0;
@@ -125,7 +156,7 @@ function resize() {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, source.width, source.height);
   el('resolution').textContent = `${source.width} × ${source.height} px`;
-  show(true);
+  show('original');
   parameters();
 }
 
@@ -274,18 +305,20 @@ el('settings').onsubmit = event => {
   parameters();
   if (worker || validation) return;
   clearFit();
-  show();
+  show(drawSurface ? 'surface-tab' : 'result');
   run = 'fit-' + Date.now();
   const sequence = new Sequence();
   const width = source.width, height = source.height;
   const rgba = source.getContext('2d')!.getImageData(0, 0, width, height).data;
   const job: Job = {
     rgba, width, height, baseUrl: new URL(import.meta.env.BASE_URL, location.href).href,
-    mode: mode(), cell: number('cell'), steps: number('steps'), batch: number('batch') || autoBatch,
+    mode: mode(), model: selectedModel(),
+    cell: number('cell'), steps: number('steps'), batch: number('batch') || autoBatch,
     target: mode() === 'target' ? number('target') : 4,
     areaWeight: input('threshold').disabled ? 0 : number('area-weight'),
     tolerance: mode() === 'adaptive' ? number('tolerance') : 0,
-    threshold: input('threshold').disabled ? 0 : number('threshold'), relax: input('relax').checked,
+    threshold: input('threshold').disabled ? 0 : number('threshold'),
+    relax: mode() === 'grid' ? Number(select('grid-geometry').value) : Number(input('relax').checked),
   };
   describeMetric(job.areaWeight);
   paused = finishing = waiting = false;
@@ -307,11 +340,12 @@ el('settings').onsubmit = event => {
       frame = data.frame;
       output.getContext('2d')!.putImageData(new ImageData(frame.pixels, width, height), 0, 0);
       input('png').disabled = false;
-      show(el('original').getAttribute('aria-pressed') === 'true');
+      show();
       el('nodes').textContent = format(frame.nodes);
       el('faces').textContent = format(frame.triangles);
       el('peak').textContent = frame.peak.toFixed(3);
       el('rmse').textContent = frame.rmse.toFixed(2);
+      el('render-error').textContent = `Render RMSE ${frame.rendered.toFixed(2)} · area-averaged 8-bit preview`;
       el('counter').textContent = `Iteration ${frame.step} / ${job.steps}`;
       const [added, removed, moved, flipped] = frame.edits.map(format);
       el('edits').textContent = frame.step

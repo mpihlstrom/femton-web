@@ -425,16 +425,28 @@ struct Transfers {
     double gain = 0;
 };
 
-std::vector<Birth> scoreBirths(double minCross = 1) {
+// Shared structural proposal rules. Pixel observations may couple faces, so
+// their callback evaluates and rechecks an entire patch against a live residual.
+struct PatchModel {
+    double (*birth)(Tri *);
+    double (*collapse)(Edge *, double);
+    bool (*transfer)(Edge *, Tri *, double);
+};
+
+std::vector<Birth> scoreBirths(double minCross = 1, const PatchModel *model = nullptr) {
     std::vector<Birth> births;
     for (auto t : com->ts)
         births.push_back({t});
-#pragma omp parallel for schedule(dynamic, 32)
+#pragma omp parallel for schedule(dynamic, 32) if(!model)
     for (int i = 0; i < (int)births.size(); i++) {
         Tri *t = births[i].t;
         Points p = corners(t);
         if (cross(p) < minCross)
             continue;
+        if (model) {
+            births[i].gain = model->birth(t);
+            continue;
+        }
         // Match the rounded centroid produced by Complex::split.
         Vec2 m = (Vec2(t->a.n->cp) / 3. + Vec2(t->b.n->cp) / 3. + Vec2(t->c.n->cp) / 3.).round() / unit +
                  Vec2(W * .5, H * .5);
@@ -457,18 +469,18 @@ std::vector<Birth> scoreBirths(double minCross = 1) {
 // A border node may only slide into the next node on its own side.
 // The padding ring participates in the link check but has no image area.
 std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = unbounded,
-                                   const std::unordered_set<Node *> &protectedNodes = {}) {
+                                   const std::unordered_set<Node *> &protectedNodes = {}, const PatchModel *model = nullptr) {
     std::vector<Removal> removals;
     for (auto n : com->ns)
         if ((n->type_() == Node::Floating || (includeBorder && n->type_() == Node::Border)) &&
             !protectedNodes.count(n))
             removals.push_back({n});
-#pragma omp parallel for schedule(dynamic, 8)
+#pragma omp parallel for schedule(dynamic, 8) if(!model)
     for (int i = 0; i < (int)removals.size(); i++) {
         auto &r = removals[i];
         double original = 0;
         for (auto e : *r.source)
-            if (!epadding(e))
+            if (!model && !epadding(e))
                 original += fit(corners(e->t)).loss;
         for (auto e : *r.source) {
             Node *dst = e->nxt->n;
@@ -496,12 +508,17 @@ std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = unboun
                     valid = false;
                     break;
                 }
+                if (model) continue;
                 double loss = fit(q).loss;
                 if (tolerance != unbounded && localError(loss, q) > tolerance) {
                     valid = false;
                     break;
                 }
                 after += loss;
+            }
+            if (valid && model) {
+                after = model->collapse(e, tolerance);
+                valid = std::isfinite(after);
             }
             if (valid && (!r.edge || after - original < r.cost)) {
                 r.edge = e;
@@ -513,9 +530,9 @@ std::vector<Removal> scoreRemovals(bool includeBorder, double tolerance = unboun
     return removals;
 }
 
-Transfers redistribute(int limit) {
-    auto births = scoreBirths();
-    auto removals = scoreRemovals(false);
+Transfers redistribute(int limit, const PatchModel *model = nullptr) {
+    auto births = scoreBirths(1, model);
+    auto removals = scoreRemovals(false, unbounded, {}, model);
     std::unordered_set<Node *> used;
     Transfers result;
     size_t index = 0;
@@ -550,7 +567,9 @@ Transfers redistribute(int limit) {
             used.insert(e->nxt->n);
         for (auto e : *b.t)
             used.insert(e->n);
-        if (!com->merge_edge(r.edge) || !com->split(*b.t, Vec3(1. / 3)))
+        if (model && !model->transfer(r.edge, b.t, -1e-10))
+            continue;
+        if (!model && (!com->merge_edge(r.edge) || !com->split(*b.t, Vec3(1. / 3))))
             throw std::runtime_error("transfer failed");
         ++index;
         result.gain += b.gain - r.cost;

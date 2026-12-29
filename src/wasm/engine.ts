@@ -272,12 +272,13 @@ interface FemtonWasmModule {
   _femton_get_stats(outPtr: number): void;
 
   _femton_fit_begin(ptr: number, w: number, h: number, cell: number, steps: number, alignPixels: number, areaWeight: number): number;
+  _femton_fit_observations(model: number, relax: number): number;
   _femton_fit_adapt(mode: number, target: number, threshold: number, batch: number, relax: number, tolerance: number): number;
   _femton_fit_edits(ptr: number): void;
   _femton_fit_peak(): number;
   _femton_fit_rmse(): number;
   _femton_fit_finish(): void;
-  _femton_fit_render(rgba: number, xy: number): void;
+  _femton_fit_render(rgba: number, xy: number, cornerRGB?: number): void;
   _femton_fit_step(): number;
   _femton_load_image(rgbaPtr: number, w: number, h: number, mode: number): number;
   _femton_load_qua(ptr: number, len: number): number;

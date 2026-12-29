@@ -29,12 +29,24 @@ function checkExact() {
   assert.deepEqual(m.HEAPU8.slice(output, output + rgba.length), rgba)
   m._free(coords)
 }
+// Both Studio previews must survive the 8-bit .qua round trip, including
+// colors at corners that a pixel average alone could hide.
+function previews(triangles) {
+  const coords = m._malloc(triangles * 33)
+  m._femton_fit_render(output, coords, coords + triangles * 24)
+  const result = [m.HEAPU8.slice(output, output + rgba.length),
+    m.HEAPU8.slice(coords, coords + triangles * 33)]
+  m._free(coords)
+  return result
+}
 function roundTrip() {
   const before = geometry()
+  const original = previews(before[1])
   m._femton_fit_finish()
   const size = m._femton_export_qua()
   assert(size > 0 && m._femton_load_qua(m._femton_get_export_ptr(), size))
   assert.deepEqual(geometry(), before)
+  assert.deepEqual(previews(before[1]), original)
 }
 
 // A single cell gives two triangles of identical area, so their peak
@@ -110,6 +122,37 @@ for (let i = 0; i < 4; ++i) {
   error = m._femton_fit_rmse()
 }
 roundTrip()
+// Exercise all sampling/strategy combinations and both directions of target.
+for (const model of [1, 2]) {
+  for (const [mode, cell, goal] of [[0, 4], [1, 8, 70], [1, 2, 100], [2, 6], [3, 1], [4, 5]]) {
+    let count = start(cell, mode === 2 || mode === 4, mode >= 2 ? .5 : 0)
+    assert(m._femton_fit_observations(model, 1))
+    let previous = m._femton_fit_rmse()
+    let within = m._femton_fit_peak() <= 38
+    let total = 0
+    for (let i = 0; i < (mode === 0 ? 4 : 40); ++i) {
+      const changes = m._femton_fit_adapt(mode, goal ?? 4, 38, 40, 1, 28)
+      assert(changes >= 0, 'model '+model+' mode '+mode+' i '+i+' code '+changes)
+      m._femton_fit_edits(stats)
+      const [added, removed] = m.HEAP32.subarray(stats / 4, stats / 4 + 2)
+      if (mode === 0) {
+        assert.equal(added, removed)
+        assert(m._femton_fit_rmse() <= previous + 1e-5)
+      }
+      count += added - removed
+      total += changes
+      assert.equal(geometry()[0], count)
+      previous = m._femton_fit_rmse()
+      if (mode >= 2 && within) assert(m._femton_fit_peak() <= 38 + 1e-6)
+      within = m._femton_fit_peak() <= 38 + 1e-6
+      if (goal === count || (!changes && mode !== 0)) break
+    }
+    if (goal) assert.equal(count, goal)
+    if (mode >= 2) assert(within)
+    assert(total > 0)
+    roundTrip()
+  }
+}
 // A flat left half offers cheap collapses while the textured right half
 // requires subdivision. Both can occur even when the net count is unchanged.
 for (let y = 0; y < h; ++y)
@@ -155,6 +198,60 @@ for (const mode of [2, 3]) {
   assert(moves && flips)
   assert(m._femton_fit_peak() <= 40 + 1e-6)
   roundTrip()
+}
+// Observation models use identical geometry at step zero. Pixel centers
+// on grid diagonals must be counted exactly once, including at 1 px.
+for (const model of [1, 2, 3]) {
+  start(1, true)
+  assert(m._femton_fit_observations(model, 0))
+  assert(m._femton_fit_rmse() < 1e-5)
+  checkExact()
+  const nodes = start(5)
+  let previous = Infinity
+  for (let i = 0; i <= 8; ++i) {
+    assert(m._femton_fit_observations(model, 1))
+    assert.equal(geometry()[0], nodes)
+    const error = m._femton_fit_rmse()
+    assert(error <= previous + 1e-6)
+    previous = error
+    if (model === 2) {
+      // The independent area renderer rounds corners and then pixels.
+      const coords = m._malloc(geometry()[1] * 24)
+      m._femton_fit_render(output, coords)
+      m._free(coords)
+      let sum = 0
+      for (let j = 0; j < rgba.length; ++j)
+        if (j % 4 !== 3) sum += (m.HEAPU8[output+j] - rgba[j]) ** 2
+      assert(Math.abs(Math.sqrt(sum / (3*w*h)) - error) <= 1.001)
+    }
+  }
+  roundTrip()
+}
+
+// A diagonal change can improve B without moving or replacing any nodes.
+start(5)
+assert(m._femton_fit_observations(2, 2))
+const beforeFlips = m._femton_fit_rmse()
+let gridFlips = 0
+for (let i = 0; i < 4; ++i) {
+  assert(m._femton_fit_observations(2, 2))
+  m._femton_fit_edits(stats)
+  assert.deepEqual([...m.HEAP32.subarray(stats / 4, stats / 4 + 3)], [0, 0, 0])
+  gridFlips += m.HEAP32[stats / 4 + 3]
+  geometry()
+}
+assert(gridFlips > 0 && m._femton_fit_rmse() < beforeFlips)
+
+// A global affine ramp should be recovered by A and B on a single quad.
+// C penalizes the slope within each constant pixel and retains positive loss.
+for (let i = 0; i < w*h; ++i)
+  rgba.fill(30 + 3*(i%w) + 2*Math.floor(i/w), 4*i, 4*i+3)
+m.HEAPU8.set(rgba, input)
+for (const model of [1, 2, 3]) {
+  start(32)
+  for (let i = 0; i < 5; ++i) assert(m._femton_fit_observations(model, 0))
+  const error = m._femton_fit_rmse()
+  assert(model === 3 ? error > 1 : error < 1e-4, String(error))
 }
 for (const ptr of [input, output, stats]) m._free(ptr)
 console.log('Mesh Studio modes, geometry, exact pixel rendering and .qua round trips OK')

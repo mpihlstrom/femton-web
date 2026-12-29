@@ -15,7 +15,7 @@
     </svg>
     <a href="./">Femton</a><span>/</span><h1>Mesh Studio</h1>
     <div class="actions">
-      <button id="png" disabled>Save PNG</button>
+      <button id="png" disabled title="Save the pixel averages at the fitted image resolution">Save pixel PNG</button>
       <button id="zip" hidden>Frames .zip</button>
       <button id="qua" disabled>Save .qua ↓</button>
     </div>
@@ -48,7 +48,17 @@
               <option value="refine">Refine to error limit</option>
               <option value="decimate">Decimate within tolerance</option>
               <option value="fixed">Redistribute nodes</option>
+              <option value="grid">Optimize grid · keep all nodes</option>
             </select>
+            <div id="model-row">
+              <label for="model">Pixel model</label>
+              <select id="model">
+                <option value="1">A · Pixel center</option>
+                <option value="2">B · Pixel average</option>
+                <option value="3" selected>C · Constant pixel surface</option>
+              </select>
+              <p id="model-hint"></p>
+            </div>
             <label class="row" id="target-row">Target nodes<input id="target" type="number" min="4" max="320000" value="9600" required></label>
             <div id="weight-row" hidden>
               <label class="row" for="area-weight">Area weighting <output id="alpha" for="area-weight">1.00</output></label>
@@ -59,7 +69,14 @@
             <label class="row" id="tolerance-row" hidden>Collapse tolerance<input id="tolerance" type="number" min="0" step="any" value="12" required></label>
             <p id="hint"></p>
             <label class="row">Max iterations<input id="steps" type="number" min="0" max="2000" value="48" required></label>
-            <label class="row" title="Maximum nodes added, removed or replaced per iteration">Edits per iteration<input id="batch" type="number" min="1" max="320000" placeholder="Auto"></label>
+            <label class="row" id="batch-row" title="Maximum nodes added, removed or replaced per iteration">Edits per iteration<input id="batch" type="number" min="1" max="320000" placeholder="Auto"></label>
+            <label id="grid-row" hidden>Geometry
+              <select id="grid-geometry">
+                <option value="1">Positions and diagonals</option>
+                <option value="2">Diagonals only</option>
+                <option value="0">Locked · colors only</option>
+              </select>
+            </label>
             <label id="relax-row"><input id="relax" type="checkbox" checked> Optimize positions and diagonals</label>
           </section>
           <section>
@@ -84,14 +101,15 @@
     <article>
       <div class="tools">
         <div class="tabs">
-          <button id="result" aria-pressed="true">Fit</button>
+          <button id="surface-tab" aria-pressed="false" title="Triangle colors at display resolution, as in Femton Edge view">.qua</button>
+          <button id="result" aria-pressed="false" title="Area averages at the fitted image resolution, used for PNG frames">Pixels</button>
           <button id="original" aria-pressed="false">Source</button>
         </div>
-        <label><input id="overlay" type="checkbox"> Mesh</label>
+        <label><input id="overlay" type="checkbox"> Wireframe</label>
         <span id="resolution"></span>
       </div>
       <div id="stage">
-        <div id="picture"><canvas id="view"></canvas><canvas id="lines"></canvas></div>
+        <div id="picture"><canvas id="view"></canvas><canvas id="surface" hidden></canvas><canvas id="lines"></canvas></div>
       </div>
       <div class="readout">
         <div class="row"><strong id="status" role="status">Loading image…</strong><span id="counter"></span></div>
@@ -99,10 +117,11 @@
         <dl>
           <div><dt>Nodes</dt><dd id="nodes">—</dd></div>
           <div><dt>Triangles</dt><dd id="faces">—</dd></div>
-          <div><dt>Image RMSE</dt><dd id="rmse">—</dd></div>
+          <div><dt>Model RMSE</dt><dd id="rmse">—</dd></div>
           <div><dt id="peak-label">Max local error</dt><dd id="peak">—</dd></div>
         </dl>
         <p id="edits"></p>
+        <p id="render-error"></p>
         <p id="metric">Local error is measured per triangle before color rounding.</p>
         <p id="path"></p>
       </div>
