@@ -13,6 +13,20 @@ struct Row {
     RGB w; // integral of each barycentric basis function, or its point value
 };
 
+// Shared pixel centers belong to exactly one face. Compute the cross
+// product from the same endpoint on both twins, including near ties.
+inline bool ownsCenter(const Points &p, int id) {
+    Vec2 q(id % W + .5, id / W + .5);
+    for (int i = 0; i < 3; ++i) {
+        Vec2 a = p[i], b = p[(i + 1) % 3], d = b - a;
+        bool forward = d.y > 0 || (d.y == 0 && d.x > 0);
+        double side = d ^ (q - (forward ? a : b));
+        if (side < 0 || (side == 0 && !forward))
+            return false;
+    }
+    return true;
+}
+
 struct Face {
     Edge *edge;
     Points p;
@@ -39,23 +53,15 @@ struct Face {
         const double det = cross(p);
         pixels(p, [&](int id, double area, Vec2 q) {
             if (model == Center) {
+                if (!ownsCenter(p, id))
+                    return;
                 q = Vec2(id % W + .5, id / W + .5);
                 area = 1;
             }
             RGB w;
             for (int i = 0; i < 3; ++i) {
-                Vec2 a = p[(i + 1) % 3], b = p[(i + 2) % 3], d = b - a;
-                double side = d ^ (q - a);
-                if (model == Center) {
-                    // Half-open edges: a shared center belongs to one face.
-                    // Evaluate in canonical order so twins agree even near zero.
-                    bool forward = d.y > 0 || (d.y == 0 && d.x > 0);
-                    if (!forward)
-                        side = d ^ (q - b);
-                    if (side < 0 || (side == 0 && !forward))
-                        return;
-                }
-                w[i] = area * side / det;
+                Vec2 a = p[(i + 1) % 3], b = p[(i + 2) % 3];
+                w[i] = area * ((b - a) ^ (q - a)) / det;
             }
             rows.push_back({id, w});
         });

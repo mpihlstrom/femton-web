@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · Rörelseobservationer</title>
+<style>
+body{background:#121617;color:#edfaf5;max-width:1530px;margin:2vw auto;padding:0 2vw;font:15px/1.45 system-ui}
+h1{font-size:25px;margin:0}nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0}
+input{accent-color:#c8f589}input[type=range]{flex:1}
+button,select{padding:9px 13px;border:1px solid #546462;border-radius:6px;color:inherit;background:#25312f;cursor:pointer}
+button{color:#15231d;background:#c8f589}output,small{color:#c8f589;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:15px}
+canvas{display:block;width:100%;margin:5px 0}p{color:#b4c9c4;max-width:120ch}small{font-size:13px}
+@media(max-width:850px){main{grid-template-columns:repeat(2,1fr)}}
+</style>
+<h1>Femton · Hur ska vi observera rörelse?</h1>
+<nav>
+<select id="test"><option>Löpande mesh · bruscirkeln</option><option>Fast geometri · ett diagonalpass</option><option>Yellelk · löpande mesh</option></select>
+<select id="field"><option value="smooth">DIS + Gauss</option><option value="raw">DIS</option><option value="exact">Exakt syntetiskt flöde</option></select>
+<label><input id="mesh" type="checkbox" checked> Triangulering</label>
+<label><input id="motion" type="checkbox" checked> <span id="legend">Rörelsesprång</span></label>
+<label id="ring"><input id="circle" type="checkbox" checked> Cirkelrand</label>
+</nav>
+<nav><button>Spela</button><input id="frame" aria-label="Bildruta" type="range"><output></output></nav>
+<main></main><p id="note"></p>
+<script src="measure.js"></script>
+<script>
+const $=s=>document.querySelector(s), slider=$('#frame'),test=$('#test'),field=$('#field'),main=$('main')
+const labels={flat:'Konstant · pixelkvadrat',affine:'Affin · pixelkvadrat',center:'Konstant · punkt',point:'Affin · punkt',mean:'Konstant · pixelmedelvärde',average:'Affin · pixelmedelvärde'}
+let panels,elk,fixed,timer,request=0
+function stop(){clearTimeout(timer);timer=null;$('button').textContent='Spela'}
+function setup(reset){
+ stop();elk=test.selectedIndex===2;fixed=test.selectedIndex===1
+ field.hidden=$('#ring').hidden=elk
+ $('#legend').textContent=fixed?'Diagonalbyten':'Rörelsesprång'
+ if(reset){slider.min=elk?120:1;slider.max=elk?180:30;slider.value=elk?153:15}
+ const names=elk?['source','affine','point']:fixed?['flat','center','mean','affine','point','average']:['flat','center','affine','point']
+ main.replaceChildren();main.style.setProperty('--cols',names.length===4?2:3)
+ panels=names.map(name=>{
+  const key=(elk?'elk':field.value)+(fixed?'_':'-')+name
+  const panel=document.createElement('div'),c=document.createElement('canvas'),s=document.createElement('small')
+  c.width=elk?880:768;c.height=elk?560:576
+  panel.append(labels[name]||'Källa',c,s);main.append(panel)
+  if(name!=='source'){
+   const v=stats[key],pct=x=>x.toFixed(1).replace('.',',')+' %'
+   s.textContent=elk?('RGB '+v[0]+' · förändring '+v[1]).replaceAll('.',','):
+    pct(v[0])+' rand · '+pct(v[1])+' två rutor · '+(fixed?v[2]+' byten':pct(v[2])+' stark rand')
+  }
+  return {key,c,name}
+ })
+ $('#note').textContent=elk?'Samma samplade transportregel och 1 500 noder. Utsnitt ur Yellelk. Felen avser hela bilden över 201 övergångar.':
+ (fixed?'Alla sex får samma mesh från en referenskörning. Före passet täcks 29,8 % av randen. Rosa visar borttagna diagonaler och grönt nya. Antal byten summeras över 30 rutor. Bakgrunden är källbilden.':
+ 'Varje mesh utvecklas fritt med 320 noder. Orange visar hastighetssprång. Stark rand kräver ett språng över 0,75 px/ruta. Bakgrunden är den renderade meshen.')+
+ ' Randtäckning mäts inom 2 px och 20° från tangenten. Två rutor kräver täckning i samma riktning från cirkelns centrum i två följande rutor. Alla mått är medel över serien.'
+ draw()
+}
+async function draw(){
+ const ticket=++request,f=+slider.value,i=f-(elk?120:1),file=String(f).padStart(4,'0')+'.png'
+ $('output').textContent=elk?f+' · '+(3+f/30).toFixed(3)+' s':'Ruta '+f
+ await Promise.all(panels.map(async ({key,c,name})=>{
+  const img=new Image()
+  img.src=(fixed?'smooth-flat/source':name==='source'?'elk-point/source':key+'/inspection')+'/'+file
+  await img.decode();if(request!==ticket)return
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false
+  if(name==='source'){g.drawImage(img,100,210,220,140,0,0,c.width,c.height);return}
+  g.drawImage(img,0,0,c.width,c.height)
+  g.save();g.scale(elk?4:3,elk?4:3)
+  const data=edges[key][i]
+  function lines(a,stride,color,width,jump=false){
+   g.strokeStyle=color;g.lineWidth=width;g.beginPath()
+   for(let j=0;j<a.length;j+=stride){
+    if(jump){if(a[j+4]<2)continue;g.globalAlpha=Math.min(1,a[j+4]/32);g.beginPath()}
+    g.moveTo(a[j]/16,a[j+1]/16);g.lineTo(a[j+2]/16,a[j+3]/16)
+    if(jump)g.stroke()
+   }
+   if(!jump)g.stroke();g.globalAlpha=1
+  }
+  if(fixed) {g.fillStyle='#06121699';g.fillRect(0,0,256,192)}
+  if($('#mesh').checked){
+   if(fixed){
+    const removed=new Set()
+    for(let j=0;j<data[0].length;j+=4)removed.add(data[0].slice(j,j+4).join())
+    const base=edges.base[i]
+    for(let j=0;j<base.length;j+=4){
+     const e=base.slice(j,j+4);if(!removed.has(e.join()))lines(e,4,'#c7e9ef99',.34)
+    }
+    lines(data[1],4,'#c7e9ef99',.34)
+   }else lines(data,5,'#67ffca8c',.32)
+  }
+  if($('#motion').checked){
+   if(fixed){lines(data[0],4,'#ff7097',.85);lines(data[1],4,'#83ff68',1.05)}
+   else lines(data,5,'#ff8833',1.4,true)
+  }
+  if(!elk&&$('#circle').checked){g.beginPath();g.strokeStyle='#fff';g.setLineDash([2,2]);g.lineWidth=.55;g.arc(78.5+3*f,96.5,45,0,2*Math.PI);g.stroke()}
+  g.restore()
+ }))
+ if(ticket===request&&timer)timer=setTimeout(()=>{slider.value=f===+slider.max?slider.min:f+1;draw()},110)
+}
+$('button').onclick=()=>{if(timer)stop();else{$('button').textContent='Pausa';timer=setTimeout(draw,1)}}
+test.onchange=()=>setup(true);field.onchange=()=>setup(false)
+document.querySelectorAll('input').forEach(el=>el.oninput=()=>{stop();draw()})
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();stop();slider.value=+slider.value+(e.key==='ArrowRight'?1:-1);draw()}}
+setup(true)
+</script></html>

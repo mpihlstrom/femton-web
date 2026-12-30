@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · A och E</title>
+<style>
+body{background:#121718;color:#e7f2ef;font:15px/1.5 system-ui;max-width:1590px;margin:2vw auto;padding:0 2vw}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}canvas{width:100%;display:block;background:#212829}
+nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:15px 0}input{flex:1;accent-color:#c3ef79}
+select,button{padding:9px 14px;border:1px solid #576463;border-radius:6px;color:inherit;background:#25312f;cursor:pointer}
+button{color:#15231d;background:#c8f589}small,output{color:#c3ef79;font-variant-numeric:tabular-nums}p{color:#aac6c1;max-width:112ch}
+h1{font-size:clamp(18px,3vw,26px);margin:0}small{font-size:13px}a{color:#c8f589}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+<h1>Femton · A och E för färg och rörelse</h1>
+<nav><select id="scene"><option>Yellelk</option><option>Bruscirkeln</option></select>
+<select id="first" aria-label="Övre rad"><option value="raw">DIS</option><option value="local">Punktvis korrigering</option><option value="smooth">DIS + Gauss</option><option value="exact">Exakt</option></select>
+<select id="second" aria-label="Nedre rad"></select>
+<label><input type="checkbox" id="wire"> Triangulering</label>
+<label><input type="checkbox" id="jump"> Rörelsesprång</label>
+<label id="ring"><input type="checkbox" id="circle" checked> Cirkelrand</label></nav>
+<nav><button>Spela</button><input id="frame" aria-label="Bildruta" type="range"><output></output></nav>
+<main></main>
+<p id="note"></p>
+<p>A har konstant färg och hastighet per trigon, anpassade över pixelareor. E har linjär interpolation mellan hörnvärden, anpassade till pixelcentrum. Orange markerar hastighetssprång. Punktvis korrigering söker en lokal RGB-matchning för varje pixel med DIS som utgångspunkt.</p>
+<script>
+const $=s=>document.querySelector(s),frame=$('#frame'),scene=$('#scene'),first=$('#first'),second=$('#second')
+second.innerHTML=first.innerHTML;second.value='local'
+const views={},scripts={}
+function load(k){
+ if(!scripts[k]) scripts[k]=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src=k+'/view.js';s.onload=resolve;s.onerror=reject;document.head.append(s)
+ })
+ return scripts[k]
+}
+const panels=Array.from({length:6},()=>{
+ const d=document.createElement('div'),c=document.createElement('canvas'),s=document.createElement('small'),h=document.createElement('div')
+ d.append(h,c,s);$('main').append(d);return {h,c,s}
+})
+let timer,ticket=0,elk
+function stop(){clearTimeout(timer);timer=null;$('button').textContent='Spela'}
+function setup(){
+ stop();elk=scene.selectedIndex===0
+ for(const el of [first,second]){el.options[3].disabled=elk;if(elk&&el.value==='exact')el.value='raw'}
+ $('#ring').hidden=elk
+ frame.min=elk?120:1;frame.max=elk?180:30;frame.value=elk?153:15
+ $('#note').textContent=elk?'Utsnitt ur 512 × 512 med 1 500 noder. RGB-felet och förändringsfelet mäts över hela bilden på samma rörelsebanor under 201 övergångar. Lågt är bra.':'320 noder. Rand anger andelen av cirkeln som har en kant inom 2 px och 20° från tangenten. Stark kräver även ett hastighetssprång över 0,75 px/ruta. Två rutor kräver geometrisk täckning i samma riktning i två rutor i följd. Medel över 30 övergångar.'
+ draw()
+}
+async function draw(){
+ const id=++ticket,f=+frame.value,file=String(f).padStart(4,'0')+'.png',idx=elk?f-120:f-1
+ $('output').textContent=elk?f+' · '+(3+f/30).toFixed(3)+' s':'Ruta '+f
+ const arr=await Promise.all(panels.map(async (_,i)=>{
+  const el=i<3?first:second,key=el.value,dir=elk?(key==='smooth'?'elk':'elk-'+key):key
+  const label=el.selectedOptions[0].textContent,m=['','A','E'][i%3],k=dir+'-'+m
+  const img=new Image()
+  img.src=m?k+'/inspection/'+file:i===0?dir+'-A/source/'+file:dir+'-A/speed/'+file
+  await Promise.all([img.decode(),m?load(k):null])
+  return {img,label,m,k}
+ }))
+ if(id!==ticket)return
+ arr.forEach(({img,label,m,k},i)=>{
+  const {c,s,h}=panels[i]
+  c.width=elk?880:768;c.height=elk?560:576
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false
+  if(elk&&i===0)g.drawImage(img,100,210,220,140,0,0,c.width,c.height)
+  else g.drawImage(img,0,0,c.width,c.height)
+  h.textContent=m?m+' · '+label:i===0?'Källa':'Flödets hastighet · '+label
+  g.scale(elk?4:3,elk?4:3)
+  if(m){
+   const [stats,edges]=views[k],e=edges[idx],pct=n=>n.toFixed(1).replace('.',',')+' %'
+   s.textContent=elk?('RGB '+stats[0].toFixed(2)+' · förändring '+stats[1].toFixed(2)).replaceAll('.',','):
+    pct(stats[2])+' rand · '+pct(stats[3])+' stark · '+pct(stats[4])+' två rutor'
+   for(const jump of [false,true]){
+    if(!$(jump?'#jump':'#wire').checked)continue
+    g.strokeStyle=jump?'#ff8b31':'#66ffca99';g.lineWidth=jump?1.4:.35
+    for(let j=0;j<e.length;j+=5){
+     if(jump&&e[j+4]<2)continue
+     g.globalAlpha=jump?Math.min(1,e[j+4]/32):1
+     g.beginPath();g.moveTo(e[j]/16,e[j+1]/16);g.lineTo(e[j+2]/16,e[j+3]/16);g.stroke()
+    }
+   }
+  }else s.textContent=i===0?'Samplad bild':'Svart 0 · vitt ≥ '+(elk?6:3)+' px/ruta'
+  if(!elk&&$('#circle').checked){g.globalAlpha=1;g.strokeStyle='#fff';g.setLineDash([2,2]);g.lineWidth=.55;g.beginPath();g.arc(78.5+3*f,96.5,45,0,2*Math.PI);g.stroke()}
+ })
+ if(timer)timer=setTimeout(()=>{frame.value=f===+frame.max?frame.min:f+1;draw()},105)
+}
+$('button').onclick=()=>{if(timer)stop();else{$('button').textContent='Pausa';timer=setTimeout(draw,1)}}
+document.querySelectorAll('input,select').forEach(el=>el.oninput=()=>{stop();el===scene?setup():draw()})
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();stop();frame.value=+frame.value+(e.key==='ArrowRight'?1:-1);draw()}}
+setup()
+</script></html>

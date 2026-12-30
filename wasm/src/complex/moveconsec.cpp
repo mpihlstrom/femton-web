@@ -240,6 +240,12 @@ void Core::iflip(Edge* i) { //in-flip ("new flip")
     j->prv->sx = s_cf_x;             j->prv->sy = s_cf_y;
 
     // Assign half-edge colors: e->t = (C, E, F), j->t = (F, D, C)
+#ifndef __EMSCRIPTEN__
+    const Vec2 vd = e->motion, ve = e->nxt->motion, vf = e->prv->motion;
+    e->motion = j->prv->motion = vd*(1-lam) + ve*lam;
+    j->motion = vf;
+    j->nxt->motion = vd;
+#endif
     e->c = col_C;
     e->nxt->c = col_E;
     e->prv->c = col_F;
@@ -314,6 +320,11 @@ void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     j->prv->sx = s_fb_x;             j->prv->sy = s_fb_y;
 
     // Assign half-edge colors: e->t = (E, F, C), j->t = (D, C, F)
+#ifndef __EMSCRIPTEN__
+    e->motion = j->nxt->motion;
+    e->nxt->motion = j->prv->motion;
+    e->prv->motion = j->nxt->motion = j->motion*(1-lam) + j->nxt->motion*lam;
+#endif
     e->c = col_E;
     e->nxt->c = col_F;
     e->prv->c = col_C;
@@ -348,6 +359,9 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     Col col_B2 = j->c,      col_A2 = j->nxt->c, col_F = j->prv->c;
 
     Col col_A, col_B;
+#ifndef __EMSCRIPTEN__
+    double first = .5;
+#endif
     if (keep_larger) {
         double px = com ? (double)com->period_x : 0.0;
         double py = com ? (double)com->period_y : 0.0;
@@ -357,6 +371,9 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
         Vec2 pF = j->prv->n->ppcp(tau) + Vec2(s_af_x * px, s_af_y * py);
         double a1 = std::fabs((pB - pA) ^ (pC - pA));
         double a2 = std::fabs((pA - pB) ^ (pF - pB));
+#ifndef __EMSCRIPTEN__
+        first = a1 >= a2 ? 1. : 0.;
+#endif
         col_A = (a1 >= a2) ? col_A1 : col_A2;
         col_B = (a1 >= a2) ? col_B1 : col_B2;
     } else {
@@ -386,6 +403,14 @@ void Core::dflip(Edge* e, bool keep_larger, double tau) {
     j->prv->sx = s_fb_x;             j->prv->sy = s_fb_y;
 
     // After swap: e->t = (A, F, C), j->t = (B, C, F)
+#ifndef __EMSCRIPTEN__
+    const Vec2 va = e->motion*first + j->nxt->motion*(1-first);
+    const Vec2 vb = e->nxt->motion*first + j->motion*(1-first);
+    e->motion = va;
+    j->motion = vb;
+    e->nxt->motion = j->prv->motion;
+    j->nxt->motion = e->prv->motion;
+#endif
     e->c = col_A;
     e->nxt->c = col_F;
     e->prv->c = col_C;

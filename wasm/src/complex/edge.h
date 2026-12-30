@@ -42,6 +42,12 @@ struct Edge {
 
     mutable Col c;
 
+#ifndef __EMSCRIPTEN__
+    // Video Studio fits an independent velocity at each face corner.
+    // Lives only for a frame pair. Keep the browser's mesh layout unchanged.
+    Vec2 motion{0, 0};
+#endif
+
     // Contours and harmonic mixing use raw active-space coordinates.
     // Lawson overwrites o, invalidating the Oklab cache.
     mutable double o[3];

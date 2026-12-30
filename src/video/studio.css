@@ -1,0 +1,71 @@
+#example {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+#retention {
+  width: 100%;
+}
+#seek {
+  flex: 1;
+  min-width: 40px;
+}
+#stage {
+  min-height: 0;
+}
+#links,
+.tools,
+.readout .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#links {
+  margin-top: 12px;
+  font-size: 13px;
+}
+#links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+#links a:hover {
+  text-decoration: underline;
+}
+.readout p:not(:empty) {
+  margin-top: 10px;
+}
+#error {
+  color: #ffb096;
+  white-space: pre-wrap;
+  max-height: 100px;
+  overflow: auto;
+}
+#status {
+  user-select: all;
+}
+#stats {
+  color: #ebede7;
+}
+.tabs button {
+  padding: 5px 10px;
+}
+@media (max-width: 760px) {
+  article {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  main {
+    display: flex;
+    flex-direction: column-reverse;
+    height: auto;
+  }
+  article {
+    height: 75dvh;
+    padding: 12px;
+    min-height: 440px;
+  }
+  aside {
+    max-height: none;
+  }
+  header {
+    padding: 0 12px;
+  }
+}

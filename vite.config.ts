@@ -1,3 +1,4 @@
+import { videoStudio } from './scripts/video-server';
 import { defineConfig } from 'vite';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -23,8 +24,9 @@ interface VideoSession {
 
 export default defineConfig({
   base: './',
-  build: { rollupOptions: { input: ['index.html', 'fit.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'fit.html', 'video.html'] } },
   plugins: [
+    videoStudio(),
     {
       name: 'reload-on-wasm-rebuild',
       configureServer(server) {

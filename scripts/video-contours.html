@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · Rörelsekonturer</title>
+<style>
+body{background:#121718;color:#e7f2ef;font:16px/1.5 system-ui;max-width:1460px;margin:2vw auto;padding:0 2vw}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}canvas{width:100%;display:block}
+nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:15px 0}input{flex:1;accent-color:#c3ef79}
+select,button{padding:9px 16px;border:0;border-radius:6px;color:#182215;background:#c3ef79;cursor:pointer}
+output{color:#c3ef79;font-variant-numeric:tabular-nums}p{color:#aac6c1;max-width:100ch}
+h1{font-size:clamp(18px,3vw,30px);margin:0}@media(max-width:850px){section{grid-template-columns:repeat(2,1fr)}}
+</style>
+<h1>Femton · Rörelsekonturer</h1>
+<nav><select id="scene"><option>Bruscirkeln</option><option>Yellelk</option></select>
+<button>Spela</button><input type="range" min="1" max="30" value="22" aria-label="Bildruta"><output></output></nav>
+<section></section><p id="note"></p>
+<p>Orange visar hastighetssprång mellan intilliggande trigoner. Intensiteten når sitt maximum vid 2 px per bildruta. Använd piltangenterna för att stega.</p>
+<script>
+const $=s=>document.querySelector(s), slider=$('input'), scene=$('select'), play=$('button')
+const panels=Array.from({length:6},()=>{
+ const panel=document.createElement('div'), im=document.createElement('canvas'), label=document.createElement('span')
+ panel.append(label,im); $('section').append(panel); return {im,label}
+})
+let ticket=0,timer
+function show(){
+ const f=+slider.value, wild=scene.selectedIndex, key=++ticket
+ const filename=String(f).padStart(4,'0')+'.png'
+ const previous=wild?'temporal':'noise-control', next=wild?'motion-mesh':'noise-7'
+ const labels=['Källbild',wild?'Temporal · triangle split':'Kontroll · fler diagonalbyten','Temporal · motion contours',wild?'Flödets divergens i föregående ruta':'Hastighetssprång i kontrollen','Nya meshens kanter','Hastighetssprång i nya meshen']
+ $('output').textContent=wild?f+' · '+(3+f/30).toFixed(3)+' s':'Ruta '+f
+ const urls=[next+'/source/',previous+'/mesh/',next+'/mesh/',previous+'/motion/',next+'/wire/',next+'/motion/'].map(path=>path+filename)
+ if(wild)urls[3]='separation/'+f+'-1.png'
+ Promise.all(urls.map(url=>{let img=new Image();img.src=url;return img.decode().then(()=>img)})).then(images=>{
+ if(ticket!==key)return
+ panels.forEach(({im,label},i)=>{
+ label.textContent=labels[i]
+ im.width=wild?440:512;im.height=wild?280:384
+ const g=im.getContext('2d');g.imageSmoothingEnabled=false
+ const scale=i===0?1:2
+ if(wild&&i!==3)g.drawImage(images[i],100*scale,210*scale,220*scale,140*scale,0,0,440,280)
+ else g.drawImage(images[i],0,0,im.width,im.height)
+ })
+ if(timer)timer=setTimeout(()=>{slider.value=+slider.value===+slider.max?slider.min:+slider.value+1;show()},wild?85:55)
+ })
+}
+function stop(){clearTimeout(timer);timer=null;play.textContent='Spela'}
+play.onclick=()=>{if(timer)stop();else{play.textContent='Pausa';timer=setTimeout(show,1)}}
+scene.onchange=()=>{
+ stop();const wild=scene.selectedIndex
+ slider.min=wild?120:1;slider.max=wild?180:30;slider.value=wild?153:22
+ $('#note').textContent=wild?'Samma startmesh med 1 500 noder vid 3 s. Högerkolumnen använder rörelse i optimeringen och tillåter fler diagonalbyten.':'320 noder. Samma startmesh och samma budget för diagonalbyten. Kontrollens rörelsefält mäts först för visningen. Till höger påverkar det också geometrin.'
+ show()
+}
+onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();stop();slider.value=+slider.value+(e.key==='ArrowRight'?1:-1);show()}}
+slider.oninput=()=>{stop();show()};scene.onchange()
+</script></html>

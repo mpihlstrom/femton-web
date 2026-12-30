@@ -1,0 +1,61 @@
+<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · KDDT</title>
+<style>
+body{background:#121718;color:#e7f2ef;font:16px/1.5 system-ui;max-width:1400px;margin:2vw auto;padding:0 2vw}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}canvas{width:100%;display:block}
+nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:15px 0}input{flex:1;accent-color:#c3ef79}
+select,button{padding:9px 16px;border:0;border-radius:6px;color:#182215;background:#c3ef79;cursor:pointer}
+output{color:#c3ef79;font-variant-numeric:tabular-nums}p{color:#aac6c1;max-width:100ch}
+h1{font-size:clamp(18px,3vw,30px);margin:0}@media(max-width:850px){section{grid-template-columns:repeat(2,1fr)}}
+</style>
+<h1>Femton · Vem väljer diagonalen?</h1>
+<nav><select id="scene"><option>Bruscirkeln</option><option>Yellelk</option></select>
+<button>Spela</button><input type="range" min="1" max="30" value="22" aria-label="Bildruta"><output></output></nav>
+<section></section>
+<p>Orange visar skillnader i medelhastighet mellan intilliggande trigoner. Färgen når full styrka vid 2 px per ruta. Båda körningarna har samma startmesh, nodantal, delningsbudget och högst 60 diagonalbyten per ruta. Stega med piltangenterna.</p>
+<h2>Samma vinst för två olika rörelsefält</h2>
+<p>Här går alla rörelser längs en gemensam axel, vinkelrät mot den stigande diagonalen. Färgen anger riktning och fart. Vänster fält har ett skarpt språng och mittenfältet ändras jämnt. Trianglarnas medelvärden blir identiska i båda fallen.</p>
+<section id="demo"></section>
+<script>
+const $=s=>document.querySelector(s), slider=$('input'), scene=$('select'), play=$('button')
+const panels=Array.from({length:6},()=>{
+ const panel=document.createElement('div'), im=document.createElement('canvas'), label=document.createElement('span')
+ panel.append(label,im); $('section').append(panel); return {im,label}
+})
+let ticket=0,timer
+function show(){
+ const f=+slider.value,wild=scene.selectedIndex,key=++ticket
+ const filename=String(f).padStart(4,'0')+'.png', base=wild?'motion-mesh':'noise-7'
+ const labels=['Källa','Bild + rörelse','Enbart rörelse',wild?'Positiv divergens före transport':'Känd cirkelrand','Hastighetssprång · bild + rörelse','Hastighetssprång · enbart rörelse']
+ $('output').textContent=wild?f+' · '+(3+f/30).toFixed(3)+' s':'Ruta '+f
+ const urls=['/source/','/inspection/','-kddt/inspection/','/source/','/inspection-flow/','-kddt/inspection-flow/'].map(path=>base+path+filename)
+ if(wild)urls[3]='separation/'+f+'-1.png'
+ Promise.all(urls.map(url=>{let img=new Image();img.src=url;return img.decode().then(()=>img)})).then(images=>{
+ if(ticket!==key)return
+ panels.forEach(({im,label},i)=>{
+ label.textContent=labels[i]
+ im.width=wild?440:512;im.height=wild?280:384
+ const g=im.getContext('2d');g.imageSmoothingEnabled=false
+ if(wild&&i===0)g.drawImage(images[i],100,210,220,140,0,0,440,280)
+ else g.drawImage(images[i],0,0,im.width,im.height)
+ if(!wild&&i===3){g.beginPath();g.arc(156+6*f,192,90,0,2*Math.PI);g.lineWidth=3;g.strokeStyle='#ff9933';g.stroke()}
+ })
+ if(timer)timer=setTimeout(()=>{slider.value=+slider.value===+slider.max?slider.min:+slider.value+1;show()},wild?85:55)
+ })
+}
+function stop(){clearTimeout(timer);timer=null;play.textContent='Spela'}
+play.onclick=()=>{if(timer)stop();else{play.textContent='Pausa';timer=setTimeout(show,1)}}
+scene.onchange=()=>{stop();slider.min=scene.selectedIndex?120:1;slider.max=scene.selectedIndex?180:30;slider.value=scene.selectedIndex?153:22;show()}
+onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();stop();slider.value=+slider.value+(e.key==='ArrowRight'?1:-1);show()}}
+slider.oninput=()=>{stop();show()};scene.onchange()
+;['Språng · ±⅓','Linjär variation · −1 till 1','KDDT-anpassning i båda fallen'].forEach((label,i)=>{
+ const panel=document.createElement('div'),im=document.createElement('canvas')
+ panel.append(label,im);$('#demo').append(panel);im.width=im.height=320;im.style.maxWidth='320px'
+ const g=im.getContext('2d'),grad=g.createLinearGradient(0,0,320,320)
+ grad.addColorStop(0,'#0061db');grad.addColorStop(.5,'#182022');grad.addColorStop(1,'#ff912a')
+ if(i===1){g.fillStyle=grad;g.fillRect(0,0,320,320)}
+ else{g.fillStyle='#653f25';g.fillRect(0,0,320,320);g.fillStyle='#10365f';g.beginPath();g.moveTo(0,0);g.lineTo(320,0);g.lineTo(0,320);g.fill()}
+ g.beginPath();g.moveTo(0,320);g.lineTo(320,0);g.strokeStyle='#c3ef79';g.lineWidth=2;g.stroke()
+ g.fillStyle='white';g.font='20px system-ui';g.fillText('−⅓',72,85);g.fillText('+⅓',206,240)
+})
+</script></html>

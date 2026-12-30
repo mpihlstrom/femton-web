@@ -7,3 +7,4 @@ public/femton.wasm.tmp*
 data/
 public/presets/cameraman_2015.qua
 .wasm-build/
+__pycache__/

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Video Studio · Femton</title>
+    <link rel="stylesheet" href="./src/fit/studio.css" />
+    <link rel="stylesheet" href="./src/video/studio.css" />
+  </head>
+  <body>
+    <header>
+      <svg
+        viewBox="0 0 34 32"
+        width="32"
+        height="32"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2 28 13 3l18 5-6 21L2 28 19 16 13 3m6 13 12-8m-12 8 6 13Z" />
+        <path d="M2 28 13 3l6 13Z" fill="currentColor" />
+      </svg>
+      <a href="./">Femton</a><span>/</span>
+      <h1>Video Studio</h1>
+      <div class="actions"><a href="./fit.html">Mesh Studio ↗</a></div>
+    </header>
+    <main>
+      <aside>
+        <form novalidate>
+          <fieldset>
+            <section>
+              <div class="row">
+                <h2>Source video</h2>
+                <button id="example" type="button">Example</button>
+              </div>
+              <input id="file" type="file" accept="video/*,.mkv,.avi,.mov" hidden />
+              <button type="button" id="open"><span id="filename">Choose video</span><b>Browse…</b></button>
+              <p id="metadata">Open a local file or try yellelk.mp4</p>
+            </section>
+            <section>
+              <h2>Clip</h2>
+              <div class="pair">
+                <label>Start (s)<input type="number" step="any" min="0" id="start" value="3" /></label>
+                <label>End (s)<input type="number" step="any" min="0" id="end" /></label>
+              </div>
+              <label class="row"
+                >Frame rate (fps)<input type="number" step="any" min="1" max="120" id="fps" value="30"
+              /></label>
+            </section>
+            <section>
+              <h2>Sampling</h2>
+              <label class="row"
+                >Crop<select id="crop">
+                  <option value="square">Center square</option>
+                  <option value="full">Full frame</option>
+                </select></label
+              >
+              <label class="row"
+                >Long side (px)<input type="number" min="32" max="2048" step="2" value="512" id="size"
+              /></label>
+              <p id="estimate"></p>
+            </section>
+            <section>
+              <h2>Mesh tracking</h2>
+              <label class="row"
+                >Fixed node count<input type="number" min="16" max="20000" id="nodes" value="500"
+              /></label>
+              <label class="row"
+                >Refract
+                <select id="refract">
+                  <option value="0">Off</option>
+                  <option value="1">Flow</option>
+                  <option value="2">Flow + image</option>
+                  <option value="4">Flow + image · half early</option>
+                  <option value="5">Divergence · midpoint</option>
+                  <option value="3">Divergence · along edge</option>
+                  <option value="6">Temporal · triangle split</option>
+                  <option value="7">Temporal · motion contours</option>
+                </select>
+              </label>
+              <p>
+                Split before transport where flow bends a contour. Flow + image also checks predicted fit.
+                Half early and both divergence modes reserve half the swaps for later when temporary nodes
+                are off. Divergence favors late splits where motion pulls the image apart.
+                Temporal splits triangle interiors before transport using flow divergence and shear, even at low contrast.
+                Motion contours also fit a velocity field within each triangle and use it to move nodes, flip diagonals and choose splits and collapses.
+                Cyan marks early splits, orange pruned splits, pink divergence trials that produced a node
+                and yellow other late splits.
+              </p>
+              <div id="expansion-settings" hidden>
+                <label class="row"
+                  >Temporary nodes<input id="expansion" type="number" value="0" min="0" max="100"
+                /></label>
+                <p>
+                  0 pairs each split with a collapse. A positive limit lets the mesh grow during transport,
+                  then removes nodes before color fitting. Slower.
+                </p>
+              </div>
+              <div id="coherence-settings" hidden>
+                <label><input id="unified" type="checkbox" checked /> Affine RGB + velocity</label>
+                <p>Interpolate all five components from independent triangle corners. Uncheck for constant velocity per triangle.</p>
+                <label class="row">Velocity observations
+                  <select id="velocity-model">
+                    <option value="surface">Pixel squares</option>
+                    <option value="point">Pixel centers</option>
+                  </select>
+                </label>
+                <p>Centers fit flow at sample points. Nodes follow sampled flow. RGB guides position steps and motion checks crossings.</p>
+                <label class="row">Diagonal rule
+                  <select id="motion-only">
+                    <option value="0">Image + motion</option>
+                    <option value="1">Motion only · KDDT</option>
+                  </select>
+                </label>
+                <p>Motion only ranks and flips diagonals by velocity fit. Kinetic flips and color fitting stay active.</p>
+                <div>
+                  <label class="row">KDDT floor (px/frame)
+                    <input id="motion-floor" type="number" min="0" step="any" value="0.05" />
+                  </label>
+                  <p>Below this threshold motion abstains. Image fit can still decide in mixed mode.</p>
+                </div>
+                <div id="vote-settings">
+                  <label class="row">Motion vote weight
+                    <input id="vote-weight" type="number" min="0" max="10" step="any" value="0.15" />
+                  </label>
+                  <p>Stronger motion gains can outweigh a worse image fit. Zero gives image-only votes.</p>
+                  <label><input id="veto" type="checkbox" /> Motion veto</label>
+                  <p>Block optional flips that worsen motion beyond the floor, even at zero weight.</p>
+                </div>
+                <label><input id="changed-only" type="checkbox" /> Skip unchanged regions</label>
+                <p>Limit edits to neighborhoods touching changed RGB pixels. Best for lossless sources.</p>
+                <label class="row" for="coherence">Temporal coherence<output id="coherence-value"></output></label>
+                <input type="range" min="0" max="90" step="5" id="coherence" value="0" />
+                <p>Favor changes that match the video along reliable motion paths. High values can retain old errors.</p>
+                <div id="density-row">
+                  <label class="row">Early split budget
+                    <select id="density"><option value="1">1×</option><option value="2">2×</option>
+                      <option value="3">3×</option><option value="4">4×</option></select>
+                  </label>
+                  <p>Extra triangle splits each cost one collapse. The final node count stays fixed.</p>
+                </div>
+              </div>
+              <label class="row" for="retention">Color retention<output id="retained"></output></label>
+              <input type="range" min="0" max="100" step="5" id="retention" value="0" />
+              <p id="budget"></p>
+              <p>Pixel average · Consec · Diagonal optimization</p>
+            </section>
+            <section>
+              <h2>Tracking experiments</h2>
+              <label class="row" for="luma">Luma weight<output id="luma-value"></output></label>
+              <input type="range" min="0" max="95" step="5" id="luma" value="0" />
+              <p>
+                Blend RGB and luma errors after the first frame. Higher weights prioritize light and dark
+                detail.
+              </p>
+              <label><input id="crossings" type="checkbox" />Allow flips during correction</label>
+              <label class="row"
+                >Extra step
+                <select id="correction">
+                  <option value="0">Off</option>
+                  <option value="1">Gradient</option>
+                  <option value="2">Contrast transport</option>
+                  <option value="3">Sliced · simultaneous</option>
+                  <option value="4">Sliced · sequential</option>
+                  <option value="5">Sliced · weighted</option>
+                </select>
+              </label>
+              <p>
+                Adjust positions after optical flow and pruning, before recoloring. Contrast transport
+                matches lightness edges in the mesh to the sample. Sliced modes project the mesh and sample
+                onto 16 axes and accept or reject the entire step. Weighted fits one scale per axis.
+              </p>
+            </section>
+          </fieldset>
+          <div id="runbar">
+            <button type="submit" class="primary" id="run" disabled>Fit video</button>
+            <button type="button" hidden id="cancel">Cancel</button>
+          </div>
+        </form>
+      </aside>
+      <article>
+        <div class="tools">
+          <div class="tabs">
+            <button data-view="preview" aria-pressed="true">Preview</button>
+            <button data-view="source" disabled>Sample</button>
+            <button data-view="mesh" disabled>Mesh</button>
+            <button data-view="wire" disabled>Edges</button>
+            <button id="motion-tab" data-view="motion" title="Orange marks jumps in velocity, reaching full opacity at 2 px/frame" hidden disabled>Motion</button>
+          </div>
+          <label id="overlay" hidden><input type="checkbox" id="markers" checked />Show splits</label>
+          <span id="resolution"></span>
+        </div>
+        <div id="stage">
+          <div id="picture"><canvas></canvas></div>
+        </div>
+        <div class="readout">
+          <div class="row">
+            <button id="back" aria-label="Previous frame">‹</button>
+            <input id="seek" type="range" aria-label="Time" min="0" value="0" step="0.001" disabled />
+            <button id="forward" aria-label="Next frame">›</button>
+            <span id="counter"></span>
+            <button id="in">Set start</button><button id="out">Set end</button>
+          </div>
+          <p id="stats"></p>
+          <p id="status" role="status">Connecting to local runner…</p>
+          <progress hidden></progress>
+          <p id="error" role="alert"></p>
+          <div id="links" hidden>
+            <a target="_blank" rel="noopener" href="index.html">Gallery ↗</a>
+            <a href="mesh.mp4">Mesh MP4</a><a href="wire.mp4">Edges MP4</a
+            ><a href="compare.mp4">Compare MP4</a> <a href="track.csv" download>Tracking CSV</a
+            ><a href="births.csv" download>Splits CSV</a>
+            <a href="sliced.csv" id="sliced-log" download hidden>Projection trials CSV</a>
+            <a href="velocity.csv" id="velocity-log" download hidden>Triangle velocities CSV</a>
+            <a href="transport.csv" id="vector-log" download hidden>Vectors CSV</a>
+            <a id="qua" download>Frame .qua</a>
+          </div>
+        </div>
+      </article>
+    </main>
+    <script type="module" src="./src/video/studio.ts"></script>
+  </body>
+</html>

@@ -183,6 +183,14 @@ Node* Complex::split(Tri &t, Vec3 u) {
     t3.c.c = mix;
 
     t1.c.c = mix;
+#ifndef __EMSCRIPTEN__
+    const Vec2 va = t1.a.motion, vb = t1.b.motion, vc = t1.c.motion;
+    t2.a.motion = vb;
+    t2.b.motion = vc;
+    t3.a.motion = vc;
+    t3.b.motion = va;
+    t1.c.motion = t2.c.motion = t3.c.motion = va*u.x + vb*u.y + vc*u.z;
+#endif
 
     t2.a.w = t1.b.w;
     t3.a.w = t1.c.w;
@@ -331,6 +339,15 @@ Node* Complex::split_edge(Edge const* e, double f, int64_t ma) {
     t4->a.c = c_o3;
     t4->b.c = c_q3;
     t4->c.c = c_r3;
+#ifndef __EMSCRIPTEN__
+    // Preserve each side independently, including a velocity jump.
+    t2->b.motion = em->nxt->motion;
+    t2->c.motion = em->prv->motion;
+    t2->a.motion = em->nxt->motion = em->motion*f + t2->b.motion*(1-f);
+    t4->b.motion = j->prv->motion;
+    t4->c.motion = j->motion;
+    t4->a.motion = j->motion = j->nxt->motion*f + t4->c.motion*(1-f);
+#endif
     o->w_ = ow;
     o->contrast = ocontrast;
 
