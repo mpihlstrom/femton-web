@@ -165,6 +165,8 @@ struct Complex {
     Node* split_label_edge(Edge* e, double q, Edge*& e1, Edge*& e2);
     Node* split(Tri& t, Vec3 u);
     Node* split(Tri& t, Vec2 coord);
+    // Planar interior vertex split. Move [first,last) in snxt order to q.
+    Node* split_node(Edge* first, Edge* last, Vec2i q, bool fromFirst, bool fromLast);
     Node* split_edge(Tri& t, Vec2 coord);
     Node* split_edge(Edge const* e, double q, int64_t ma = 0);
 

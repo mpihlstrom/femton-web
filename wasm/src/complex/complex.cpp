@@ -1279,3 +1279,49 @@ void Complex::populate_boids_random(int target_count, uint32_t seed, double colo
     init_boids_velocities();
 }
 
+
+// Each cut can inherit from its outgoing half-edge or from its twin's face.
+// Reject before mutation if either bridge or any relocated face would invert.
+Node* Complex::split_node(Edge* first, Edge* last, Vec2i q, bool fromFirst, bool fromLast) {
+    if (torus_mode || !first || !last || first == last || first->n != last->n)
+        return nullptr;
+    Node* p = first->n;
+    if (p->invalid() || p->type_() != Node::Floating ||
+        std::abs(q.x) >= canvas().x || std::abs(q.y) >= canvas().y)
+        return nullptr;
+    Node *b = first->nxt->n, *a = last->nxt->n;
+    if (Vec2i::area(a->cp,p->cp,q) <= 0 || Vec2i::area(b->cp,q,p->cp) <= 0)
+        return nullptr;
+    std::vector<Edge*> moving;
+    for (Edge* h = first; h != last; h = h->snxt()) {
+        if (h->t->invalid() || Vec2i::area(q,h->nxt->n->cp,h->prv->n->cp) <= 0)
+            return nullptr;
+        moving.push_back(h);
+    }
+    auto twinFirst = first->j, twinLast = last->j;
+    auto n = new Node(q, first, p->color);
+    for (auto h : moving) {
+        h->n = n;
+        h->t->_area = h->t->area();
+        h->nxt->n->contours_dirty = true;
+    }
+    p->setentry(last);
+    p->contours_dirty = n->contours_dirty = a->contours_dirty = true;
+    auto upper = new Tri(a,last,p,nullptr,n,twinLast,Tri::Regular);
+    auto lower = new Tri(b,first,n,&upper->b,p,twinFirst,Tri::Regular);
+    auto inherit = [&](Tri* t, Edge* far, Edge* near) {
+        t->a.c = far->c;
+        t->b.c = t->c.c = near->c;
+#ifndef __EMSCRIPTEN__
+        t->a.motion = far->motion;
+        t->b.motion = t->c.motion = near->motion;
+#endif
+        t->sync_color();
+        t->_area = t->area();
+        trigons.push_back(t);
+    };
+    inherit(upper,fromLast ? last->nxt : twinLast,fromLast ? last : twinLast->nxt);
+    inherit(lower,fromFirst ? first->nxt : twinFirst,fromFirst ? first : twinFirst->nxt);
+    nodes.push_front(n);
+    return n;
+}

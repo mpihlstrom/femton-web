@@ -204,6 +204,7 @@ export function videoStudio(): Plugin {
                     Number(options.veto),
                     Number(options.changedOnly),
                     Number(options.points),
+                    options.nodeSplit,
                   ].map(String),
                 ],
                 { detached: true },

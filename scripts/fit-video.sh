@@ -11,11 +11,11 @@ start=${7:-3} duration=${8:-0} crop=${9:-square} retention=${11:-0} refract=${12
 luma=${14:-0} crossings=${15:-0} correction=${16:-0}
 # Argument 17 is reserved for older runs.
 density=${18:-1} coherence=${19:-0} motion_only=${20:-0} motion_floor=${21:-0}
-unified=${22:-0} vote_weight=${23:-0.15} veto=${24:-0} changed_only=${25:-0} points=${26:-0}
+unified=${22:-0} vote_weight=${23:-0.15} veto=${24:-0} changed_only=${25:-0} points=${26:-0} node_split=${27:-0}
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
 mkdir "$out"/{source,qua}
-echo "$width $height $nodes 0 $fps $start $duration $crop $retention $refract $expansion $luma $crossings $correction 0 $density $coherence $motion_only $motion_floor $unified $vote_weight $veto $changed_only $points" > "$out/params.txt"
+echo "$width $height $nodes 0 $fps $start $duration $crop $retention $refract $expansion $luma $crossings $correction 0 $density $coherence $motion_only $motion_floor $unified $vote_weight $veto $changed_only $points $node_split" > "$out/params.txt"
 bin="$PWD/.wasm-build/fit"
 export TMPDIR="$bin/tmp"
 stamp="$bin/video-built"

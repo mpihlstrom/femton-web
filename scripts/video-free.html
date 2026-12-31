@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · Fri rörelse</title>
+<style>
+*{box-sizing:border-box}body{max-width:1780px;margin:2vw auto;padding:0 2vw;background:#131819;color:#edf5ee;font:15px/1.5 system-ui}
+h1{font-size:clamp(22px,3vw,34px);font-weight:550;letter-spacing:-.04em;margin:0}header,nav,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #384241;padding-bottom:12px}
+nav{margin:16px 0}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+select,button{padding:9px 13px;border:1px solid #465450;border-radius:6px;color:inherit;background:#25312f;cursor:pointer;font:inherit}
+section select{width:100%}button:hover,select:hover{border-color:#b4ed84}
+input{accent-color:#c3ef79}input[type=range]{flex:1;min-width:120px}#play{background:#c3ef79;color:#11211a;min-width:90px}
+output,a,strong{color:#c3ef79;font-variant-numeric:tabular-nums}a{margin-left:auto}canvas{width:100%;display:block;background:#0f1314;margin:10px 0;cursor:crosshair}
+small,p,summary,header span{color:#afc2bd}small{font-size:13px;font-variant-numeric:tabular-nums}section p{font-size:14px;margin:6px 0}
+summary{cursor:pointer}details{margin-top:20px;border-top:1px solid #384241;padding-top:12px;max-width:110ch}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>Femton · Fri rörelse</h1><span>Yellelk · @TIME@ s · 1 500 noder vid start · 60 steg utan ny bild</span></header>
+<nav><button id="play">Spela</button><button id="prev" aria-label="Föregående">←</button><button id="next" aria-label="Nästa">→</button>
+<input id="step" aria-label="Steg" type="range" min="0" max="60" value="0"><output id="count"></output>
+<select aria-label="Hastighet" id="speed"><option value="250">4 steg/s</option><option value="100" selected>10 steg/s</option><option value="33">30 steg/s</option></select></nav>
+<nav><label><input id="zoom" type="checkbox"> Utsnitt</label><label><input id="wire" type="checkbox"> Triangulering</label>
+<label><input id="jump" type="checkbox"> Rörelsesprång</label><label><input id="follow" type="checkbox"> Följ startnod</label>
+<label hidden id="tear-label"><input id="tears" type="checkbox"> Noddelningar</label>
+<button id="focus92" hidden>Följ nod 92</button>
+<label id="mean-label" hidden><input type="checkbox" id="means"> Trigonmedel</label>
+<button id="example">Nod @NODE@ · steg 24</button><output id="node"></output></nav>
+<main></main>
+<p>Klicka i bilden för att följa en av de ursprungliga noderna i alla tre körningarna. Den gröna linjen visar banan hittills. Orange pilar visar hörnens hastigheter och den vita pilen visar nodens faktiska förflyttning till nästa steg, båda förstorade 8 gånger.</p>
+<details><summary>Vad skiljer försöken åt?</summary>
+<p>Alla börjar med samma mesh från modell E och DIS med gaussisk utjämning. Varje trigonhörn har en färg och en hastighet. Consec överför dem vid kinetiska flippar. Bildramen ligger still. Inga nya observationer, ingen färgblandning eller anpassning mot en målbild.</p>
+<p><strong>Consec</strong> låter varje trigonhörn rösta med sin vinkel. <strong>Nodtröghet</strong> låser i stället nodens första medelhastighet. I <strong>Enkelkorsning</strong> förkortas steg som skulle kräva flera samtidiga flippar.</p>
+<p><strong>Refract</strong> delar upp till 80 långa färg- eller rörelsekanter per steg. <strong>Hygien</strong> lägger till sammanslagning av mycket korta kanter och försiktig decimering. <strong>KDDT</strong> lägger också till diagonalbyten som minskar riktningsskillnader i hastighetsytan. <strong>Hörnval</strong> använder samma ingrepp men väljer den hörnhastighet som ligger närmast det vinkelviktade medlet.</p>
+<p>Rörelsesprång visas i orange. Styrkan är det kvadratiska medelvärdets rot för hastighetsskillnaden över hela kanten. En nod som försvinner vid sammanslagning slutar spåras. Nytillkomna noder har egna identiteter. Spelaren visar varje steg även om laddningen begränsar uppspelningshastigheten.</p></details>
+<script src="series.js"></script>
+<script>
+const $=s=>document.querySelector(s),step=$('#step'),fields={},paths={},requests=new Map()
+function unpack(s){
+ const a=atob(s),b=new Uint8Array(a.length)
+ for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i)
+ return new Float32Array(b.buffer)
+}
+function load(src){
+ if(!requests.has(src))requests.set(src,new Promise((resolve,reject)=>{
+  const el=document.createElement('script');el.src=src;el.onload=()=>{el.remove();resolve()};el.onerror=reject;document.head.append(el)
+ }))
+ return requests.get(src)
+}
+let selected=ids.indexOf(Number('@NODE@')),timer=0,ticket=0
+const titles={full:'Consec · vinkelmedel',inertia:'Nodtröghet',base:'Enkelkorsning',refract:'Consec + Refract',hygiene:'Refract + hygien',kddt:'Refract + hygien + KDDT',sector:'Refract + hygien + KDDT · hörnval'}
+if(stats.both){
+ Object.assign(titles,{contour:'KDDT · starkare rörelsekontur',passes:'KDDT · fem pass',both:'KDDT · starkare kontur + fem pass'})
+ const info=document.createElement('p')
+ info.textContent='Alla tre tillägg använder vinkelmedel, Refract, hygien och KDDT. Starkare rörelsekontur sänker gränsen för skydd och delning från 0,75 till 0,20 px/steg och fyrdubblar rörelsens relativa vikt vid delning. Fem pass låter KDDT arbeta upp till fem varv per steg med samma bevarandekrav.'
+ $('details').append(info)
+}
+if(stats.guard){
+ Object.assign(titles,{guard:'KDDT · skydda RMS',ends:'KDDT · skydda ändpunkter'})
+ const info=document.createElement('p')
+ info.textContent='Båda skydden utgår från vanlig KDDT. Vid decimering granskas även kanter under 0,35 px och de båda kanterna vid målnoden som byter granne. Skyddet utlöses över 0,75 px/steg längs kanten i RMS respektive vid minst en ändpunkt. Refract och KDDT använder fortsatt RMS.'
+ $('details').append(info)
+}
+if(stats.tear){
+ Object.assign(titles,{tear:'Noddelning · direkt arv',bleed:'Noddelning · sektorarv'})
+ $('#tear-label').hidden=false
+ const info=document.createElement('p')
+ info.textContent='Noddelningar markeras med ringar vid läget före rörelsen. Högst 12 av 80 delningar per steg används till noddelning. Båda varianterna ärver hastigheter direkt. Sektorarv ändrar bara färgen vid klyftan efter hur nära färgsektorernas bisektriser snittet går.'
+ $('details').append(info)
+}
+const jointView=stats.side && location.search.includes('joint')
+if(stats.joint){
+ Object.assign(titles,{joint:'Hörn + färg',interior:'Trigonmedel + färg'})
+ if(stats.side)Object.assign(titles,{meanonly:'Trigonmedel utan färg',side:'Trigonmedel + färg · sidarv'})
+ $('#focus92').hidden=$('#mean-label').hidden=false
+ const info=document.createElement('p')
+ info.textContent='Hörn + färg låter färgsprång avgränsa rörelsesektorer och höja vikten av deras relativa rörelse. Trigonmedel använder medelhastigheten i varje anslutande trigon för beslutet. Sidarv låter bara nya hörn vid klyftan ärva hastighet från den egna sidan. Vid följning av nod 92 visar den blå banan den nya noden från första steget. Turkosa pilar vid tyngdpunkterna visar trigonernas medelhastigheter.'
+ $('details').append(info)
+}
+if(jointView){
+ selected=ids.indexOf(92)
+ $('#zoom').checked=$('#follow').checked=$('#means').checked=true
+}
+const initial=jointView ? ['joint','interior','side'] :
+ stats.tear && location.search.includes('tear') ? ['kddt','tear','bleed'] :
+ stats.guard && location.search.includes('guard') ? ['kddt','guard','ends'] :
+ stats.both && location.search.includes('motion') ? ['kddt','contour','both'] : ['full','inertia','kddt']
+const panels=initial.map((key,i)=>{
+ const el=document.createElement('section')
+ el.innerHTML='<select aria-label="Variant '+(i+1)+'">'+Object.entries(titles).map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select><canvas width="1024" height="1024"></canvas><footer><small></small><a>Hämta .qua</a></footer><p></p><output></output>'
+ $('main').append(el)
+ const choice=el.querySelector('select'),c=el.querySelector('canvas')
+ choice.value=key
+ c.onclick=ev=>{
+  stop();const rect=c.getBoundingClientRect(),[x,y,w]=view(),px=x+w*(ev.clientX-rect.left)/rect.width,py=y+w*(ev.clientY-rect.top)/rect.height
+  const p=paths[choice.value];if(!p)return
+  let best=Infinity
+  for(let j=0;j<ids.length;j++){
+    const [a,b]=pos(p,+step.value,j),dist=(a-px)**2+(b-py)**2
+    if(a>=0&&dist<best){best=dist;selected=j}
+  }
+  $('#follow').checked=true;draw()
+ }
+ return {choice,c,el}
+})
+function pos(p,f,j=selected){const k=(f*ids.length+j)*2;return [p[k],p[k+1]]}
+function view(){return $('#zoom').checked?(jointView?[110,180,190]:[0,132,288]):[0,0,512]}
+function arrow(g,x,y,u,v,col,width){
+ const len=8*Math.hypot(u,v)
+ if(len<.2)return
+ g.save();g.translate(x,y);g.rotate(Math.atan2(v,u));g.strokeStyle=col;g.lineWidth=width;g.beginPath();g.moveTo(0,0);g.lineTo(len,0)
+ const r=Math.min(3,len*.4);g.lineTo(len-r,r*.6);g.moveTo(len,0);g.lineTo(len-r,-r*.6);g.stroke();g.restore()
+}
+function paint({el,c},key,f,name,img){
+ const g=c.getContext('2d'),[x,y,w]=view(),z=1024/w
+ g.drawImage(img,2*x,2*y,2*w,2*w,0,0,1024,1024)
+ g.save();g.scale(z,z);g.translate(-x,-y)
+ const p=paths[key], [a,b]=pos(p,f),votes=[],means=[]
+ if($('#wire').checked||$('#jump').checked||$('#follow').checked){
+  const m=fields[key+'/'+name],pending=new Map()
+  g.beginPath();g.lineWidth=1.1/z;g.strokeStyle='#72ffcc85'
+  for(let i=0;i<m.length;i+=12){
+   if($('#wire').checked){g.moveTo(m[i],m[i+1]);g.lineTo(m[i+4],m[i+5]);g.lineTo(m[i+8],m[i+9]);g.closePath()}
+   for(let j=i;j<i+12;j+=4){
+    if(m[j]===a&&m[j+1]===b){
+     votes.push([m[j+2],m[j+3]])
+     means.push([0,1,2,3].map(k=>(m[i+k]+m[i+k+4]+m[i+k+8])/3))
+    }
+    if(!$('#jump').checked)continue
+    const l=j===i+8?i:j+4
+    const u=m[j]+','+m[j+1],v=m[l]+','+m[l+1],r=pending.get(v+';'+u)
+    if(!r)pending.set(u+';'+v,[j,l])
+    else{
+     const [q,h]=r,dx=m[j+2]-m[h+2],dy=m[j+3]-m[h+3],ex=m[l+2]-m[q+2],ey=m[l+3]-m[q+3]
+     r.push(Math.sqrt((dx*dx+dy*dy+dx*ex+dy*ey+ex*ex+ey*ey)/3))
+    }
+   }
+  }
+  g.stroke()
+  g.lineWidth=3/z;g.strokeStyle='#ff9037'
+  for(const [j,l,v] of pending.values())if(v>.1){g.globalAlpha=Math.min(1,v/2);g.beginPath();g.moveTo(m[j],m[j+1]);g.lineTo(m[l],m[l+1]);g.stroke()}
+  g.globalAlpha=1
+ }
+ const s=stats[key][f]
+ if($('#tears').checked && s.openings){
+  g.strokeStyle='#ffde61';g.lineWidth=2/z
+  for(const [x,y] of s.openings){g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.stroke()}
+ }
+ el.querySelector('small').textContent=s.nodes+' noder · '+s.splits+' delningar'+(s.openings?' varav '+s.openings.length+' noddelningar':'')+' · '+s.merges+' sammanslagningar'
+ el.querySelector('p').textContent=s.crossings+' delsteg med flip · '+s.kddt+' fria byten'
+ el.querySelector('a').href=key+'/qua/'+name+'.qua'
+ const text=el.querySelector('output');text.textContent=''
+ if($('#follow').checked){
+  if($('#means').checked)for(const [x,y,u,v] of means)arrow(g,x,y,u,v,'#06ecff',3/z)
+  if(ids[selected]===92 && s.child){
+   g.beginPath();const start=pos(p,0)
+   g.moveTo(...start)
+   for(let i=1;i<=f;i++)if(stats[key][i].child)g.lineTo(...stats[key][i].child)
+   g.strokeStyle='#409dff';g.lineWidth=4/z;g.stroke()
+   g.beginPath();g.arc(...s.child,5/z,0,Math.PI*2);g.fillStyle='#409dff';g.fill()
+  }
+  g.beginPath()
+  for(let i=0;i<=f;i++){const [u,v]=pos(p,i);if(u<0)break;g.lineTo(u,v)}
+  g.strokeStyle='#152014';g.lineWidth=5/z;g.stroke();g.strokeStyle='#bcff5e';g.lineWidth=3/z;g.stroke()
+  if(a<0)text.textContent='Noden har försvunnit'
+  else{
+   for(const [u,v] of votes)arrow(g,a,b,u,v,'#ff912a',3/z)
+   const [u,v]=f<60?pos(p,f+1):[-1,-1]
+   if(u>=0)arrow(g,a,b,u-a,v-b,'white',2/z)
+   g.beginPath();g.arc(a,b,6/z,0,2*Math.PI);g.lineWidth=2/z;g.strokeStyle='#111';g.stroke();g.fillStyle='#bcff5e';g.fill()
+   text.textContent=votes.length+' hörn · '+(u>=0?'nästa steg ('+(u-a).toFixed(2)+', '+(v-b).toFixed(2)+') px':f===60?'slut':'försvinner i nästa steg')
+  }
+ }
+ if($('#follow').checked && ids[selected]===92 && a>=0 && s.child)
+  text.textContent+=' · gap '+Math.hypot(s.child[0]-a,s.child[1]-b).toFixed(2)+' px'
+ g.restore()
+}
+function stop(){clearTimeout(timer);timer=0;$('#play').textContent='Spela'}
+async function draw(){
+ const id=++ticket,f=+step.value,name=String(f).padStart(4,'0'),t=performance.now()
+ $('#count').textContent='Steg '+f+' / 60';$('#node').textContent=$('#follow').checked?'Nod '+ids[selected]:''
+ const arr=await Promise.all(panels.map(async ({choice})=>{
+  const key=choice.value,img=new Image();img.src=key+'/frames/'+name+'.png'
+  const extra=$('#jump').checked||$('#wire').checked||$('#follow').checked
+  await Promise.all([img.decode(),load(key+'/paths.js'),extra?load(key+'/view/'+name+'.js'):null])
+  return [key,img]
+ }))
+ if(id!==ticket)return
+ arr.forEach(([key,img],i)=>paint(panels[i],key,f,name,img))
+ if(timer)timer=setTimeout(()=>{step.value=f===60?0:f+1;draw()},Math.max(1,+$('#speed').value-performance.now()+t))
+}
+$('#play').onclick=()=>{if(timer)stop();else{$('#play').textContent='Pausa';timer=setTimeout(draw,1)}}
+$('#focus92').onclick=()=>{stop();step.value=0;selected=ids.indexOf(92);$('#follow').checked=$('#zoom').checked=$('#means').checked=true;draw()}
+$('#means').onchange=()=>{if($('#means').checked)$('#follow').checked=true;draw()}
+$('#example').onclick=()=>{stop();step.value=24;selected=ids.indexOf(Number('@NODE@'));$('#follow').checked=$('#zoom').checked=true;draw()}
+function move(d){stop();step.value=+step.value+d;draw()}
+$('#next').onclick=()=>move(1);$('#prev').onclick=()=>move(-1)
+document.querySelectorAll('input,select').forEach(el=>el.oninput=()=>{stop();draw()})
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}}
+draw()
+</script></html>

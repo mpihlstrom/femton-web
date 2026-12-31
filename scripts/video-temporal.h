@@ -28,7 +28,7 @@ double boundary(Vec2 p) {
     return (std::max(0., div) + .45 * shear + .2 * std::max(0., -div)) / (6 * r);
 }
 
-std::vector<Forecast> prepare(int expansion) {
+std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     double distance = 0;
     for (auto n : com->ns)
         if (n->type_() == Node::Floating)
@@ -67,6 +67,63 @@ std::vector<Forecast> prepare(int expansion) {
     std::stable_sort(sites.begin(), sites.end(), [](auto &a, auto &b) { return a.score > b.score; });
     std::vector<Forecast> result;
     std::unordered_set<Node *> blocked;
+    // Spend up to half of the same birth budget on separated sectors.
+    // Remaining slots, including rejected proposals, go to triangle splits.
+    std::vector<tear::Proposal> proposals;
+    if (nodeSplit) proposals = tear::candidates();
+    if (nodeSplit && std::getenv("VIDEO_TEAR_BORDER")) {
+        // Use the same border attenuation as cornerVelocity. The score
+        // is quadratic in the expected opening speed.
+        for (auto &p : proposals) {
+            Vec2 v = pos(p.node);
+            double scale = std::clamp(std::min({v.x, v.y, W-v.x, H-v.y}) / 21., 0., 1.);
+            p.score *= scale * scale;
+        }
+        std::stable_sort(proposals.begin(), proposals.end(),
+                         [](auto &a, auto &b) { return a.score > b.score; });
+    }
+    // Diagnostic window only for the Yellelk replay. Do not relax the
+    // opening test or change the split budget.
+    if (nodeSplit && std::getenv("VIDEO_TEAR_WINDOW")) {
+        std::stable_partition(proposals.begin(), proposals.end(), [](auto &proposal) {
+            Vec2 v = pos(proposal.node);
+            return v.x >= 150 && v.x < 240 && H-v.y >= 220 && H-v.y < 330;
+        });
+    }
+    for (auto proposal:proposals) {
+        if (int(result.size()) >= (budget+1)/2) break;
+        auto p=proposal.node;
+        if (blocked.count(p) || p->invalid() || !activity::star(p)) continue;
+        auto protect=blocked;
+        protect.insert(p);
+        for (auto h:*p) protect.insert(h->nxt->n);
+        Edge *remove=expansion ? nullptr : cheapStar(&protect);
+        if (!expansion && !remove) break;
+        Patch old,merged;
+        double cost=0;
+        if (remove) {
+            collapseTrial(remove,old,merged,true);
+            cost=trialScore(old,merged,0).pay;
+        }
+        auto fresh=tear::apply(proposal,nodeSplit==2);
+        if (!fresh) continue;
+        if (splitAudit::out.is_open())
+            splitAudit::live.push_back({p, fresh, splitAudit::frame, ++splitAudit::index});
+        torn.insert(p);
+        torn.insert(fresh);
+        newborn.insert(fresh);
+        blocked=std::move(protect);
+        blocked.insert(fresh);
+        if (remove) {
+            for (auto h:*remove->n) blocked.insert(h->nxt->n);
+            blocked.insert(remove->n);
+            collapseNode(remove);
+            for (auto &f:merged) f.commit();
+            ++pairs;
+            transferCost+=cost;
+        }
+        result.push_back({fresh,nullptr,nullptr,pos(fresh),{},0,0,cost,true});
+    }
     for (auto &s : sites) {
         if (int(result.size()) >= budget)
             break;

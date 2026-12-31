@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · En reva</title>
+<style>
+*{box-sizing:border-box}body{max-width:1640px;margin:20px auto;padding:0 2vw;background:#101618;color:#e3eeee;font:15px/1.45 system-ui}
+header,nav,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1{font-size:clamp(22px,2.1vw,30px);letter-spacing:-.04em;margin:0}nav{margin:16px 0}
+button,select{background:#233032;border:1px solid #49595a;color:inherit;padding:8px 11px;border-radius:6px;cursor:pointer;font:inherit}
+input{accent-color:#c3ef79}#step{flex:1;min-width:120px}#play{background:#c3ef79;color:#11211a;min-width:75px}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+section>select,canvas{width:100%;display:block}canvas{margin:9px 0;border-radius:4px}small,summary,p,header span{color:#b4c6c7}
+p{max-width:105ch}a,output,strong{color:#c3ef79}a{margin-left:auto}footer{font-size:14px}
+small{display:block;min-height:2.9em}summary{cursor:pointer}details{border-top:1px solid #334142;padding-top:12px}
+@media(max-width:780px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>Femton · En reva</h1><span>256 × 256 px · Consec · vinkelmedel</span></header>
+<nav><select id="group" aria-label="Jämförelse">
+<option value="base">1. Vad gör hastighetsarvet?</option>
+<option value="time">2. När prövas delning?</option>
+<option value="tip">3. Kontroll med fyra prövningar</option>
+<option value="limit">4. Hur känslig är tröskeln?</option>
+<option value="drift">5. Förskjutning och bildram</option>
+</select>
+<label><input type="checkbox" id="neutral" checked> Markera jämvikt</label>
+<label><input type="checkbox" id="wire"> Kanter</label>
+<label><input type="checkbox" id="events" checked> Nya delningar</label>
+<label><input type="checkbox" id="zoom"> Förstora mitten</label></nav>
+<nav><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button>
+<input type="range" min="0" max="48" value="9" id="step" aria-label="Steg">
+<output></output><select id="speed" aria-label="Uppspelning"><option value="250">4 steg/s</option><option value="80">12 steg/s</option><option value="650">Långsamt</option></select></nav>
+<p id="intro"></p>
+<main></main>
+<p>Det mörka fältet markerar trigoner vars tre hörn har jämviktshastigheten. Avmarkera för att se den ärvda färgytan. Gula ringar visar var noder delades före förflyttning. Diagrammen visar varje delnings höjd över tid. Den gröna linjen följer aktuellt steg.</p>
+<details><summary>Vad händer i nätet?</summary>
+<p>De båda sidorna rör sig från varandra med en pixel per tidsenhet vardera. Vid ytterkanterna avtar hastigheten och ramen står stilla. Vid start delas en enda nod i mitten med en öppning på 0,42 px, utom i kontrollerna utan startreva. Nätet avgör sedan alla delningar med samma lokala regel oavsett position. Vid jämviktsarv får alla hörn i de två nya trigonerna medelvärdet av de separerande sektorernas hastigheter. Grundförsöken använder direkt färgarv. I T-försöken står den övre halvan stilla och räknas med i jämviktsfältets höjd.</p>
+<p>Tröskeln 2,60 är vald efter en sökning. En rak ostörd kontur får 2,546 i poäng. Vid spetsen ändras sektorernas vinklar och poängen kan överstiga tröskeln. Noder som är direkta grannar delas inte i samma pass. Antalet i varje vy avser noddelningar inklusive startrevan. Refract delar kanter och ingår inte i det antalet. Höjd anger hela jämviktsfältets vertikala utsträckning, även om det består av flera delar.</p>
+<p>Med underhåll avses hygien, KDDT och Refract i slutet av varje steg. I varianterna märkta ¼ är den totala rörelsetiden per steg en fjärdedel. I försöken med fyra delsteg går det däremot en hel tidsenhet per visat steg.</p>
+</details>
+<script src="series.js"></script>
+<script>
+const $=q=>document.querySelector(q),step=$('#step'),fields={},cache=new Map()
+const names={unseeded:'Ingen startreva',direct:'Direkt arv',mean:'Jämviktsarv',plain:'Utan startreva · ingen tröskel',early:'Jämvikt · 2,55',narrow:'Jämvikt · 2,64',high:'Jämvikt · 2,70',drift:'Jämvikt · drift +0,25',full:'Allt underhåll',refine:'Enbart Refract',maintain:'Hygien och KDDT',fullcontrol:'Allt underhåll · utan start',slower:'Refract · ¼',slowerfull:'Allt underhåll · ¼',coarse:'Fyra delsteg · pröva en gång',fine:'Fyra delsteg · pröva fyra gånger',finecontrol:'Fyra prövningar · utan start',finedirect:'Fyra prövningar · direkt arv'}
+const groups={
+ base:['unseeded','direct','mean','Utan Refract och hygien. Jämför samma raka kontur utan startreva, med direkt hastighetsarv och med jämvikt i klyftan.'],
+ time:['mean','coarse','fine','Till vänster visas grundförsöket. Mitten och höger har samma fyra rörelsedelsteg och samma underhåll. Bara antalet prövningar av noddelning skiljer dem åt.'],
+ tip:['finecontrol','finedirect','fine','Alla tre har underhåll och prövar delning vid vart och ett av fyra rörelsedelsteg.'],
+ limit:['early','narrow','high','Alla tre har en startreva och jämviktsarv. Bara tröskeln varierar.'],
+ drift:['plain','mean','drift','Vänster visar spontana delningar utan extra tröskel. Höger har en gemensam drift på +0,25 px per steg i mitten av nätet. Bildramen ligger stilla.']
+}
+if(runs.tflowfine){
+ const variants={iavg:'I · medelfärg',icarry:'I · medelfärg + bisektor',iflow:'I · medelfärg + jämviktsarv',tdirect:'T · direkt färgarv',tsector:'T · bisektor vid P och Q',tcarry:'T · bisektor även vid spetsen',tflow:'T · färg från jämviktssektorn'}
+ for(const [k,v] of Object.entries(variants)){names[k]=v;names[k+'fine']=v+' · Refract'}
+ const extra={
+  i:['I · medelfärg',['mean','iavg','iflow'],'Vänster visar direkt arv. I mitten får den första öppningen medelfärgen från de två sidorna. Till höger förs den färgen vidare av hörn som redan rör sig med klyftan.'],
+  t:['T · takfärgen',['tdirect','tcarry','tflow'],'Taket står stilla. Vid den första delningen i T-korsningen öppnar sig den nedre konturen. Mitten använder färgsektorernas vinklar, höger låter jämviktssektorn bära takets färg vidare.'],
+  ifine:['I · med Refract',['fine','iavgfine','iflowfine'],'Samma färgregler som i I-försöket med fyra prövningar, hygien, KDDT och Refract.'],
+  tfine:['T · med Refract',['tdirectfine','tcarryfine','tflowfine'],'Samma färgregler som i T-försöket med fyra prövningar, hygien, KDDT och Refract. Växla Markera jämvikt för att jämföra revan med rörelsefältet.']
+ }
+ for(const [key,[title,panels,info]] of Object.entries(extra)){
+  groups[key]=[...panels,info]
+  $('#group').add(new Option(title,key))
+ }
+}
+if(runs.grid2ref){
+ Object.assign(names,{tflowfine:'T · 16 px · allt underhåll',grid4:'T · 4 px · allt underhåll',grid2:'T · 2 px · allt underhåll',grid2ref:'T · 2 px · endast Refract'})
+ groups.scale=['tflowfine','grid4','grid2','Samma T och Refract-gräns på 2 px. Bara startnätets cellstorlek varierar. Hygien kan genast förenkla de tätaste näten.']
+ groups.spikes=['grid4','grid2','grid2ref','Till höger är hygien och KDDT avstängda. Vid steg 6 syns spikar trots att ingen kinetisk flip ännu skett. Första flippen i den körningen sker vid steg 8.']
+ $('#group').add(new Option('T · startcellens storlek','scale'))
+ $('#group').add(new Option('T · före första flippen','spikes'))
+}
+function unpack(s){return new Float32Array(Uint8Array.from(atob(s),x=>x.charCodeAt(0)).buffer)}
+function load(k){
+ if(!cache.has(k))cache.set(k,new Promise((ok,fail)=>{
+ const e=document.createElement('script');e.src=k+'.js';e.onload=()=>{e.remove();ok()};e.onerror=fail;document.head.append(e)
+ }))
+ return cache.get(k)
+}
+const views=[0,1,2].map(i=>{
+ const e=document.createElement('section')
+ e.innerHTML='<select aria-label="Variant '+(i+1)+'">'+Object.entries(names).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select><canvas width="768" height="768"></canvas><footer><span></span><a>Mesh</a></footer><canvas width="600" height="100"></canvas><small></small>'
+ $('main').append(e);return e
+})
+let timer=0,token=0
+function paint(el,k,f,img,id){
+ const [c,chart]=el.querySelectorAll('canvas'),g=c.getContext('2d'),r=runs[k][f]
+ const z=$('#zoom').checked?6:3,offset=z===6?64:0
+ g.save();g.scale(z,z);g.translate(-offset,-offset);g.drawImage(img,0,0,256,256)
+ const mesh=fields[k+'/'+id]
+ for(const fill of [true,false]){
+  if(!$(fill?'#neutral':'#wire').checked)continue
+  g.beginPath()
+  for(let i=0;i<mesh.length;i+=7){
+   if(fill&&!mesh[i+6])continue
+   g.moveTo(mesh[i],mesh[i+1]);g.lineTo(mesh[i+2],mesh[i+3]);g.lineTo(mesh[i+4],mesh[i+5]);g.closePath()
+  }
+  if(fill){g.fillStyle='#192137';g.fill()}
+  else{g.strokeStyle='#e3f8f87a';g.lineWidth=1/z;g.stroke()}
+ }
+ if($('#events').checked)for(const [x,y] of r.events){
+  g.beginPath();g.arc(x,y,7/z,0,Math.PI*2);g.strokeStyle='#ffdc60';g.lineWidth=3/z;g.stroke()
+ }
+ g.restore()
+ const a=el.querySelector('a');a.href=k+'/qua/'+id+'.qua'
+ const ctx=chart.getContext('2d')
+ ctx.fillStyle='#1c2729';ctx.fillRect(0,0,600,100)
+ let count=0
+ runs[k].forEach((row,i)=>{
+  for(const [,y] of row.events){
+   if(i<=f)count++
+   ctx.fillStyle=i<=f?'#ffdc60':'#677777';ctx.fillRect(i*12+10,3+y*90/256,5,4)
+  }
+ })
+ ctx.fillStyle='#c3ef79';ctx.fillRect(11+12*f,0,2,100)
+ el.querySelector('span').textContent=count+' noddelningar · '+r.nodes+' noder'
+ el.querySelector('small').textContent='Höjd '+r.extent.toFixed(1)+' px · '+r.crossings+' delsteg med flip · '+r.events.length+' nya noddelningar · '+(r.splits-r.events.length)+' kantdelningar'
+}
+async function draw(){
+ const t=++token,f=+step.value,id=String(f).padStart(4,'0'),start=performance.now()
+ const items=await Promise.all(views.map(async el=>{
+  const k=el.querySelector('select').value,img=new Image();img.src=k+'/frames/'+id+'.png'
+  await Promise.all([img.decode(),load(k+'/view/'+id)]);return [el,k,f,img,id]
+ }))
+ if(t!==token)return
+ items.forEach(item=>paint(...item));$('output').value='Steg '+f+' / 48'
+ if(timer)timer=setTimeout(()=>{step.value=f===48?0:f+1;draw()},Math.max(1,+$('#speed').value-performance.now()+start))
+}
+function stop(){clearTimeout(timer);timer=0;$('#play').textContent='Spela'}
+function move(d){stop();step.value=Number(step.value)+d;draw()}
+$('#play').onclick=()=>{if(timer)return stop();$('#play').textContent='Pausa';if(+step.value===48)step.value=0;timer=setTimeout(draw,1)}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1)
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}}
+document.querySelectorAll('input,select').forEach(el=>el.oninput=()=>move(0))
+for(const el of views)el.querySelector('select').oninput=()=>{$('#intro').textContent='Eget urval';move(0)}
+$('#group').oninput=()=>{
+ const color=['i','t','ifine','tfine','scale','spikes'].includes($('#group').value)
+ $('#neutral').checked=$('#events').checked=!color
+ const g=groups[$('#group').value];views.forEach((v,i)=>v.querySelector('select').value=g[i]);$('#intro').textContent=g[3];move(0)
+}
+const chosen=location.search.slice(1)
+if(Object.hasOwn(groups,chosen)){
+ $('#group').value=chosen
+ if(['i','t','ifine','tfine','scale'].includes(chosen))step.value=32
+ if(chosen==='spikes'){step.value=6;$('#zoom').checked=true}
+}
+$('#group').oninput()
+</script></html>

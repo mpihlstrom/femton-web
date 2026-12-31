@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · Tre frisläppningar</title>
+<style>
+body{background:#121718;color:#e4eeee;font:16px system-ui;margin:2vw}
+h1{font-size:1.35rem}a{color:#c3f781}main,nav{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+section{flex:1 1 330px;min-width:0}canvas{width:100%;margin-top:12px}
+button{color:inherit;background:#243032;border:1px solid #495557;border-radius:6px;padding:8px 14px}
+input{accent-color:#c3f781}input[type=range]{flex:1 1 210px}nav{margin:22px 0}
+output{font-variant-numeric:tabular-nums}p{color:#b4c6ca;max-width:85ch}
+</style>
+<h1>Yellelk · Tre frisläppningar med Consec</h1>
+<p>Varje kolumn börjar med en egen bildruta. Reglaget visar antal steg sedan frisläppningen, utan nya bilder. Klicka på en starttid för att jämföra alla sju varianter.</p>
+<nav><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button>
+<input id="step" type="range" min="0" max="60" value="0" aria-label="Steg"><output></output>
+<label><input id="trails" type="checkbox"> Visa nodspår</label></nav>
+<main></main>
+<p>Spåren följer noder som började i samma utsnitt till höger i varje startbild. Strecken visar de senaste sex stegen. Siffran under bilden anger hur många som nu ligger till vänster om den streckade linjen vid x = 210.</p>
+<script>
+const paths={},runs=[]
+function unpack(s){return new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer)}
+function add(dir,time){
+ const p=paths.full, indices=[], stride=p.length/61
+ for(let i=0;i<stride;i+=2){
+  if(p[i]>=285&&p[i]<410&&p[i+1]>=190&&p[i+1]<320)indices.push(i)
+ }
+ const el=document.createElement('section')
+ el.innerHTML='<a href="../'+dir+'/index.html">'+time+' s ↗</a><canvas width="820" height="530"></canvas><output></output>'
+ document.querySelector('main').append(el)
+ runs.push({el,p,indices,stride,dir})
+}
+</script>
+<script src="../free/full/paths.js"></script><script>add('free','8,100')</script>
+<script src="../free-158/full/paths.js"></script><script>add('free-158','8,267')</script>
+<script src="../free-167/full/paths.js"></script><script>add('free-167','8,567')</script>
+<script>
+const $=s=>document.querySelector(s),step=$('#step')
+let ticket=0,timer=0
+async function draw(){
+ const id=++ticket,f=Number(step.value)
+ const images=await Promise.all(runs.map(async r=>{
+  const img=new Image()
+  img.src='../'+r.dir+'/full/frames/'+String(f).padStart(4,'0')+'.png'
+  await img.decode()
+  return img
+ }))
+ if(id!==ticket)return
+ $('nav output').value='Steg '+f+' / 60'
+ runs.forEach(({el,p,indices,stride},i)=>{
+  const g=el.querySelector('canvas').getContext('2d')
+  g.drawImage(images[i],60,268,820,530,0,0,820,530)
+  const left=indices.filter(j=>p[f*stride+j]<210).length
+  el.querySelector('output').value=left+' av '+indices.length+' noder till vänster om x = 210'
+  if(!$('#trails').checked)return
+  g.save();g.scale(2,2);g.translate(-30,-134)
+  g.strokeStyle='#ffcb53';g.setLineDash([4,3]);g.beginPath();g.moveTo(210,134);g.lineTo(210,399);g.stroke()
+  if(!f)g.strokeRect(285,190,125,130)
+  g.setLineDash([]);g.strokeStyle='#00f9ff';g.fillStyle='#063844'
+  for(const j of indices){
+   g.beginPath()
+   for(let k=Math.max(0,f-6);k<=f;k++)g.lineTo(p[k*stride+j],p[k*stride+j+1])
+   g.stroke();g.beginPath();g.arc(p[f*stride+j],p[f*stride+j+1],2,0,2*Math.PI);g.fill();g.stroke()
+  }
+  g.restore()
+ })
+ if(timer)timer=setTimeout(()=>{step.value=(f+1)%61;draw()},90)
+}
+function stop(){clearTimeout(timer);timer=0;$('#play').textContent='Spela'}
+function move(delta){stop();step.value=Number(step.value)+delta;draw()}
+$('#play').onclick=()=>{if(timer)return stop();$('#play').textContent='Pausa';timer=setTimeout(draw,1)}
+$('#prev').onclick=()=>move(-1)
+$('#next').onclick=()=>move(1)
+step.oninput=$('#trails').onchange=()=>move(0)
+draw()
+</script></html>

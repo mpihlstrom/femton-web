@@ -94,10 +94,11 @@ Vec2 cornerVelocity(Node *n) {
     double border = std::min({p.x,p.y,W-p.x,H-p.y});
     return total > 0 ? sum * (std::clamp(border/21.,0.,1.) / total) : sampleFlow(p);
 }
+std::unordered_set<Node *> torn;
 Vec2 displacement(Node *n) {
     if (!activity::star(n))
         return Vec2(0,0);
-    Vec2 a = pos(n), d = unified && !sampleTransport ? cornerVelocity(n) : sampleFlow(a);
+    Vec2 a = pos(n), d = unified && (!sampleTransport || torn.count(n)) ? cornerVelocity(n) : sampleFlow(a);
     Vec2 mean(0, 0);
     double total = 0;
     for (auto e : *n) {
@@ -864,6 +865,7 @@ Edge *cheapStar(const std::unordered_set<Node *> *blocked = nullptr, bool legacy
     return chosen;
 }
 
+#include "video-split-audit.h"
 void collapseNode(Edge *remove) {
     Node *src = remove->n, *dst = remove->nxt->n;
     editable.erase(src);
@@ -871,6 +873,7 @@ void collapseNode(Edge *remove) {
     originalNodes.erase(src);
     if (!com->merge_edge(remove))
         throw std::runtime_error("merge");
+    splitAudit::merge(src, dst);
     // Consec may keep the moving node's allocation on contact.
     // Follow the identity at the destination regardless of allocation.
     if (dst->invalid()) {
@@ -982,8 +985,10 @@ struct Forecast {
     Vec2 start;
     Contour contour;
     double bend, predicted, cost;
+    bool tearBirth = false;
 };
 
+#include "video-split.h"
 #include "video-temporal.h"
 
 // Approximate transported pixel loss inside a patch. Combine both sides
@@ -1138,7 +1143,7 @@ void measureRefract(int frame, const std::vector<Forecast> &batch, std::ostream 
         if (!v.a) {
             Vec2 q = pos(v.node);
             line << frame << "," << v.start.x << "," << H - v.start.y << "," << q.x << "," << H - q.y
-                 << ",,,,0,temporal,,," << v.cost << ",,";
+                 << ",,,,0," << (v.tearBirth ? "tear" : "temporal") << ",,," << v.cost << ",,";
             records.emplace_back(v.node->cp, line.str());
             line.str("");
             continue;
@@ -1415,6 +1420,10 @@ int main(int argc, char **argv) {
     std::ofstream births("births.csv");
     births << "frame,x,y,dest_x,dest_y,jump_rgb,angle_deg,strength,birth_rgb_rms,method,predicted_bend,"
               "predicted_gain,collapse_cost,actual_bend,actual_gain,kept_after_prune\n";
+    if (params.nodeSplit && std::getenv("VIDEO_SPLIT_AUDIT")) {
+        splitAudit::out.open("pairs.csv");
+        splitAudit::out << "pair,birth,frame,phase,px,py,qx,qy,gap\n" << std::setprecision(12);
+    }
     velocity::active = params.refract == 7;
     unified = params.unified;
     velocity::points = params.points;
@@ -1446,6 +1455,16 @@ int main(int argc, char **argv) {
             throw std::runtime_error("unsupported pure comparison settings");
         sampleTransport = true;
     }
+    if (const char *mode = std::getenv("VIDEO_DIRECT")) {
+        const std::string method(mode);
+        velocity::direct::neighbors = method == "neighbors";
+        if (!pure::enabled || !unified ||
+            (!velocity::direct::neighbors && method != "search" && method != "zero"))
+            throw std::runtime_error("VIDEO_DIRECT requires pure E and search, neighbors or zero");
+        velocity::direct::enabled = true;
+        velocity::direct::search = method != "zero";
+        sampleTransport = false;
+    }
     observations::model = pure::enabled && unified ? observations::Center : observations::Average;
     com = State::load_from("initial.qua");
     if (!com)
@@ -1466,6 +1485,7 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("frame input");
             break;
         }
+        if (velocity::direct::enabled) velocity::direct::previous = image;
         if (params.changedOnly)
             activity::update(data);
         for (int i = 0; i < W * H; i++)
@@ -1482,24 +1502,33 @@ int main(int argc, char **argv) {
         int passes = 0, extra = 0, kept = 0;
         double expandedLoss = 0;
         if (frame) {
-            if (!in.read((char *)flow.data(), flow.size() * sizeof(flow[0])))
+            if (!velocity::direct::enabled && !in.read((char *)flow.data(), flow.size() * sizeof(flow[0])))
                 throw std::runtime_error("flow");
             std::vector<Forecast> batch;
             velocity::source = true;
-            if (velocity::active && !in.read((char *)velocity::backward.data(), flow.size() * sizeof(flow[0])))
+            if (!velocity::direct::enabled && velocity::active &&
+                !in.read((char *)velocity::backward.data(), flow.size() * sizeof(flow[0])))
                 throw std::runtime_error("reverse flow");
-            velocity::prepareHistory();
+            if (!velocity::direct::enabled) velocity::prepareHistory();
+            splitAudit::frame = frame;
+            torn.clear();
             velocity::fitSource();
+            if (params.nodeSplit && velocity::points && !velocity::direct::enabled)
+                for (auto t:com->ts)
+                    velocity::assign(&t->a,velocity::fit(current(&t->a)));
             if (velocity::coherence)
                 colors(0);
             if (params.refract >= 6)
-                batch = temporal::prepare(params.expansion);
+                batch = temporal::prepare(params.expansion, params.nodeSplit);
             else if (params.refract)
                 batch = prepareRefract(params.refract, params.expansion, sharedBudget);
             if (params.expansion)
                 extra = int(batch.size());
+            splitAudit::observe("before");
             advect();
+            splitAudit::observe("transport");
             velocity::source = false;
+            if (velocity::direct::enabled) velocity::direct::prepare();
             check(extra);
             if (!batch.empty()) {
                 colors(0);
@@ -1574,6 +1603,7 @@ int main(int argc, char **argv) {
         }
         if (velocity::active)
             velocity::previousError = residual;
+        splitAudit::observe("final");
         save(frame);
         std::cout << frame << "," << flowDistance << "," << shortened << "," << crossings << "," << moves
                   << "," << diags << "," << pairs << "," << passes << "," << rmse(before) << "," << rmse(ad)

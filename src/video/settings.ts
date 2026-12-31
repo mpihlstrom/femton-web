@@ -26,6 +26,7 @@ export interface Options {
   veto: boolean;
   changedOnly: boolean;
   points: boolean;
+  nodeSplit: number;
   crop: 'square' | 'full';
 }
 
@@ -70,6 +71,8 @@ export function sampling(source: Source, options: Options) {
     !integer(options.coherence, 0, motion ? 90 : 0)
   )
     throw Error('Invalid motion contour settings.');
+  if (!integer(options.nodeSplit, 0, motion && options.unified ? 2 : 0))
+    throw Error('Node splitting requires affine motion contours.');
   const maxExtra = options.refract ? Math.min(100, Math.floor(nodes / 2)) : 0;
   if (!integer(options.expansion, 0, maxExtra)) throw Error('Choose 0–' + maxExtra + ' temporary nodes.');
   if (

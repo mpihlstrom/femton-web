@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Femton · Noddelning med observerat flöde</title>
+<style>
+*{box-sizing:border-box}body{background:#121718;color:#e3eaea;font:15px/1.45 system-ui;margin:1.6vw auto;padding:0 2vw;max-width:2100px}
+h1{font-size:clamp(20px,2vw,32px);letter-spacing:-.04em;margin:0}header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{margin:14px 0}main{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}section{min-width:0}
+input{accent-color:#c3ef79}input[type=range]{flex:1;min-width:110px}
+button,select{background:#243031;border:1px solid #465450;padding:6px 9px;color:inherit;border-radius:6px;font:inherit;cursor:pointer}
+#play{background:#c3ef79;color:#11211a;min-width:70px}canvas{width:100%;display:block;margin:8px 0}section select{width:100%}
+a,strong,output{color:#c3ef79}p,small,summary{color:#b0c6c8}p{max-width:100ch}a{margin-left:auto}table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;font-size:14px;border-bottom:1px solid #304041;padding:6px 14px}th:first-child,td:first-child{text-align:left}
+details{margin-top:12px}summary{cursor:pointer}#guide{font-size:14px}label{white-space:nowrap}article{overflow:auto}
+@media(max-width:980px){main{grid-template-columns:repeat(2,1fr)}}
+</style>
+<header><h1>Femton · Noddelning med nytt flöde varje ruta</h1><span>Yellelk · 30 fps · 1 500 noder · Modell E</span></header>
+<nav><select id="group" aria-label="Försök">
+<option value="late">Från 8,267 s · samma startmesh som i fri rörelse</option>
+<option value="dense">Från 8,267 s · fyrdubbel tidig budget</option>
+<option value="">Hela förloppet från 3 s</option></select>
+<label><input id="zoom" type="checkbox" checked> Hjorten</label><label><input id="wire" type="checkbox"> Kanter</label>
+<label>Visa par i <select id="age"><option value="-1">Av</option><option value="0">1 ruta</option><option value="5" selected>6 rutor</option><option value="15">16 rutor</option></select></label>
+<select id="speed" aria-label="Tid per steg"><option value="150">Långsamt</option><option value="33">Upp till 30 fps</option><option value="450">Inspektion</option></select></nav>
+<nav><button id="pair">Följ par 5 vid hjorten</button><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button><input id="step" type="range" min="0" max="43" value="8" aria-label="Bildruta"><output></output></nav>
+<main></main>
+<p id="guide"><b style="color:#ffdc5e">Gult</b> visar nya par efter optimering. <b style="color:#62eaff">Blått</b> följer tidigare par så länge bägge noderna finns kvar. Strecket visar avståndet och behöver inte vara en meshkant. Siffrorna gäller hela bilden.</p>
+<article><table><thead><tr><th>Variant</th><th>Delningar</th><th>Ökade avståndet</th><th>Kvar efter 5 steg</th><th>Kvar efter 15 steg</th><th>Över 1 px efter 15 steg</th><th>Median efter 15 steg</th><th>RGB RMSE</th></tr></thead><tbody></tbody></table></article>
+<details><summary>Hur läser jag försöket?</summary>
+<p>DIS skattar flödet på nytt för varje bildpar. Kontrollen använder den tidiga budgeten till att dela trigoner. Övriga varianter får använda upp till halva budgeten avrundad uppåt till noddelning. Alla fortsätter med Consec, färganpassning och bildstyrd optimering. Vid sen start återanvänds geometrin från ruta 158 och färgerna anpassas på nytt.</p>
+<p>Direkt arv och sektorarv skiljer sig i hur de färgar klyftan. Båda ärver hastigheten direkt. Ramdämpning använder direkt arv och sänker även prioriteten för delning nära bildramen i proportion till kvadraten på den dämpning som används vid transport.</p>
+<p>Lokalt förturstest finns vid sen start med ordinarie budget. I det markerade området vid hjortens bak får befintliga kandidater förtur. Området är valt för just det här klippet och ligger stilla i bildplanet.</p>
+<p>Ökade avståndet jämför första transporten med det lilla startgapet. Kvar räknar par efter all optimering, bland dem som hunnit följas så länge. Vid sammanslagning följs målnodens identitet. Medianen gäller kvarvarande par. RGB RMSE är medelvärdet av modellens färgfel per ruta utom startrutan. Över 1 px räknar kvarvarande par med gap större än en pixel bland alla som hunnit följas. Inget av måtten avgör om noderna representerar rätt föremål.</p></details>
+<script src="pair-runs.js"></script>
+<script>
+const $=s=>document.querySelector(s),step=$('#step'),group=$('#group')
+const names={source:'Källvideo',control:'Utan noddelning',direct:'Direkt arv',sectors:'Sektorarv',border:'Direkt arv · ramdämpning',window:'Direkt arv · lokalt förturstest'}
+const panels=['source','control','direct','window'].map((key,i)=>{
+ const el=document.createElement('section')
+ el.innerHTML='<select aria-label="Vy '+(i+1)+'">'+Object.entries(names).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select><canvas width="960" height="960"></canvas><footer><small></small><a>Mesh</a></footer>'
+ $('main').append(el)
+ const select=el.querySelector('select');select.value=key
+ return {el,select}
+})
+let timer=0,token=0,focusPair=false
+function summary(){
+ for(const {select} of panels){
+  const windowOption=select.querySelector('[value=window]')
+  windowOption.disabled=group.value!=='late'
+  if(windowOption.disabled && select.value==='window')select.value='border'
+ }
+ $('tbody').innerHTML=Object.entries(runs[group.value]).map(([k,r])=>{
+  const s=r.stats,frac=n=>s[n]?s[n][0]+' / '+s[n][1]:'–'
+  return '<tr>'+[names[k],s.born||'–',s.opened??'–',frac(5),frac(15),s[15]?s[15][3]+' / '+s[15][1]:'–',s[15]?s[15][2]+' px':'–',s.rmse].map(v=>'<td>'+v+'</td>').join('')+'</tr>'
+ }).join('')
+}
+async function load(src){const im=new Image();im.src=src;await im.decode();return im}
+async function draw(){
+ const t=++token,start=performance.now(),f=Number(step.value),g=group.value,prefix=g?g+'/':'',id=String(f).padStart(4,'0'),zoom=$('#zoom').checked
+ const images=await Promise.all(panels.map(async ({select})=>{
+  const k=select.value,src=k==='source',dir=prefix+(src?'control/source/':k+'/mesh/')
+  return Promise.all([load(dir+id+'.png'),!src&&$('#wire').checked?load(prefix+k+'/wire/'+id+'.png'):null])
+ }))
+ if(t!==token)return
+ $('output').value='Ruta '+(f+(g?158:0))+' · '+(3+(f+(g?158:0))/30).toFixed(3)+' s'
+ panels.forEach(({el,select},i)=>{
+  const k=select.value,r=runs[g][k]?.frames[f],c=el.querySelector('canvas'),ctx=c.getContext('2d')
+  const [x,y,w]=zoom?[50,155,300]:[0,0,512],z=960/w
+  ctx.save();ctx.scale(z,z);ctx.translate(-x,-y)
+  for(const im of images[i])if(im)ctx.drawImage(im,0,0,512,512)
+  if(k==='window'){
+   ctx.strokeStyle='#fffb';ctx.lineWidth=1.5/z;ctx.setLineDash([6/z,6/z])
+   ctx.strokeRect(150,220,90,110);ctx.setLineDash([])
+  }
+  const age=Number($('#age').value)
+  let gap=''
+  if(r)for(const [pair,a,u,v,s,h] of r.live){
+   if(focusPair){
+    if(k!=='window'||pair!==5)continue
+    gap=' · Par 5 · '+Math.hypot(u-s,v-h).toFixed(2)+' px'
+   }
+   if(a>age)continue
+   ctx.strokeStyle=a?'#62eaff':'#ffdc5e';ctx.lineWidth=2.7/z
+   ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(s,h);ctx.stroke()
+   for(const [px,py] of [[u,v],[s,h]]){
+    ctx.beginPath();ctx.arc(px,py,5/z,0,Math.PI*2);ctx.stroke()
+   }
+  }
+  ctx.restore()
+  el.querySelector('small').textContent=r?'RMSE '+r.error+' · '+r.created+' noddelningar'+gap:'512 × 512 · DIS per bildpar'
+  const a=el.querySelector('a');a.hidden=!r;a.href=prefix+k+'/qua/'+id+'.qua'
+ })
+ if(timer)timer=setTimeout(()=>{if(focusPair && f>=20){stop();return}step.value=f===+step.max?0:f+1;draw()},Math.max(1,+$('#speed').value-performance.now()+start))
+}
+function focus(value){
+ focusPair=value
+ $('#pair').textContent=value?'Visa alla par':'Följ par 5 vid hjorten'
+}
+$('#pair').onclick=()=>{
+ if(focusPair){focus(false);move(0);return}
+ group.value='late';summary();step.max=43;step.value=5
+ panels[3].select.value='window';$('#age').value=15;$('#zoom').checked=true
+ focus(true);move(0)
+}
+function stop(){clearTimeout(timer);timer=0;$('#play').textContent='Spela'}
+function move(d){stop();step.value=Number(step.value)+d;if(focusPair&&(step.value<5||step.value>20))focus(false);draw()}
+$('#play').onclick=()=>{if(timer)return stop();$('#play').textContent='Pausa';timer=setTimeout(draw,1)}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1)
+document.querySelectorAll('input,select').forEach(el=>el.oninput=()=>move(0))
+$('#age').oninput=()=>{focus(false);move(0)}
+for(const {select} of panels)select.oninput=()=>{focus(false);move(0)}
+group.oninput=()=>{focus(false);step.max=runs[group.value].control.frames.length-1;step.value=group.value?8:158;summary();move(0)}
+onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}}
+summary();draw()
+</script></html>

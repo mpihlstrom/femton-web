@@ -8,7 +8,7 @@ struct VideoParams {
     int luma = 0, crossings = 0, correction = 0;
     int density = 1, coherence = 0, motionOnly = 0;
     double motionFloor = 0, voteWeight = .15;
-    int unified = 0, veto = 0, changedOnly = 0, points = 0;
+    int unified = 0, veto = 0, changedOnly = 0, points = 0, nodeSplit = 0;
     VideoParams() {
         std::ifstream in("params.txt");
         int reserved; // Keep existing params.txt files readable.
@@ -43,5 +43,7 @@ struct VideoParams {
             throw std::runtime_error("invalid attribute settings");
         if ((in >> points) && (points < 0 || points > 1 || (points && refract != 7)))
             throw std::runtime_error("invalid velocity observations");
+        if ((in >> nodeSplit) && (nodeSplit < 0 || nodeSplit > 2 || (nodeSplit && (!unified || refract != 7))))
+            throw std::runtime_error("invalid node split");
     }
 };

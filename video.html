@@ -109,6 +109,16 @@
                   </select>
                 </label>
                 <p>Centers fit flow at sample points. Nodes follow sampled flow. RGB guides position steps and motion checks crossings.</p>
+                <div id="node-split-row">
+                  <label class="row">Node splitting
+                    <select id="node-split">
+                      <option value="0">Off</option>
+                      <option value="1">Direct inheritance</option>
+                      <option value="2">Color sectors</option>
+                    </select>
+                  </label>
+                  <p>Use up to half the early split budget where motion sectors separate. Both nodes follow their own angle-weighted corner velocities. Color sectors allow color to cross the opening before refitting.</p>
+                </div>
                 <label class="row">Diagonal rule
                   <select id="motion-only">
                     <option value="0">Image + motion</option>

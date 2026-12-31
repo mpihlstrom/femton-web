@@ -77,6 +77,8 @@ struct Attribute {
     double error = 0;
     std::array<Vec2, 3> corner{Vec2(0,0), Vec2(0,0), Vec2(0,0)};
 };
+#include "video-direct.h"
+
 // Center the regression on the samples, independent of vertex positions.
 // Integer offsets make rank detection exact for collinear pixel centers.
 Attribute pointFit(const Face &f) {
@@ -128,6 +130,7 @@ Attribute pointFit(const Face &f) {
     return a;
 }
 Attribute fit(const Face &f) {
+    if (direct::enabled) return direct::fit(f);
     if (points) return pointFit(f);
     double area = 0, moment = 0;
     Vec2 sum(0, 0);
@@ -164,7 +167,15 @@ void assign(Edge *e, const Attribute &a) {
         e->motion = a.corner[i];
 }
 void fitSource() {
-    if (unified && !points)
+    if (direct::enabled) {
+        direct::prepare();
+        for (auto t : com->ts) {
+            auto f = current(&t->a);
+            auto a = fit(f);
+            assign(&t->a, a);
+            direct::raster(f, a);
+        }
+    } else if (unified && !points)
         for (auto t : com->ts)
             assign(&t->a, fit(current(&t->a)));
 }

@@ -31,6 +31,7 @@ interface Birth {
   angle: number;
   early: boolean;
   temporal: boolean;
+  tear: boolean;
   opening: boolean;
   pruned: boolean;
   gain: number | null;
@@ -87,6 +88,7 @@ function options(): Options {
     unified: motion && input('unified').checked,
     voteWeight: motion && !motionOnly ? num('vote-weight') : 0.15,
     veto: motion && !motionOnly && input('veto').checked,
+    nodeSplit: motion && input('unified').checked ? Number(input('node-split').value) : 0,
     points: motion && input('velocity-model').value === 'point',
     changedOnly: motion && input('changed-only').checked,
     motionFloor: motion ? num('motion-floor') : 0,
@@ -99,6 +101,7 @@ function options(): Options {
 function update() {
   const opts = options();
   el('coherence-settings').hidden = opts.refract !== 7;
+  el('node-split-row').hidden = !opts.unified;
   el('vote-settings').hidden = opts.motionOnly;
   el('density-row').hidden = !!opts.expansion;
   set('coherence-value', opts.coherence + '%');
@@ -193,7 +196,7 @@ function draw() {
         points.length +
         ' splits' +
         (early.some((p) => p.temporal)
-          ? ' · ' + early.length + ' temporal triangle splits'
+          ? ' · ' + early.filter((p) => p.tear).length + ' node splits · ' + early.filter((p) => !p.tear).length + ' temporal triangle splits'
           : early.length
           ? ' · ' +
             early.length +
@@ -345,8 +348,9 @@ async function inspect(job: Job) {
       destY,
       jump,
       angle,
-      early: fields[9] === 'flow' || fields[9] === 'temporal',
-      temporal: fields[9] === 'temporal',
+      early: ['flow', 'temporal', 'tear'].includes(fields[9]),
+      temporal: ['temporal', 'tear'].includes(fields[9]),
+      tear: fields[9] === 'tear',
       opening: fields[9] === 'opening',
       pruned: fields[15] === '0',
       gain: fields[14] ? Number(fields[14]) : null,

@@ -312,3 +312,144 @@ I den här serien mäts cirkelranden från (78,5 + 3t, 96,5). Äldre tabeller ov
 * För Yellelk använder alla körningar samma samplade bild och samma utvärderingsbanor från DIS + Gauss via `evaluation.bin`. För bruscirkeln används den analytiska rörelsen och kända ocklusioner. Den syntetiska texturen flyttas exakt tre heltalspixlar, vilket gynnar sökningen bland pixelcentrum.
 
 För att reproducera behövs resultatkatalogerna från punktstudien ovan, de kompilerade objekten och `video-render`. Kör `bash scripts/video-pure-study.sh` med ledig katalog `data/pure`. Bygg om enbart visningen med `python3 scripts/video-pure.py`.
+
+### Direkt rörelse ur två RGB-bilder
+
+Öppna `data/direct/index.html`. Kör `bash scripts/video-direct-study.sh` med ledig katalog `data/direct`, tidigare E-resultat i `data/pure`, kompilerade objekt och `video-render`. `python3 scripts/video-direct.py` bygger om bara jämförelsen. `python3 scripts/video-direct-test.py` kontrollerar det kopplade ekvationssystemet mot NumPys explicita minstakvadratlösning i första övergången på båda klippen med nollstart.
+
+Samtliga direktförsök använder ren E. Spåraren läser enbart samplade bildrutor ur `frames.bin`. På källmeshen skattas framåtrörelsen. En nod tar ett vinkelviktat medel av incidenta hörnhastigheter. En rasterisering av anpassningen ger underlag för tidiga trigondelningar. Efter transport med Consec skattas det omvända sambandet på målmeshen, med hastighetens tecken vänt. Samma ekvationer används sedan för alla kandidater i den rutan. Varje positionssteg, diagonal och kollaps bedöms med ompassade hastigheter. Referensbanor läses enbart av den separata utvärderingen från `evaluation.bin`. För Yellelk bygger dessa på DIS med utjämning. Bruscirkeln använder sin kända rörelse.
+
+För varje punkt p i trigonen linjäriserar vi färgmatchningen runt en heltalsförskjutning d. För varje RGB-komponent ger den andra bildens centraldifferens g vid p+d en ekvation
+
+    g · Σᵢ λᵢ(p) vᵢ ≈ ±(I₁(p) − I₂(p+d) + g · d)
+
+λ är barycentriska koordinater. Tecknet är positivt för framåtpasset och negativt för det omvända. Komponenterna delar vikten 1/(0,003 + Σ ‖g‖²). De sex obekanta hörnkomponenterna löses med Cholesky och en svag kvadratisk kostnad mot stillhet, 0,001 (1 + n/3) gånger summan av kvadrerade hörnhastigheter vid n prover. En helt homogen yta ger alltså ingen egen transport. I regioner med gradient i bara en riktning dämpas den obestämda tangentrörelsen. Det är ett experimentellt val. Rörelsefelet i KDDT är nu ett viktat linjäriserat färgfel inklusive regulariseringen. Vikten 0,15 och brusgränsen 0,05 har behållits numeriskt, men deras fysiska tolkning skiljer sig från direkt observerade hastigheter.
+
+* `VIDEO_DIRECT=zero` använder d = 0.
+* `search` prövar heltal från −5 till 5 per axel för varje trigon på upp till 32 punkter med begränsat RGB-fel och svag kostnad för avståndet.
+* `neighbors` tillåter varje punkt att pröva även noll och de tre angränsande trigonernas förslag. Byte kräver mer än 0,003 i minskad summa av kvadrerade RGB-fel på skalan 0–1.
+
+I vyn mäts punktfelet mot målbilden före rörelse, efter tidiga ingrepp och kinetisk transport, samt efter färg- och geometrioptimering. Det mellersta värdet inkluderar tidiga delningar och kollapser. Det fungerar som en indikator på visuell retention. Det slutliga RGB-felet och förändringsfelet mäts separat på de renderade exporterna. Videons 202 rutor och cirkelns 31 rutor sparas som .qua. I visningen visas rutor 120–180 för Yellelk och 1–30 för cirkeln.
+
+### Fri rörelse efter sista observationen
+
+Öppna `data/free/index.html` från disk eller via Vite. Kör `bash scripts/video-free-study.sh` med ledig katalog `data/free`, tidigare E-körning i `data/pure/elk-E` och byggda objekt i `.wasm-build/fit`. `python3 scripts/video-free-view.py` bygger om bara visningen.
+
+Starten är ruta 153 vid 8,100 s i Yellelk med DIS + Gauss. Spåraren får bara denna .qua, dess matchande rader i velocity.csv och geometriinställningarna. Startfältet är inkommande skattad rörelse, med vy vänd från bildens till meshens koordinatsystem. Alla 2 921 trigoner matchas via sina tre positioner i cyklisk ordning. Under följande 60 steg används ingen ny bild, bildregression, färgblandning eller flödesobservation.
+
+* **full** är grundförsöket. Hastigheterna tillhör trigonhörnen. En inre nod får det vinkelviktade medlet i början av varje steg. Consec är fri att utföra kedjor av flippar och för över hastigheten med samma interpolation som färgen. Gränsnoderna ligger stilla. Vid kollision med en annan nod eller yttergränsen förkortas rörelsen. Hela nätet flyttas i omväxlande delsteg på högst 0,75 px.
+* **inertia** håller fast vid nodens initiala medelvärde genom alla topologibyten. Hörnattributen finns kvar för jämförelsen men styr bara det första steget.
+* **base** är en kontroll med högst en tvärgående flip per delsteg. Förslag som kräver mer förkortas.
+* **refract** lägger efter varje steg till högst 80 noder på långa inre färg- eller rörelsekanter. Gränsen är 2 px respektive 0,75 px/steg i RMS-språng. Prioritet ges åt längden gånger 0,35 plus språnget begränsat till 4. Inga två delningar tar samma trigon i anspråk under ett pass. Detta är en begränsad budget, inte en garanti om 2 px maximal kantlängd.
+* **hygiene** lägger före delningarna till kollapser av mycket korta kanter (högst 0,35 px) och av korta stödkanter (högst 3 px) där Femtons can_merge_star tillåter det. Kollapsen kräver en giltig stjärna även efter den direkta sammanslagningen.
+* **kddt** prövar efter hygienen även fria diagonalbyten. Samma normalbaserade kostnad som i Femtons statiska DDT appliceras på vx och vy. Byten skyddar färg- och rörelsekonturer och begränsar ändring av den befintliga ytan vid hörn och diagonalernas skärning till 6/255 per RGB-kanal och 0,25 px/steg för hastigheten. Förbättringen i lokal kostnad måste överstiga 0,0001. Detta är en geometrisk KDDT utan externa observationer.
+* **sector** använder samma ingrepp men noden väljer den faktiska hörnhastighet som ligger närmast vinkelmedlet.
+
+Varje försök har PNG-filer i `frames/`, mesh i `qua/` och separata hörnhastigheter i `field/`. Varje .bin innehåller per trigon tre uppsättningar x,y,vx,vy som float32 i bildkoordinater. Varje .nodes innehåller id,x,y per nod. Vid kollaps följer spårningen den kvarvarande nodens id. Statistikens crossings räknar delsteg med minst en flip, limited noder som missade avsett slutläge med mer än 0,05 px. Rörelserna vid bildkanten påverkar särskilt senare steg. I samtliga fall kontrolleras att trianglarna har positiv area, att tvillingkanterna och Eulers samband stämmer och att totala arean är oförändrad. Renderaren öppnar alla exporter på nytt.
+
+### Senare frisläppning
+
+Kör `bash scripts/video-free-study.sh 158` respektive `bash scripts/video-free-study.sh 167` med samma underlag. Utan argument används 153. Varje körning kräver en ny utdatakatalog. När alla tre finns kan jämförelsen byggas med `mkdir -p data/free-compare && cp scripts/video-release.html data/free-compare/index.html`.
+
+Jämförelsen synkroniserar Consec efter antal fria steg. Startområdet i bildkoordinater är 285 ≤ x < 410 och 190 ≤ y < 320. Varje körning följer sina egna startnoder. Vid steg 30 ligger 20 av 94, 0 av 99 respektive 0 av 121 till vänster om x = 210. Detta mäter den observerade vänsterdriften i ett valt utsnitt. En senare frisläppning ändrar både startgeometrin och hastighetsfältet.
+
+### Rörelsekontur och fler pass vid 8,267 s
+
+Efter grundstudien för ruta 158 körs `bash scripts/video-free-motion.sh` en gång. Öppna `data/free-158/index.html?motion` för jämförelsen. Alla tre tillägg utgår från kddt och behåller vinkelmedel och gränserna för representationsändring vid frivillig flip.
+
+* contour sänker gränsen för skydd i KDDT och urval i Refract från 0,75 till 0,20 px/steg. I delningspoängen sänks bastermen från 0,35 till 0,0875. Hygienen använder samma sänkta tröskel utom vid den kortaste längdklassen.
+* passes kör upp till fem KDDT-pass per steg och avbryter vid ett pass utan byten.
+* both kombinerar dessa två ändringar.
+
+Antal frivilliga flippar under 60 steg var 4 702 för kddt, 6 374 för contour, 6 409 för passes och 8 371 för both. Alla delade 4 800 kanter. Antalen beskriver aktivitet och säger inget om kvalitet eller hur många olika kanter som berörts.
+
+### Skydda rörelsekontur vid decimering
+
+Kör `bash scripts/video-free-motion.sh guard` efter grundstudien vid ruta 158. Jämför i `data/free-158/index.html?guard`. Ursprunglig KDDT undantar längder ≤ 0,35 px från konturkontrollen vid sammanslagning. Både guard och ends granskar alla längder samt de två kanter vid målnoden som får nya grannar. Guard använder RMS över 0,75 px/steg. Ends skyddar om någon ändpunkt överstiger samma gräns. Det tidigare RMS-villkoret för längre kanter behålls och är där redundant för ends. Detta är lokala skydd i den fria simuleringens hygien. Kinetiska flippar och övriga processer kan fortsatt förändra konturer.
+
+### Noddelning längs rörelsesektorer
+
+`Complex::split_node` delar en inre nod i ett plant nät. Två utgående halvkanter avgränsar det sammanhängande intervallet som flyttas till den nya noden. Operationen kontrollerar orienteringarna innan nätet ändras. De två nya trigonerna ärver var för sig hörnfärger och hörnhastigheter från den trigon som separationslinjen skär. Vid exakt träff på en befintlig kant avgör stjärnans iterationsordning vilken sida som används. Torus stöds inte.
+
+I `scripts/video-split.h` bildar hastighetssprång över 0,75 px/steg vid noden sektorgränser. Vi testar par av rörelsesektorer med olika vinkelmedelhastigheter. Båda ska peka utåt i förhållande till skillnadsvektorn, mätt med sektorernas genomsnittliga radiella riktningar. Halva den projicerade relativa öppningen ska vara minst 0,4 px/steg. Vi rangordnar efter kvadrerad öppning gånger w₁w₂/(w₁+w₂) där w är sektorvinkeln. Den ideala separationslinjen är vinkelrät mot hastighetsskillnaden. Varje halvlinje väljer närmaste kant i den genomskurna trigonen. Q placeras 0,42 px från P, med halvering vid behov. Nästa transport går genom Consec. Det avsiktliga undantaget för hygien vid 0,35 px finns kvar.
+
+Sektorarv ändrar bara färgen i de två nya trigonernas P- och Q-hörn. Ett snitts styrka är 4αβ/(α+β)² där α och β är vinklarna till färgsektorns gränser. Varje sida tar emot andelen w_motstående (1−w_egen) av den andras ursprungliga färg. Saknas en gräns sätts styrkan till noll. Vid två nollor behålls direkt arv.
+
+Kör från repots rot för syntetiska tester och fri jämförelse efter grundstudien för ruta 158.
+
+```bash
+bash scripts/build-fit.sh
+g++ -std=c++17 -O3 -fopenmp -Iwasm/src -Iwasm/include scripts/video-split-test.cpp .wasm-build/fit/*.o -o .wasm-build/fit/video-split-test
+.wasm-build/fit/video-split-test
+bash scripts/video-free-motion.sh tear
+```
+
+I `data/free-158/index.html?tear` visar ringarna platser före rörelse. Direkt arv (tear) och sektorarv (bleed) använder högst 12 av 80 delningar per steg före rörelse. Resten tillfaller Refract efter hygien och KDDT. I respektive `tears.csv` är initial och after avstånden direkt efter delning respektive efter Consec före hygien. För direkt arv ökade avståndet för 586 av 713 par, för sektorarv 586 av 716. Båda id:na återfanns efter hygien samma steg för 449 respektive 447 par. Att ett id försvinner behöver inte betyda att paret slogs samman med varandra.
+
+I Video Studio väljs Node splitting under Motion contours med Affine RGB + velocity. Argument 27 till `fit-video.sh` är 0 (av), 1 (direkt) eller 2 (sektorarv). Upp till halva den tidiga budgeten avrundad uppåt går till noddelning. Övriga platser går till trigondelning. Även vid punktobservationer följer båda nya nodhalvorna vinkelmedlet under första transporten. Färgerna passas sedan om enligt vanliga regler. Kolumnen method i births.csv anger tear.
+
+### Noddelning med observerat flöde
+
+Kör `bash scripts/video-tear-study.sh` med arkivet `data/pure/elk-E` och en ny utdatakatalog `data/tear-video`. Öppna dess index.html. Alla varianter använder samma bildpar, DIS med gaussisk utjämning, modell E för både RGB och hastighet, 1 500 noder och en matchande kollaps per tidig födsel. Punktmodellen använder samplat flöde för vanliga noder och vinkelmedlet för båda halvorna vid delning. När rörelse och geometri skiljer sig kan den tillgängliga budgeten ändras mellan körningar.
+
+* Hela sekvensen från 3 s har 202 rutor. Vid sen start återanvänds geometrin från ruta 158 i den tidigare E-körningen. Färg passas om, sedan följer 43 observerade bildpar. Dense fyrdubblar den tidiga budgeten i detta korta försök.
+* VIDEO_TEAR_BORDER prioriterar efter förväntad rörelse med bildramens dämpning. VIDEO_TEAR_WINDOW ger enbart i en lokal kontroll förtur åt kandidater inom x ∈ [150,240), y ∈ [220,330) i bilden. Ingen av dessa ändrar standardregeln i studion.
+* VIDEO_SPLIT_AUDIT loggar avstånd före och efter transport samt efter optimering i pairs.csv. Vid kollaps avslutas den borttagna nodens spår och målets spår följer med eventuell omallokering. Par räknas så länge båda noderna finns kvar även om deras gemensamma kant har flippats. Ålder 15 avser 15 bildpar efter bildrutan där delningen utfördes. Index i den sena körningen adderas till 158.
+
+Kontrollera särskilt par 5 i late/window vid ruta 163–178. Ett litet initialt gap kan växa efter många steg. Lokalt vald förtur visar vad som kan ske inom det valda området och kan inte användas som belägg för automatisk lokalisering.
+
+### Fri rörelse med färgstöd vid delningsbeslut
+
+Efter grundstudien vid ruta 158 och tear, kör `bash scripts/video-free-motion.sh joint` och `bash scripts/video-free-motion.sh side`. Öppna `data/free-158/index.html?joint`. Samtliga behåller direkt färgarv, samma gräns för korta kollapser och högst 12 noddelningar av 80 delningar per steg. Inga regioner har förtur.
+
+* joint låter riktad färgkontur också avgränsa sektorerna. För varje par av sektorer beräknas färgavståndet D mellan deras vinkelviktade medelfärger i RGB, transformerade till aktiv metrisk färgrymd. Faktorn 1 + D/(D + Contour E) skalar hastighetsskillnadens storlek vid tröskling och rangordning. Inga faktiska hastigheter skalas.
+* interior använder samma regel med hastigheten i trigonens tyngdpunkt vid beslutet. Det är också areamedelvärdet för ett affint fält. meanonly gör detta utan färgstöd.
+* side har samma beslutsregel som interior. Efter en delning ärver bara de fyra nya hörnen vid klyftan vinkelvägda trigonmedel från respektive sida. Befintliga hörn ändras inte vid själva delningen.
+
+I de tre fallen med trigonmedel delas nod 92 vid steg 1. Vid steg 30 är avståndet mellan noderna 3,45 px för interior och 25,42 px för side, men båda noderna rör sig åt höger i båda fallen. Avstånd mellan noder är inte ett mått på frilagd bakgrund.
+
+### Syntetisk reva med jämviktsarv
+
+Kör `bash scripts/video-crack-study.sh` med ny utdatakatalog `data/crack`. Öppna index.html lokalt eller med `?time` för jämförelsen av delsteg. Varje katalog innehåller PNG, qua, hörnfält, noder, stats.csv och events.csv. Visaren kräver inga nya simuleringar. Den mörka överlagringen visar trigoner med alla tre hastigheterna lika med den gemensamma driften. Slå av den för att granska den faktiska färgytan.
+
+Grunden är 16 × 16 triangulerade kvadrater i 256 × 256 px. På vänster sida är hastigheten −1 och på höger +1 horisontellt, med en avtagande faktor i de yttersta 64 px mot respektive lodrät ram. Ytterramen är fixerad. Driftprovet adderar +0,25 före dämpningen. En enda påtvingad delning i mitten öppnar 0,42 px. Samtliga följande beslut sker i hela nätet. Ingen historik eller avstånd till spetsen används vid beslutet. Varje pass behandlar kandidater i fallande poängordning och hoppar över grannar till redan delade noder. Alla tester använder Consec och vinkelmedel. Bara vid jämviktsarv får de sex nya trigonhörnen medelvärdet av de två separerande sektorernas medelhastigheter. Direkt färgarv i alla försök.
+
+Med ordinarie urval och utan extra poänggräns sker spontana delningar även utan startreva. Vi sökte därför en tröskel för att isolera fortplantning. På den raka linjen har båda halvcirklarna vikt π, radiella medelvärden ±2/π och relativ hastighet 2. Poängen är (4/π)² π/2 = 8/π ≈ 2,546. Den kan öka när jämviktssektorn öppnar sig och ändrar omgivningens vinklar. Vid 2,55, 2,60 respektive 2,64 når jämviktsfältet båda kanterna efter 8, 15 respektive 36 steg utan underhåll. Vid 2,70 stannar det vid startdelningen. Dessa värden gäller detta hastighetsfält och är inte universella. I driftprovet stämmer de första centrala händelserna med grundprovet efter koordinatförskjutning. Den fasta ramen bryter translationssymmetrin.
+
+Med hygien, KDDT och Refract vid varje helt steg och fyra vinkeluppdateringar per steg gav en delningsprövning 6 följddelningar och fyra prövningar 130 vid 2,60. I första fallet föll övre spetsens poäng från cirka 2,673 efter steg 4 till 2,547 efter steg 5. I andra fallet nådde jämviktsfältet hela höjden vid steg 19. Spalten touches mäter om noden redan före delning gränsade till en hel jämviktstrigon, gapAngle anger dessas totala hörnvinkel i radianer. Ingen av dessa loggvariabler styr beslutet. Utan start respektive med direkt hastighetsarv blev det inga följddelningar i kontrollen med fyra prövningar. En rörelsekontur som fortplantas garanterar inte en sammanhängande ny färgregion.
+
+### Färgarv i I och T
+
+Kör `bash scripts/video-crack-color.sh` efter grundförsöket. Visaren i `data/crack/index.html` tar frågesträngarna `?i`, `?t`, `?ifine` och `?tfine`. En startdelning i mitten, jämviktshastighet och samma tröskel 2,60 används genomgående. För T är övre halvan ett stillastående gult område. Rörelsen under taket är densamma som i I. Med Refract används även hygien, KDDT och fyra delningsprövningar per steg. Färg påverkar dessa ingrepp, så de förfinade varianterna kan få olika trianguleringar.
+
+* MeanI identifierar två utgående färgkonturer när sprickans två valda kanter är just dessa. Läs båda sidor före delning. Sätt mittfärgen till RGB-medlet av sidornas färger över de två snitten, och varje bortre hörn till medlet av dess två sidor. Vid senare T-korsningar används bisektorregeln.
+* Continue tillåter även överföring till det bortre hörnet när snittkanten är en färgkontur.
+* Flow använder ett vinkelvägt färgmedel av hörn nära jämviktshastigheten. Vikten avtar linjärt till noll vid 0,375 px/steg, halva rörelsetröskeln. Vid bortre hörn behålls en intilliggande färg från en matchande sida om sådan finns. Annars fortsätter spetsens färg. Saknas matchande hörn vid noden används Continue inklusive I-regeln. Dessa färgval är lokala experiment i den syntetiska studien.
+
+`roof.csv` jämför det renderade gula området med jämviktsfältet under T-taket i en bild på 512 × 512. Testet kräver högst två nivåers skillnad per RGB-kanal och utesluter en pixels rand runt fältet. Vid steg 48 matchade 17 747 av 17 747 inre prover i tflow och 17 481 av 18 127 i tflowfine. Inget gult prov hittades utanför det utvidgade fältet i nedre halvan vid de tre mättillfällena.
+
+### T med olika starttäthet
+
+Efter färgförsöken kör `bash scripts/video-crack-scale.sh`. Jämför `?scale` och `?spikes`. Syntetiska 256 × 256 koordinater, startceller 16, 4 och 2 px, gräns för Refract 2 px. PNG visas i 512 × 512. I grid2ref är hygien och KDDT avstängda. Vid steg 6 har den högra rörelsekonturen vid y = 134, 135, 136 respektive x = 131,99, 129,69, 132,11 px och vinkelmedelhastigheter 0,83, 0,13, 0,88 px/steg. Första kinetiska flippen i detta försök sker vid steg 8. Detta isolerar en förstärkning före flippar. Ingen jämförelse med Concur har gjorts.
+
+### I med stillastående höger sida
+
+Kör `bash scripts/video-crack-layers.sh` från repots rot med ledig
+`data/crack-layers`. Öppna sedan `data/crack-layers/index.html`.
+Visaren kan byggas om separat med `python3 scripts/video-crack-layers.py`.
+
+Ett nät med 16 × 16 celler över 256 × 256 px får initialt −8, −4 eller −2
+till vänster om mittlinjen och 0 till höger. Farten avtar linjärt över de
+yttersta 64 px mot vänster rand. Ingen ny sampling sker. Varje sparat steg
+omfattar fyra delsteg på 1/32 tidsenhet. Mittnoden delas först utom i
+noseed. Därefter föreslår enbart rörelsesektorerna tudelningar. Gränsen
+för poäng är 2,60 utom i sensitive och flatlow som använder 0.
+Refract använder längdgräns 8 px för både färg och rörelse.
+Bare kör utan hygien, KDDT och Refract.
+
+`events.csv` räknar lyckade tudelningar inklusive eventuell startdelning.
+low_vx och high_vx är sektorernas hastigheter före delningen, vx deras
+medelvärde och color_lines antalet line()-kanter vid noden före delningen.
+I `stats.csv` ingår även Refract i splits. Antalet händelser säger inget
+ensamt om hur många klyftor som överlever. Visaren interpolerar vx inom
+varje trigon från dess tre hörn. Färgytan kommer från den vanliga renderaren.

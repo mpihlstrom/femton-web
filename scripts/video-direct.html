@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · Rörelse ur bildparet</title>
+<style>
+body{background:#121718;color:#e7f2ef;font:15px/1.5 system-ui;max-width:1530px;margin:2vw auto;padding:0 2vw}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+canvas{width:100%;display:block;background:#212829;margin:8px 0}
+nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:15px 0}input{flex:1;accent-color:#c3ef79}
+select,button{padding:9px 14px;border:1px solid #576463;border-radius:6px;color:inherit;background:#25312f;cursor:pointer}
+section select{width:100%}button{color:#15231d;background:#c8f589}small,output{color:#c3ef79;font-variant-numeric:tabular-nums}p{color:#aac6c1;max-width:112ch}
+h1{font-size:clamp(18px,3vw,26px);margin:0}small{font-size:13px}a{color:#c8f589}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+<h1>Femton · Rörelse ur bildparet</h1>
+<nav><select id="scene"><option value="smooth">Bruscirkeln</option><option value="elk">Yellelk</option></select>
+<label><input type="checkbox" id="wire"> Triangulering</label>
+<label><input type="checkbox" id="jump"> Rörelsesprång</label>
+<label id="ring"><input type="checkbox" id="circle" checked> Cirkelrand</label>
+<label><input type="checkbox" id="source"> Visa källbild överst</label>
+</nav>
+<nav><button>Spela</button><input id="frame" aria-label="Bildruta" type="range"><output></output></nav>
+<main></main><p id="note"></p>
+<p>Överst visas den renderade meshen. Under den visas hastigheten som meshen representerar efter bildbytet. Svart betyder stillhet. Orange linjer markerar språng mellan trigoner. Pilar visar riktningen vid trigonens tyngdpunkt. Måtten är medel över serien.</p>
+<p>Direktmetoderna använder RGB-förändringar för att passa en affin hastighet per trigon. Du kan jämföra tre startlägen för den linjära approximationen. Noll utgår från stillhet. Trigon söker en hel förskjutning per trigon. Grannar låter varje pixel också pröva stillhet och angränsande trigoners förslag. De två DIS-varianterna är tidigare körningar med modell E.</p>
+<script>
+const $=s=>document.querySelector(s), frame=$('#frame'),scene=$('#scene'),runs={},scripts={}
+function load(key){
+ if(!scripts[key])scripts[key]=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src=key+'.js';s.onload=resolve;s.onerror=reject;document.head.append(s)
+ })
+ return scripts[key]
+}
+const panels=['dis','search','neighbors'].map((value,i)=>{
+ const el=document.createElement('section')
+ el.innerHTML='<select aria-label="Metod '+(i+1)+'"><option value="dis">DIS + Gauss</option><option value="local">DIS + punktkorrigering</option><option value="zero">Direkt · noll</option><option value="search">Direkt · trigon</option><option value="neighbors">Direkt · grannar</option></select><canvas></canvas><small></small><canvas></canvas><small></small>'
+ $('main').append(el)
+ const choice=el.querySelector('select');choice.value=value
+ const [mesh,velocity]=el.querySelectorAll('canvas'),[summary,transport]=el.querySelectorAll('small')
+ return {choice,mesh,velocity,summary,transport}
+})
+let timer,ticket=0,elk
+function stop(){clearTimeout(timer);timer=null;$('button').textContent='Spela'}
+function setup(){
+ stop();elk=scene.value==='elk';$('#ring').hidden=elk
+ frame.min=elk?120:1;frame.max=elk?180:30;frame.value=elk?153:15
+ $('#note').textContent=(elk?'Yellelk · 1 500 noder. Utsnitt ur 512 × 512. RGB och förändring mäts på exporter över 201 övergångar med gemensamma utvärderingsbanor. Vitt vid 6 px/ruta.':'Bruscirkeln · 320 noder. Rand anger andel inom 2 px och 20° från tangenten. Stark kräver också ett hastighetssprång över 0,75 px/ruta. Två rutor kräver täckning i samma riktning två rutor i följd. Vitt vid 3 px/ruta.')+' Nedre raden visar punktfelet mot målbilden före rörelse, efter transport och efter hela optimeringen.'
+ draw()
+}
+function field(g,p,w,h){
+ const img=g.createImageData(w,h),a=img.data
+ for(let j=0;j<p.length;j+=12){
+  const [x,y,b,c,d,e,u,v,l,m,r,s]=p.slice(j,j+12).map(x=>x/32)
+  const det=(b-x)*(e-y)-(c-y)*(d-x)
+  if(!det)continue
+  const x0=Math.max(0,Math.floor(Math.min(x,b,d)*2)),x1=Math.min(w,Math.ceil(Math.max(x,b,d)*2))
+  const y0=Math.max(0,Math.floor(Math.min(y,c,e)*2)),y1=Math.min(h,Math.ceil(Math.max(y,c,e)*2))
+  for(let i=y0;i<y1;i++)for(let k=x0;k<x1;k++){
+   const X=k*.5+.25-x,Y=i*.5+.25-y
+   const B=(X*(e-y)-Y*(d-x))/det,C=(Y*(b-x)-X*(c-y))/det,A=1-B-C
+   if(Math.min(A,B,C)<-1e-8)continue
+   const val=Math.hypot(u*A+l*B+r*C,v*A+m*B+s*C)*255/(elk?6:3),offset=4*(i*w+k)
+   a[offset]=a[offset+1]=a[offset+2]=val;a[offset+3]=255
+  }
+ }
+ g.putImageData(img,0,0);g.scale(2,2)
+ g.strokeStyle='#a1ffcb';g.lineWidth=.6
+ for(let j=0;j<p.length;j+=12){
+  const [x,y,b,c,d,e,u,v,l,m,r,s]=p.slice(j,j+12).map(x=>x/32)
+  const X=(x+b+d)/3,Y=(y+c+e)/3,U=(u+l+r)/3,V=(v+m+s)/3
+  if(Math.abs((b-x)*(e-y)-(c-y)*(d-x))<75||Math.hypot(U,V)<.4)continue
+  const angle=Math.atan2(V,U),length=Math.min(9,Math.hypot(U,V)*2)
+  g.save();g.translate(X,Y);g.rotate(angle);g.beginPath();g.moveTo(0,0);g.lineTo(length,0);g.lineTo(length-1.6,-1);g.moveTo(length,0);g.lineTo(length-1.6,1);g.stroke();g.restore()
+ }
+}
+function overlay(g,e){
+ for(const jump of [false,true]){
+  if(!$(jump?'#jump':'#wire').checked)continue
+  g.strokeStyle=jump?'#ff8b31':'#66ffca99';g.lineWidth=jump?1.4:.35
+  for(let j=0;j<e.length;j+=5){
+   if(jump&&e[j+4]<4)continue
+   g.globalAlpha=jump?Math.min(1,e[j+4]/64):1
+   g.beginPath();g.moveTo(e[j]/32,e[j+1]/32);g.lineTo(e[j+2]/32,e[j+3]/32);g.stroke()
+  }
+ }
+ if(!elk&&$('#circle').checked){g.globalAlpha=1;g.strokeStyle='#89eaff';g.setLineDash([2,2]);g.lineWidth=.7;g.beginPath();g.arc(78.5+3*(+frame.value),96.5,45,0,2*Math.PI);g.stroke()}
+}
+async function draw(){
+ const id=++ticket,f=+frame.value,idx=f-(elk?120:1),src=$('#source').checked
+ $('output').textContent=elk?f+' · '+(3+f/30).toFixed(3)+' s':'Ruta '+f
+ const arr=await Promise.all(panels.map(async ({choice})=>{
+  const key=scene.value+'-'+choice.value
+  await load(key)
+  const img=new Image(),run=runs[key]
+  img.src=run.path+(src?'/source/':'/inspection/')+String(f).padStart(4,'0')+'.png'
+  await img.decode();return {img,run}
+ }))
+ if(id!==ticket)return
+ arr.forEach(({img,run},i)=>{
+  const {mesh,velocity,summary,transport}=panels[i],w=elk?440:512,h=elk?280:384
+  const [p,e]=run.meshes[idx],s=run.summary
+  mesh.width=velocity.width=w;mesh.height=velocity.height=h
+  const g=mesh.getContext('2d'),v=velocity.getContext('2d')
+  g.imageSmoothingEnabled=false
+  if(elk&&src)g.drawImage(img,100,210,220,140,0,0,w,h)
+  else g.drawImage(img,0,0,w,h)
+  g.scale(2,2);field(v,p,w,h);overlay(g,e);overlay(v,e)
+  const num=n=>n.toFixed(2).replace('.',','),pct=n=>n.toFixed(1).replace('.',',')+' %'
+  summary.textContent=elk?'RGB '+num(s.rgb)+' · förändring '+num(s.temporal):pct(s.rand)+' rand · '+pct(s.strong)+' stark · '+pct(s.persistent)+' två rutor'
+  transport.textContent='Punktfel '+[s.prev_rmse,s.advected_rmse,s.final_rmse].map(num).join(' → ')
+ })
+ if(timer)timer=setTimeout(()=>{frame.value=f===+frame.max?frame.min:f+1;draw()},90)
+}
+$('button').onclick=()=>{if(timer)stop();else{$('button').textContent='Pausa';timer=setTimeout(draw,1)}}
+document.querySelectorAll('input,select').forEach(el=>el.oninput=()=>{stop();el===scene?setup():draw()})
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();stop();frame.value=+frame.value+(e.key==='ArrowRight'?1:-1);draw()}}
+setup()
+</script></html>

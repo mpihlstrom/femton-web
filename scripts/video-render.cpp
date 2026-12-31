@@ -11,7 +11,7 @@
 #include <sstream>
 
 int main(int argc, char **argv) {
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
         return 1;
     Tri::Cross::Root::init_mpzs();
     view = new Camera();
@@ -19,11 +19,16 @@ int main(int argc, char **argv) {
     const int width = params.width * 4, height = params.height * 4;
     std::vector<uint8_t> rgb(width * height * 3);
     std::vector<float> xy;
+    std::ifstream counts;
+    if (argc == 3) counts.open(argv[2]);
     for (int i = 0; i < std::stoi(argv[1]); ++i) {
         std::ostringstream key;
         key << "qua/" << std::setw(4) << std::setfill('0') << i << ".qua";
         com = State::load_from(key.str());
-        if (!com || com->nodes.size() != size_t(params.nodes + 4))
+        int expected = params.nodes;
+        if (argc == 3 && (!(counts >> expected) || expected < 4))
+            throw std::runtime_error("missing node count");
+        if (!com || com->nodes.size() != size_t(expected + 4))
             throw std::runtime_error("invalid export");
         std::fill(rgb.begin(), rgb.end(), 0);
         xy.clear();
