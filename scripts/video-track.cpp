@@ -1047,8 +1047,13 @@ struct Forecast {
 };
 
 #include "video-split.h"
+#include "video-growth.h"
 #include "video-temporal.h"
 #include "video-hygiene.h"
+#include "video-common-rule.h"
+#include "video-merge-trial.h"
+#include "video-decimate.h"
+#include "video-residual.h"
 
 // Approximate transported pixel loss inside a patch. Combine both sides
 // before squaring. At its outer boundary use the covered fraction only.
@@ -1459,7 +1464,7 @@ int main(int argc, char **argv) {
     VideoParams params;
     if (!edgeStudy.empty()) {
         if (!contourBirths || (edgeStudy!="color" && edgeStudy!="motion" &&
-            edgeStudy!="mixed" && edgeStudy!="extra"))
+            edgeStudy!="mixed" && edgeStudy!="extra" && !(growth::studio && edgeStudy=="off")))
             throw std::runtime_error("invalid edge study");
         edgeAudit.open("edges.csv");
         edgeAudit << "frame,x,y,color,motion,extra,length,jump\n";
@@ -1476,10 +1481,10 @@ int main(int argc, char **argv) {
     }
     std::ofstream populations;
     if (populationStudy) {
-        if (!params.nodeSplit || params.expansion || !std::getenv("VIDEO_LAYER_SCORE"))
+        if ((!params.nodeSplit && !growth::studio) || params.expansion || !std::getenv("VIDEO_LAYER_SCORE"))
             throw std::runtime_error("population study requires motion splits and no temporary budget");
         populations.open("counts.txt");
-        splitAudit::details.open("lineage.csv");
+        if (!growth::studio) splitAudit::details.open("lineage.csv");
         splitAudit::details << "frame,id,birth,px,py,qx,qy,adjacent,pc,pm,qc,qm,needle,exit,phase\n";
     }
     W = params.width;
@@ -1504,7 +1509,7 @@ int main(int argc, char **argv) {
     std::ofstream births("births.csv");
     births << "frame,x,y,dest_x,dest_y,jump_rgb,angle_deg,strength,birth_rgb_rms,method,predicted_bend,"
               "predicted_gain,collapse_cost,actual_bend,actual_gain,kept_after_prune\n";
-    if (params.nodeSplit && (populationStudy || std::getenv("VIDEO_SPLIT_AUDIT"))) {
+    if (!growth::studio && params.nodeSplit && (populationStudy || std::getenv("VIDEO_SPLIT_AUDIT"))) {
         splitAudit::out.open("pairs.csv");
         splitAudit::out << "pair,birth,frame,phase,px,py,qx,qy,gap\n" << std::setprecision(12);
     }
@@ -1551,6 +1556,8 @@ int main(int argc, char **argv) {
     }
     if (nullspace::enabled && (!pure::enabled || !unified || velocity::coherence))
         throw std::runtime_error("nullspace requires pure E without coherence");
+    decimation::init();
+    interior::init();
     observations::model = pure::enabled && unified ? observations::Center : observations::Average;
     com = State::load_from("initial.qua");
     if (!com)
@@ -1676,15 +1683,21 @@ int main(int argc, char **argv) {
                 double measured = colors(.68);
                 if (std::abs(predicted - measured) > 1e-5)
                     throw std::runtime_error("patch mismatch");
+                if (!i && !interior::mode.empty()) interior::insert(frame,temporal::remaining,births);
                 ++passes;
                 if ((prev - loss()) < .015 * prev)
                     break;
             }
         }
         splitAudit::phase = "hygiene";
+        int merged=0;
         if (frame && std::getenv("VIDEO_LAYER_SCORE") && !std::getenv("VIDEO_SKIP_HYGIENE") &&
-            (!std::getenv("VIDEO_ELK_BRANCH") || frame > 230) && hygiene::sweep(frame, births))
-        {
+            (!std::getenv("VIDEO_ELK_BRANCH") || frame > 230)) {
+            merged=hygiene::sweep(frame,births);
+            if (!decimation::mode.empty())
+                merged=decimation::sweep(frame,merged,births);
+        }
+        if (merged) {
             colors(0);
             if (nullspace::enabled) {
                 for (auto t : com->ts) {

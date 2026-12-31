@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refract · Yellelk</title>
+<style>
+*{box-sizing:border-box}body{background:#121617;color:#eef1ed;margin:1.6vw;font:14px system-ui;font-variant-numeric:tabular-nums}
+header,.tools,section,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin:0 auto 0 0}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:15px 0}
+canvas{display:block;width:100%;background:#1b2122}main canvas{cursor:crosshair;aspect-ratio:1}
+button,select{font:inherit;background:#232a2c;border:1px solid #485354;color:inherit;padding:5px;border-radius:6px;max-width:100%}
+a,#b{color:#c3f685}#a{color:#7fdcf8}label,button,select{cursor:pointer}
+input{accent-color:#c3f685}#seek{flex:1;min-width:120px}.sub{color:#b6c4c6;margin:6px 0;min-height:20px;font-size:13px}
+#curve{height:110px;cursor:pointer;margin:8px 0}footer{margin:12px 0}table{border-collapse:collapse;font-size:13px}td,th{padding:7px 10px;text-align:right;border-bottom:1px solid #343e41}td:first-child,th:first-child{text-align:left}
+p{line-height:1.5;max-width:95ch}summary{cursor:pointer}details{overflow:auto}#time{min-width:143px}
+@media(max-width:850px){main{grid-template-columns:repeat(2,minmax(0,1fr))}main>div:first-child{display:none}}
+</style>
+<header><h1>Yellelk &nbsp; / &nbsp; Refract</h1>
+<label><input type="checkbox" id="wire"> Kanter</label>
+<label><input type="checkbox" id="events" checked> Delningar</label>
+<select id="zoom" aria-label="Förstoring"><option value="1">Helbild</option><option value="2">2×</option><option value="4">4×</option></select>
+<a href="frames.csv">Per ruta · CSV</a><a href="search.csv">Alla körningar · CSV</a></header>
+<main>
+<div><button id="elk">Zooma in på hjorten</button><div class="sub">Källa · 512 × 512 · klicka för att förstora</div><canvas id="src"></canvas></div>
+<div><select id="a" aria-label="Första körning"></select><div class="sub" id="infoA"></div><canvas id="ca"></canvas></div>
+<div><select id="b" aria-label="Andra körning"></select><div class="sub" id="infoB"></div><canvas id="cb"></canvas></div>
+</main>
+<section><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button><span id="time"></span><input type="range" min="0" max="111" id="seek" value="71"><select id="fps" aria-label="Hastighet"><option>5</option><option selected>15</option><option>30</option></select> fps</section>
+<canvas id="curve"></canvas>
+<canvas id="ticks" style="height:46px;cursor:pointer"></canvas>
+<footer><span id="delta"></span><span class="sub">Noder per ruta · staplarna visar delningstillfällen för vänster respektive höger val</span></footer>
+<p id="matched"></p>
+<details open><summary>Inställningar och resultat</summary>
+<p>Blå linje visar vänster val och grön linje höger val. Ringar markerar platsen vid ingreppet, före slutlig optimering. Gult är trigondelning, cyan Refract. Tudelning är aktiv i alla varianter och saknar markering.</p>
+<div id="table"></div>
+<p>Alla startar med samma 1 500 noder. Fri tillväxt utan kvoter, känslig tudelning och kortkantshygien. Referensen använder 120 och 2 för både trigondelning och prov mot data. Endast referensen och kombinationen använder trigondelning. Refract kräver en längre kant än längdgränsen och att minst ett språng överskrider sin gräns. Färgsprånget är det större av de två hörnavstånden. Rörelsesprånget mäts i px per ruta.</p>
+<p>MAE är medelvärdet av den absoluta skillnaden i nodantal mot referensen över 112 rutor. RGB RMSE är medelvärdet av bildfelet efter anpassning för ruta 1–111. Trösklarna för decimering anges som färg / hastighet / eventuell normalvinkel. Prov mot data anges som RGB / hastighet. Testet är anpassat till just det här klippet.</p></details>
+<script>
+const runs=/*RUNS*/, keys=Object.keys(runs), $=i=>document.getElementById(i)
+const main={
+ reference:'1 · Referens · trigondelning',
+ 'observed-none':'2 · Utan båda',
+ 'observed-65-0.75-25':'3 · Refract',
+ both:'4 · Refract + trigondelning',
+ 'm9-s3':'5 · Medel + normaler · justerad',
+ 'j15-s3':'6 · Språng · justerad'
+}
+const controls={
+ 'star-45-2-30':'Medel + normaler · standardtrösklar',
+ 'paired-45-2-30':'Språng · standardtrösklar',
+ 'mean-control':'Medel + normaler · utan Refract',
+ 'jump-control':'Språng · utan Refract',
+ 'observed-45-2-30':'Prov mot data · Refract 45 px'
+}
+const name=s=>main[s.run]||controls[s.run]||s.run
+const ordered=[...Object.keys(main).filter(k=>runs[k]),...keys.filter(k=>!main[k])].map(k=>runs[k])
+const query=new URLSearchParams(location.search)
+for(const id of ['a','b']){
+ for(const primary of [true,false]){
+  const group=document.createElement('optgroup')
+  group.label=primary?'Huvudjämförelse':'Övriga försök'
+  for(const s of ordered)if(Boolean(main[s.run])===primary)
+   group.append(new Option(name(s)+' · '+s.last+' slutnoder',s.run))
+  if(group.children.length)$(id).append(group)
+ }
+ const choice=query.get(id)
+ $(id).value=keys.includes(choice)?choice:keys[id==='a'?0:1]
+}
+$('table').innerHTML='<table><tr>'+['Körning','Refract px / rörelse / färg','Decimering','Refract (antal)','Medelnoder','Slutnoder','MAE','RGB RMSE','Tudelningar','Video'].map(x=>'<th>'+x+'</th>').join('')+'</tr>'+ordered.map(s=>'<tr>'+[name(s),s.edgeMode==='off'?'–':[s.length,s.jump,s.color].join(' / '),s.rule==='observed'?'120 / 2':[s.decColor,s.decMotion,s.angle?s.angle+'°':''].filter(Boolean).join(' / '),s.refract,s.mean,s.last,s.mae,s.rgbFit,s.mitosis,'<a href="'+s.run+'/mesh.mp4">MP4</a>'].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>'
+let cx=.37,cy=.53,token=0,playing=false,timer
+function curve(a,b,k){
+ const c=$('curve'),w=c.width=2*c.clientWidth,h=c.height=220,g=c.getContext('2d')
+ const min=Math.floor(Math.min(...a.nodes,...b.nodes)/100)*100,max=Math.ceil(Math.max(...a.nodes,...b.nodes)/100)*100
+ const x=i=>90+(w-105)*i/111, y=n=>h-22-(h-44)*(n-min)/(max-min)
+ g.font='22px system-ui';g.fillStyle='#bdc9c9'
+ for(const n of [min,(min+max)/2,max]){g.fillText(n,6,y(n)+7);g.strokeStyle='#364143';g.beginPath();g.moveTo(90,y(n));g.lineTo(w,y(n));g.stroke()}
+ for(const [s,color] of [[a,'#7fdcf8'],[b,'#c3f685']]){g.strokeStyle=color;g.lineWidth=4;g.beginPath();s.nodes.forEach((v,i)=>g.lineTo(x(i),y(v)));g.stroke()}
+ g.fillStyle='white';g.fillRect(x(k),0,2,h)
+ const strip=$('ticks'),ctx=strip.getContext('2d');strip.width=w;strip.height=92
+ for(const [s,j] of [[a,0],[b,1]]){
+ ctx.fillStyle=j?'#c3f685':'#7fdcf8';ctx.font='21px system-ui';ctx.fillText(j?'Höger':'Vänster',3,29+j*46)
+ s.events.forEach((v,i)=>{
+ for(const face of [true,false]){
+ const count=v.filter(r=>r[2]===face).length
+ if(!count)continue
+ ctx.fillStyle=face?'#ffcd58':'#4bf8ff'
+ ctx.fillRect(x(i)+(face?-4:0),42+j*46,4,-Math.min(40,8+7*Math.log2(count)))
+ }
+ })
+ }
+ ctx.fillStyle='white';ctx.fillRect(x(k)-1,0,2,92)
+}
+async function draw(){
+ clearTimeout(timer)
+ const started=performance.now(),t=++token,k=+$('seek').value,key=String(k).padStart(4,'0')+'.png',a=runs[$('a').value],b=runs[$('b').value],dir=$('wire').checked?'wire':'mesh'
+ const side=512/+$('zoom').value,offset=u=>Math.max(0,Math.min(512-side,512*u-side/2)),x=offset(cx),y=offset(cy)
+ const imgs=await Promise.all(['source/'+key,...[a,b].map(s=>s.run+'/'+dir+'/'+key)].map(src=>new Promise((res,rej)=>{const img=new Image();img.onload=()=>res(img);img.onerror=()=>rej(src);img.src=src})))
+ if(t!==token)return
+ imgs.forEach((img,i)=>{
+ const c=$(['src','ca','cb'][i]),g=c.getContext('2d'),u=img.width/512;c.width=c.height=1024
+ g.drawImage(img,x*u,y*u,side*u,side*u,0,0,1024,1024)
+ if(!i)return
+ const s=i===1?a:b
+ $(i===1?'infoA':'infoB').textContent=s.nodes[k]+' noder · RGB '+s.fit[k].toFixed(2)+' · '+s.events[k].length+(s.run==='reference'?' trigondelningar':s.run==='both'?' delningar':' Refract')
+ if($('events').checked)for(const [px,py,face] of s.events[k]){
+ g.beginPath();g.arc((px-x)*1024/side,(py-y)*1024/side,10,0,Math.PI*2);g.strokeStyle='#121617';g.lineWidth=7;g.stroke();g.strokeStyle=face?'#ffcd58':'#4bf8ff';g.lineWidth=4;g.stroke()}
+ })
+ $('time').textContent=k+' / 111 · '+(6+k/30).toFixed(3)+' s'
+ $('delta').textContent='Skillnad nu '+(b.nodes[k]-a.nodes[k])+' noder · MAE mellan valen '+(a.nodes.reduce((v,n,i)=>v+Math.abs(n-b.nodes[i]),0)/112).toFixed(1)
+ const near=a.nodes.map((n,i)=>i).filter(i=>i>0&&Math.abs(a.nodes[i]-b.nodes[i])<=a.nodes[i]*.01)
+ const difference=near.map(i=>b.fit[i]-a.fit[i])
+ $('matched').textContent=near.length?'I '+near.length+' av 111 rutor efter start skiljer nodantalet högst 1 % från vänster val. I dessa rutor är höger RGB RMSE i snitt '+(difference.reduce((s,n)=>s+n,0)/near.length).toFixed(3)+' jämfört med vänster (höger minus vänster).':'Ingen ruta efter start ligger inom 1 % av vänster nodantal.'
+ curve(a,b,k)
+ if(playing)timer=setTimeout(()=>step(1),Math.max(0,1000/+$('fps').value-performance.now()+started))
+}
+function step(d){$('seek').value=(+$('seek').value+d+112)%112;draw()}
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pausa':'Spela';draw()}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+document.onkeydown=e=>{if(e.target.matches('input,select,button'))return;if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1);if(e.key===' '){e.preventDefault();$('play').click()}}
+for(const el of document.querySelectorAll('input,select'))el.oninput=draw
+$('ticks').onclick=$('curve').onclick=e=>{$('seek').value=Math.round(111*(e.offsetX-45)/($('curve').clientWidth-52.5));draw()}
+for(const c of document.querySelectorAll('main canvas'))c.onclick=e=>{
+ const z=+$('zoom').value,loc=(u,v)=>Math.max(0,Math.min(1-1/z,u-.5/z))+v/z
+ cx=loc(cx,e.offsetX/c.clientWidth);cy=loc(cy,e.offsetY/c.clientHeight);$('zoom').value=Math.min(4,z*2);draw()}
+$('elk').onclick=()=>{cx=.37;cy=.53;$('zoom').value=2;draw()}
+window.onresize=draw;draw()
+</script>
+</html>

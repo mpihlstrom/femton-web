@@ -5,7 +5,30 @@ export interface Source {
   duration: number;
 }
 
+export interface Growth {
+  policy: 'auto' | 'custom' | 'unlimited';
+  splitScore: number;
+  tears: number;
+  edges: number;
+  faces: number;
+  contours: 'mixed' | 'color' | 'motion' | 'off';
+  length: number;
+  jump: number;
+  colorJump?: number;
+  mergeJump?: number;
+  mergeMean?: number;
+  mergeSpeed?: number;
+  mergeAngle?: number;
+  interior: 'both' | 'rgb' | 'flow' | 'off';
+  rgb: number;
+  speed: number;
+  rule: 'off' | 'observed' | 'paired' | 'star';
+  lossRGB: number;
+  lossMotion: number;
+}
+
 export interface Options {
+  growth?: Growth;
   start: number;
   end: number;
   fps: number;
@@ -73,6 +96,28 @@ export function sampling(source: Source, options: Options) {
     throw Error('Invalid motion contour settings.');
   if (!integer(options.nodeSplit, 0, motion && options.unified ? 2 : 0))
     throw Error('Node splitting requires affine motion contours.');
+  const g = options.growth;
+  if (g !== undefined) {
+    if (!g || !motion || !options.points || !options.unified || options.expansion ||
+        options.correction || !options.crossings || options.density !== 4 ||
+        ![0, 2.6].includes(g.splitScore) ||
+        !['auto', 'custom', 'unlimited'].includes(g.policy) ||
+        !['mixed', 'color', 'motion', 'off'].includes(g.contours) ||
+        !['both', 'rgb', 'flow', 'off'].includes(g.interior) ||
+        !['off', 'observed', 'paired', 'star'].includes(g.rule))
+      throw Error('Invalid free tracking mode.');
+    if (![g.tears, g.edges, g.faces].every(n => integer(n, 0, 2147483647)))
+      throw Error('Use whole, nonnegative split limits.');
+    if (![g.length, g.rgb, g.speed].every(n => Number.isFinite(n) && n > 0))
+      throw Error('Refract length and triangle error thresholds must be positive.');
+    if (![g.colorJump, g.mergeJump, g.mergeMean, g.mergeAngle].every(
+      n => n === undefined || (Number.isFinite(n) && n >= 0)) ||
+      (g.mergeAngle !== undefined && g.mergeAngle > 180) ||
+      (g.mergeSpeed !== undefined && (!Number.isFinite(g.mergeSpeed) || g.mergeSpeed <= 0)))
+      throw Error('Use nonnegative color thresholds, positive motion tolerance and an angle from 0 to 180°.');
+    if (![g.jump, g.lossRGB, g.lossMotion].every(n => Number.isFinite(n) && n >= 0))
+      throw Error('Motion jump and decimation tolerances must be nonnegative.');
+  }
   const maxExtra = options.refract ? Math.min(100, Math.floor(nodes / 2)) : 0;
   if (!integer(options.expansion, 0, maxExtra)) throw Error('Choose 0–' + maxExtra + ' temporary nodes.');
   if (

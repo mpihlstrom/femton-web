@@ -16,6 +16,19 @@ mkdir -p "$(dirname "$out")"
 mkdir "$out"
 mkdir "$out"/{source,qua}
 echo "$width $height $nodes 0 $fps $start $duration $crop $retention $refract $expansion $luma $crossings $correction 0 $density $coherence $motion_only $motion_floor $unified $vote_weight $veto $changed_only $points $node_split" > "$out/params.txt"
+if [[ ${28:-} == free ]]; then
+    echo "${@:28}" >> "$out/params.txt"
+    export VIDEO_STUDIO_FREE=1 VIDEO_PURE=1 VIDEO_TEAR_BORDER=1 VIDEO_LAYER_SCORE=${42:-0} VIDEO_LEGACY_CUT=1
+    export VIDEO_POPULATION=contour VIDEO_NULLSPACE=1 VIDEO_CONSEC=open VIDEO_MERGE_SPEED=${46:-1.5} VIDEO_RELAX_COLOR=1
+    export VIDEO_GROWTH=${29} VIDEO_MAX_TEARS=${30} VIDEO_MAX_EDGES=${31} VIDEO_MAX_FACES=${32}
+    export VIDEO_EDGE_STUDY=${33} VIDEO_REFRACT_LENGTH=${34} VIDEO_REFRACT_JUMP=${35}
+    unset VIDEO_INTERIOR VIDEO_REFRACT_COLOR
+    if [[ ${43:-auto} != auto ]]; then export VIDEO_REFRACT_COLOR=${43}; fi
+    export VIDEO_DECIMATE_COLOR=${44:-6} VIDEO_DECIMATE_MEAN=${45:-5} VIDEO_DECIMATE_ANGLE=${47:-10}
+    if [[ ${36} != off ]]; then export VIDEO_INTERIOR=${36}; fi
+    export VIDEO_INTERIOR_RGB=${37} VIDEO_INTERIOR_SPEED=${38}
+    export VIDEO_RULE=${39} VIDEO_LOSS_RGB=${40} VIDEO_LOSS_MOTION=${41}
+fi
 bin="$PWD/.wasm-build/fit"
 export TMPDIR="$bin/tmp"
 stamp="$bin/video-built"

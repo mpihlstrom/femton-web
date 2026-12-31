@@ -1,4 +1,4 @@
-import { estimatedBytes, sampling, type Options, type Source } from './settings';
+import { estimatedBytes, sampling, type Growth, type Options, type Source } from './settings';
 
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
@@ -32,6 +32,7 @@ interface Birth {
   early: boolean;
   temporal: boolean;
   tear: boolean;
+  interior: boolean;
   opening: boolean;
   pruned: boolean;
   gain: number | null;
@@ -45,6 +46,7 @@ interface Result {
   start: number;
   births: Map<number, Birth[]>;
   nodes: number;
+  counts?: number[];
   retention: number;
   motion: string[];
 }
@@ -72,13 +74,47 @@ async function call<T>(path: string, body?: BodyInit): Promise<T> {
 function options(): Options {
   const motion = Number(input('refract').value) === 7;
   const motionOnly = motion && input('motion-only').value === '1';
-  return {
+  const clip = {
     start: num('start'),
     end: num('end'),
     fps: num('fps'),
     nodes: num('nodes'),
     size: num('size'),
     crop: input('crop').value as Options['crop'],
+  };
+  if (input('population').value === 'free') {
+    const policy = input('growth').value as Growth['policy'];
+    const contours = input('contours').value as Growth['contours'];
+    const interior = input('interior').value as Growth['interior'];
+    const rule = input('rule').value as Growth['rule'];
+    return {
+      ...clip,
+      retention: 0, luma: 0, crossings: true, correction: 0, coherence: 0, motionOnly: false,
+      unified: true, voteWeight: 0.15, veto: false, nodeSplit: input('mitosis').value === 'off' ? 0 : 2,
+      points: true, changedOnly: false, motionFloor: 0.05, density: 4, refract: 7, expansion: 0,
+      growth: {
+        policy, contours, interior, rule,
+        splitScore: input('mitosis').value === 'normal' ? 2.6 : 0,
+        tears: policy === 'custom' ? num('max-tears') : 0,
+        edges: policy === 'custom' ? num('max-edges') : 0,
+        faces: policy === 'custom' ? num('max-faces') : 0,
+        length: contours === 'off' ? 8 : num('edge-length'),
+        colorJump: ['mixed', 'color'].includes(contours) && (input('color-jump').value || input('color-jump').validity.badInput)
+          ? num('color-jump') : undefined,
+        mergeJump: rule === 'paired' ? num('merge-jump') : undefined,
+        mergeMean: rule === 'star' ? num('merge-mean') : undefined,
+        mergeSpeed: ['paired', 'star'].includes(rule) ? num('merge-speed') : undefined,
+        mergeAngle: rule === 'star' ? num('merge-angle') : undefined,
+        jump: ['mixed', 'motion'].includes(contours) ? num('jump') : 0.75,
+        rgb: ['both', 'rgb'].includes(interior) ? num('rgb') : 12,
+        speed: ['both', 'flow'].includes(interior) ? num('speed') : 0.2,
+        lossRGB: rule === 'observed' ? num('loss-rgb') : 12,
+        lossMotion: rule === 'observed' ? num('loss-motion') : 0.2,
+      },
+    };
+  }
+  return {
+    ...clip,
     retention: num('retention'),
     luma: num('luma'),
     crossings: input('crossings').checked,
@@ -100,6 +136,28 @@ function options(): Options {
 
 function update() {
   const opts = options();
+  const g = opts.growth;
+  el('free-settings').hidden = !g;
+  el('fixed-tracking').hidden = el('fixed-experiments').hidden = !!g;
+  set('node-label', g ? 'Initial nodes' : 'Fixed node count');
+  if (g) {
+    el('caps').hidden = g.policy !== 'custom';
+    el('length-row').hidden = g.contours === 'off';
+    el('color-jump-row').hidden = !['mixed', 'color'].includes(g.contours);
+    el('merge-jump-row').hidden = g.rule !== 'paired';
+    el('merge-mean-row').hidden = el('merge-angle-row').hidden = g.rule !== 'star';
+    el('merge-speed-row').hidden = !['paired', 'star'].includes(g.rule);
+    el('jump-row').hidden = !['mixed', 'motion'].includes(g.contours);
+    el('rgb-row').hidden = !['both', 'rgb'].includes(g.interior);
+    el('speed-row').hidden = !['both', 'flow'].includes(g.interior);
+    el('loss').hidden = g.rule !== 'observed';
+    el('growth-note').classList.toggle('warning', g.policy === 'unlimited');
+    set('growth-note', {
+      auto: 'Motion sets a budget of 4–24 new nodes per frame. Up to half for node splits, a quarter for Refract and the rest for triangle splits.',
+      custom: 'Independent limits per frame. Set a limit to zero to disable that operation.',
+      unlimited: 'No split quotas. Try a short clip first. Runtime and disk usage can grow rapidly.',
+    }[g.policy]);
+  }
   el('coherence-settings').hidden = opts.refract !== 7;
   el('node-split-row').hidden = !opts.unified;
   el('vote-settings').hidden = opts.motionOnly;
@@ -132,7 +190,7 @@ function update() {
         frames +
         ' frames · allow ' +
         Math.max(0.01, gb).toFixed(2) +
-        ' GB',
+        (g ? ' GB at initial density' : ' GB'),
     );
     input('run').disabled = active || fieldset.disabled;
   } catch (e) {
@@ -188,7 +246,12 @@ function draw() {
     const helpful = measured.filter((p) => p.gain! > 0).length;
     set(
       'stats',
-      result.nodes +
+      result.counts
+        ? result.counts[frame] + ' nodes · ' + (result.motion[frame] || '') +
+          points.filter(p => !p.tear && !p.interior).length + ' Refract · ' +
+          points.filter(p => p.tear).length + ' node splits · ' +
+          points.filter(p => p.interior).length + ' triangle splits'
+        : result.nodes +
         ' nodes · ' +
         result.retention +
         '% retention · ' +
@@ -224,7 +287,7 @@ function draw() {
     canvas.height = y;
     ctx.drawImage(img, (img.width - x) / 2, (img.height - y) / 2, x, y, 0, 0, x, y);
     if (input('markers').checked)
-      for (const { x: a, y: b, destX: c, destY: d, early, opening, pruned } of points) {
+      for (const { x: a, y: b, destX: c, destY: d, early, tear, opening, pruned } of points) {
         const radius = Math.max(2, Math.max(x, y) / 105);
         ctx.beginPath();
         ctx.arc((a * x) / w, (b * y) / h, radius, 0, Math.PI * 2);
@@ -234,7 +297,7 @@ function draw() {
         ctx.strokeStyle = '#14191b';
         ctx.stroke();
         ctx.lineWidth = radius * 0.32;
-        ctx.strokeStyle = pruned ? '#ff8662' : early ? '#5cf2ff' : opening ? '#ff7bce' : '#ffcc52';
+        ctx.strokeStyle = pruned ? '#ff8662' : tear ? '#ff7bce' : early ? '#5cf2ff' : opening ? '#ff7bce' : '#ffcc52';
         ctx.stroke();
       }
     resize();
@@ -331,6 +394,19 @@ async function inspect(job: Job) {
     ['params.txt', 'births.csv', 'track.csv'].map(async (name) => (await fetch(dir + '/' + name)).text()),
   );
   const [w, h, nodes, , fps, start, , , retention = 0] = params.trim().split(/\s+/).map(Number);
+  const free = params.trim().split(/\s+/)[25] === 'free';
+  el('counts-log').hidden = el('merge-log').hidden = !free;
+  let counts: number[] | undefined;
+  const removals = new Map<number, string>();
+  if (free) {
+    const [pop, log] = await Promise.all(['counts.txt', 'decimation.csv'].map(async name =>
+      (await fetch(dir + '/' + name)).text()));
+    counts = pop.trim().split(/\s+/).map(Number);
+    for (const line of log.trim().split('\n').slice(1)) {
+      const [index, short, , , , removed] = line.split(',').map(Number);
+      removals.set(index, removed + ' decimated · ' + short + ' short merges · ');
+    }
+  }
   const mode = Number(params.trim().split(/\s+/)[13] ?? 0);
   el('sliced-log').hidden = mode < 3;
   el('velocity-log').hidden = Number(params.trim().split(/\s+/)[9]) !== 7;
@@ -344,8 +420,9 @@ async function inspect(job: Job) {
     births.get(index)!.push({
       x,
       y,
-      destX,
-      destY,
+      interior: fields[9] === 'interior',
+      destX: fields[9] === 'interior' ? x : destX,
+      destY: fields[9] === 'interior' ? y : destY,
       jump,
       angle,
       early: ['flow', 'temporal', 'tear'].includes(fields[9]),
@@ -378,6 +455,7 @@ async function inspect(job: Job) {
       read('rgb_rmse') >= 0
         ? 'RGB RMSE ' + read('rgb_rmse').toFixed(2) + ' · Luma RMSE ' + read('luma_rmse').toFixed(2) + ' · '
         : '';
+    if (free) return metrics + (removals.get(index) || "");
     const transport =
       mode >= 3 && index > 0
         ? read('transport_moves')
@@ -402,7 +480,7 @@ async function inspect(job: Job) {
       (moved ? read('unchanged_moved') + '/' + moved + ' moved nodes kept colors · ' : '')
     );
   });
-  result = { dir, count: job.count, w, h, fps, start, nodes, births, retention, motion };
+  result = { dir, count: job.count, w, h, fps, start, nodes, counts, births, retention, motion };
   frame = births.keys().next().value ?? 0;
   for (const a of document.querySelectorAll<HTMLAnchorElement>('#links a:not(#qua)')) {
     a.href = dir + '/' + a.href.split('/').pop();

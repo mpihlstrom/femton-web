@@ -19,7 +19,7 @@ if motion:
     records = attributes(root)
 count = len(list((root/'source').glob('*.png')))
 assert count == len(list((root/'qua').glob('*.qua'))) > 0
-with sp.Popen([str(Path('.wasm-build/fit/video-render').resolve()),str(count)],cwd=root,stdout=sp.PIPE) as proc:
+with sp.Popen([str(Path('.wasm-build/fit/video-render').resolve()),str(count)] + (["counts.txt"] if (root/"counts.txt").exists() else []),cwd=root,stdout=sp.PIPE) as proc:
     for i in range(count):
         size = int.from_bytes(proc.stdout.read(4),'little')
         pts = np.frombuffer(proc.stdout.read(4*size),np.float32).reshape(-1,3,2)

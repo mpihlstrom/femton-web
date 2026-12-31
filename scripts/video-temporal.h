@@ -1,6 +1,7 @@
 // Included inside video-track's anonymous namespace. The field is sampled
 // on the source frame, before advection or any image-driven correction.
 namespace temporal {
+int remaining=0;
 struct Site {
     Tri *face;
     Vec3 weights;
@@ -36,6 +37,8 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     int budget = expansion ? expansion : std::clamp(2 + int(distance / 290), 2, 12) / 2;
     if (!expansion)
         budget *= velocity::density;
+    auto limits=growth::limits(budget);
+    const bool adaptive=growth::policy=="auto";
     const bool grow = expansion || freeNodes;
     std::vector<Site> sites;
     if (!contourBirths) for (auto t : com->ts) {
@@ -71,7 +74,7 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     // Spend up to half of the same birth budget on separated sectors.
     // Remaining slots, including rejected proposals, go to triangle splits.
     std::vector<tear::Proposal> proposals;
-    if (nodeSplit) proposals = tear::candidates();
+    if (nodeSplit && limits.tears) proposals = tear::candidates();
     if (nodeSplit && std::getenv("VIDEO_TEAR_BORDER")) {
         // Use the same border attenuation as cornerVelocity. The score
         // is quadratic in the expected opening speed.
@@ -98,14 +101,14 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     const bool sectorEdges = (!study || branch) && !std::getenv("VIDEO_LEGACY_CUT");
     for (auto proposal:proposals) {
         if (proposal.score < threshold) continue;
-        if (int(result.size()) >= (budget+1)/2) break;
+        if (int(result.size()) >= limits.tears) break;
         auto p=proposal.node;
         if (blocked.count(p) || p->invalid() || !activity::star(p)) continue;
         if (branch && splitAudit::frame <= 248 && std::getenv("VIDEO_ELK_SUPPRESS")) {
             Vec2 v = pos(p);
             if (v.x >= 140 && v.x < 190 && H-v.y >= 230 && H-v.y < 300) continue;
         }
-        auto protect=blocked;
+        auto protect=freeNodes ? std::unordered_set<Node *>{} : blocked;
         protect.insert(p);
         for (auto h:*p) protect.insert(h->nxt->n);
         Edge *remove=grow ? nullptr : cheapStar(&protect);
@@ -124,7 +127,8 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
         torn.insert(p);
         torn.insert(fresh);
         newborn.insert(fresh);
-        blocked=std::move(protect);
+        if (freeNodes) blocked.insert(protect.begin(),protect.end());
+        else blocked=std::move(protect);
         blocked.insert(fresh);
         if (remove) {
             for (auto h:*remove->n) blocked.insert(h->nxt->n);
@@ -138,7 +142,7 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     }
     // Reserve up to a quarter of the early budget for long contour edges.
     // Existing sites remain safe because touched faces are blocked below.
-    if (layers) {
+    if (layers && limits.edges && edgeStudy!="off") {
         struct Candidate { double score; Edge *edge; bool color; double length, jump; };
         std::vector<Candidate> edges;
         for (auto t : com->ts) {
@@ -146,23 +150,24 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
             for (auto e : *t) {
                 if (!e->first_half() || jpadding(e)) continue;
                 double len = length(tear::ray(e));
-                if (len <= 8.) continue;
+                if (len <= growth::lengthLimit) continue;
                 Vec2 a=e->motion-e->j->nxt->motion, b=e->nxt->motion-e->j->motion;
                 double jump=std::sqrt((a.dot()+(a&b)+b.dot())/3.);
-                bool color = e->quasi_line(), motion = jump > .75;
+                bool color = growth::colorJump < 0 ? e->quasi_line() : edge_color_dist(e) > growth::colorJump;
+                bool motion = jump > growth::jump;
                 if (edgeStudy=="color" ? color : edgeStudy=="motion" ? motion : color || motion)
                     edges.push_back({edgeStudy=="color" ? len : len*(.35+std::min(jump,4.)),e,color,len,jump});
             }
         }
         std::stable_sort(edges.begin(),edges.end(),[](auto a,auto b){return a.score>b.score;});
-        int slots=(budget+3)/4;
+        int slots=limits.edges;
         for (auto [rank,e,color,len,jump]:edges) {
-            if (int(result.size())>=budget || (slots<=0 && edgeStudy!="extra")) break;
-            if (slots<=0 && jump<=.75) continue;
+            if ((adaptive && int(result.size())>=budget) || (slots<=0 && edgeStudy!="extra")) break;
+            if (slots<=0 && jump<=growth::jump) continue;
             if (e->t->invalid() || e->j->t->invalid()) continue;
             Node *a=e->n, *b=e->nxt->n, *c=e->prv->n, *d=e->j->prv->n;
             if (blocked.count(a)||blocked.count(b)||blocked.count(c)||blocked.count(d)) continue;
-            auto protect=blocked;
+            auto protect=freeNodes ? std::unordered_set<Node *>{} : blocked;
             protect.insert({a,b,c,d});
             auto remove=freeNodes ? nullptr : cheapStar(&protect);
             if (!freeNodes && !remove) break;
@@ -176,12 +181,13 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
             if (!fresh) continue;
             if (edgeAudit.is_open())
                 edgeAudit << auditFrame << ',' << pos(fresh).x << ',' << H-pos(fresh).y
-                          << ',' << color << ',' << (jump>.75) << ',' << (slots<=0)
+                          << ',' << color << ',' << (jump>growth::jump) << ',' << (slots<=0)
                           << ',' << len << ',' << jump << '\n';
             --slots;
             newborn.insert(fresh);
             torn.insert(fresh);
-            blocked=std::move(protect);
+            if (freeNodes) blocked.insert(protect.begin(),protect.end());
+            else blocked=std::move(protect);
             blocked.insert(fresh);
             if (remove) {
                 for (auto h:*remove->n) blocked.insert(h->nxt->n);
@@ -231,6 +237,7 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
         result.push_back({fresh, nullptr, nullptr, pos(fresh), {}, 0, 0, cost});
     }
     com->waste();
+    remaining=adaptive ? budget-int(result.size()) : limits.faces;
     return result;
 }
 } // namespace temporal

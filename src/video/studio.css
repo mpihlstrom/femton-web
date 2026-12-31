@@ -69,3 +69,15 @@
     padding: 0 12px;
   }
 }
+#free-settings, #fixed-tracking, #caps, #loss {
+  display: grid;
+  gap: 10px;
+}
+#free-settings h2 {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#growth-note.warning {
+  color: #ffb096;
+}

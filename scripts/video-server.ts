@@ -164,7 +164,7 @@ export function videoStudio(): Plugin {
               }
               const options: Options = JSON.parse(raw);
               const { width, height, frames } = sampling(source, options);
-              const { nodes, fps, start, end, crop } = options;
+              const { nodes, fps, start, end, crop, growth: g } = options;
               const disk = await statfs('.');
               if (estimatedBytes(width, height, frames, options) > disk.bavail * disk.bsize)
                 throw Error(
@@ -205,6 +205,12 @@ export function videoStudio(): Plugin {
                     Number(options.changedOnly),
                     Number(options.points),
                     options.nodeSplit,
+                    ...(g ? [
+                      'free', g.policy, g.tears, g.edges, g.faces, g.contours, g.length, g.jump,
+                      g.interior, g.rgb, g.speed, g.rule, g.lossRGB, g.lossMotion, g.splitScore,
+                      g.colorJump ?? 'auto', g.mergeJump ?? 6, g.mergeMean ?? 5,
+                      g.mergeSpeed ?? 1.5, g.mergeAngle ?? 10,
+                    ] : []),
                   ].map(String),
                 ],
                 { detached: true },

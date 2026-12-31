@@ -65,9 +65,70 @@
             </section>
             <section>
               <h2>Mesh tracking</h2>
-              <label class="row"
-                >Fixed node count<input type="number" min="16" max="20000" id="nodes" value="500"
+              <label class="row">Node count
+                <select id="population"><option value="free">Free</option><option value="fixed">Fixed</option></select>
+              </label>
+              <label class="row"><span id="node-label">Initial nodes</span><input type="number" min="16" max="20000" id="nodes" value="1500"
               /></label>
+              <div id="free-settings">
+                <label class="row">Growth per frame
+                  <select id="growth"><option value="auto">Automatic</option><option value="custom">Set limits</option><option value="unlimited">Unlimited</option></select>
+                </label>
+                <p id="growth-note"></p>
+                <div id="caps" hidden>
+                  <label class="row">Max node splits<input id="max-tears" type="number" min="0" value="12" /></label>
+                  <label class="row">Max Refract<input id="max-edges" type="number" min="0" value="6" /></label>
+                  <label class="row">Max triangle splits<input id="max-faces" type="number" min="0" value="6" /></label>
+                </div>
+                <h2>Contour splits</h2>
+                <label class="row">Refract
+                  <select id="contours">
+                    <option value="mixed">Color + motion</option><option value="color">Color</option>
+                    <option value="motion">Motion</option><option value="off">Off</option>
+                  </select>
+                </label>
+                <label class="row" id="length-row">Edge length (px)<input type="number" id="edge-length" min="0.01" step="any" value="8" /></label>
+                <label class="row" id="color-jump-row">Color jump<input type="number" id="color-jump" min="0" step="any" placeholder="Auto" /></label>
+                <label class="row" id="jump-row">Motion jump (px/frame)<input type="number" id="jump" min="0" step="0.05" value="0.75" /></label>
+                <p>Split longer edges before transport. A jump across an edge can qualify it even in uniform color.</p>
+                <label class="row">Node splitting
+                  <select id="mitosis">
+                    <option value="sensitive">Sensitive</option>
+                    <option value="normal">Normal</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <p>Separate motion sectors that pull apart. Sensitive admits weaker openings.</p>
+                <h2>Triangle splits</h2>
+                <label class="row">Fit error
+                  <select id="interior">
+                    <option value="both">Color + motion</option><option value="rgb">Color</option>
+                    <option value="flow">Motion</option><option value="off">Off</option>
+                  </select>
+                </label>
+                <label class="row" id="rgb-row">RGB RMSE<input type="number" id="rgb" min="0.01" step="any" value="12" /></label>
+                <label class="row" id="speed-row">Motion (px/frame)<input type="number" id="speed" min="0.01" step="any" value="0.2" /></label>
+                <p>Insert nodes where the fit exceeds either selected threshold after transport.</p>
+                <h2>Decimation</h2>
+                <select id="rule" aria-label="Decimation rule">
+                  <option value="observed">Test against data</option>
+                  <option value="paired">Jump for both</option>
+                  <option value="star">Mean + normals</option>
+                  <option value="off">Off</option>
+                </select>
+                <label class="row" id="merge-jump-row" hidden>Color jump<input id="merge-jump" type="number" min="0" step="any" value="6" /></label>
+                <label class="row" id="merge-mean-row" hidden>Color deviation<input id="merge-mean" type="number" min="0" step="any" value="5" /></label>
+                <label class="row" id="merge-speed-row" hidden>Motion (px/frame)<input id="merge-speed" type="number" min="0" step="any" value="1.5" /></label>
+                <label class="row" id="merge-angle-row" hidden>Normal angle (°)<input id="merge-angle" type="number" min="0" max="180" step="any" value="10" /></label>
+                <div id="loss">
+                  <label class="row">RGB tolerance<input id="loss-rgb" type="number" min="0" step="any" value="12" /></label>
+                  <label class="row">Motion (px/frame)<input id="loss-motion" type="number" min="0" step="any" value="0.2" /></label>
+                  <p>Each tolerance allows as much added squared error as one pixel at that level. Both tests must pass.</p>
+                </div>
+                <p>Short edges (≤ 0.35 px) are handled separately. No total node cap after initialization.</p>
+                <p>Point samples · DIS · Consec · RGB + velocity</p>
+              </div>
+              <div id="fixed-tracking" hidden>
               <label class="row"
                 >Refract
                 <select id="refract">
@@ -157,8 +218,9 @@
               <input type="range" min="0" max="100" step="5" id="retention" value="0" />
               <p id="budget"></p>
               <p>Pixel average · Consec · Diagonal optimization</p>
+              </div>
             </section>
-            <section>
+            <section id="fixed-experiments" hidden>
               <h2>Tracking experiments</h2>
               <label class="row" for="luma">Luma weight<output id="luma-value"></output></label>
               <input type="range" min="0" max="95" step="5" id="luma" value="0" />
@@ -223,6 +285,9 @@
             <a href="mesh.mp4">Mesh MP4</a><a href="wire.mp4">Edges MP4</a
             ><a href="compare.mp4">Compare MP4</a> <a href="track.csv" download>Tracking CSV</a
             ><a href="births.csv" download>Splits CSV</a>
+            <a href="counts.txt" id="counts-log" download hidden>Node counts</a>
+            <a href="decimation.csv" id="merge-log" download hidden>Decimation CSV</a>
+            <a href="params.txt" download>Settings</a>
             <a href="sliced.csv" id="sliced-log" download hidden>Projection trials CSV</a>
             <a href="velocity.csv" id="velocity-log" download hidden>Triangle velocities CSV</a>
             <a href="transport.csv" id="vector-log" download hidden>Vectors CSV</a>

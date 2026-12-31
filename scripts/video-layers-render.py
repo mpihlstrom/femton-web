@@ -1,4 +1,5 @@
 """Reopen all .qua exports in batches, allowing tracking to run concurrently."""
+import os
 import subprocess as sp
 import time
 import sys
@@ -61,9 +62,13 @@ def render(d, limit=None):
             '-movflags','+faststart','mesh.mp4'],cwd=d,check=True)
 
 
-if sys.argv[1:] in (['--consec'], ['--nullspace']):
-    root = Path('data/consec-study').resolve()
-    modes = ['nullspace'] if '--nullspace' in sys.argv else ['area','transport','full','open','active']
+if sys.argv[1:] in (['--default'], ['--consec'], ['--nullspace'], ['--decimate'], ['--interior'], ['--fine'], ['--combinedfine'], ['--rules'], ['--observed']):
+    root = Path(os.environ.get('STUDY_ROOT','data/consec-study')).resolve()
+    modes = {'--default':['observed'], '--consec':['area','transport','full','open','active'],
+             '--nullspace':['nullspace'], '--decimate':['jump','normal'],
+             '--rules':['star','paired','crease'], '--observed':['observed','guarded'],
+             '--combinedfine':['combinedfine'], '--fine':['flowfine','bothfine'],
+             '--interior':['speed','colorlimit','relaxed','rgb','flow','both','combined']}[sys.argv[1]]
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(render, [root/c/m for c in ['yellelk','yellbighorn'] for m in modes]))
     sys.exit(0)

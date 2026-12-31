@@ -1,4 +1,4 @@
-"""Offline gallery for the 500-node mesh experiment."""
+"""Offline gallery for fixed and free mesh tracking."""
 import csv
 import json
 from pathlib import Path
@@ -11,6 +11,10 @@ luma = int(extra[3]) if len(extra)>3 else 0
 
 with (root/'track.csv').open() as fp:
     rows = list(csv.DictReader(fp))
+free = (root/'counts.txt').exists()
+if free:
+    for row, count in zip(rows, (root/'counts.txt').read_text().split(), strict=True):
+        row['nodes'] = int(count)
 assert len(rows) == len(list((root/'mesh').glob('*.png')))
 (root/'index.html').write_text("""<!doctype html>
 <html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -24,7 +28,7 @@ img:fullscreen{object-fit:contain;cursor:zoom-out;background:#111}input{flex:1;m
 canvas{width:100%;height:100px;cursor:crosshair;margin-top:18px;background:#1a2023}
 p,small,footer{color:#bdc5c6}strong{color:#fff}output{min-width:160px}footer{margin-top:20px}
 </style>
-<header><h1>Femton / Video Studio</h1><span>"""+f"{int(nodes)} noder · {float(fps):g} fps · färgbevarande {int(extra[0]) if extra else 0}% · ljushetsvikt {luma}%"+"""</span><a href="mesh.mp4">Färgyta</a>
+<header><h1>Femton / Video Studio</h1><span id="population">"""+f"{int(nodes)} noder"+"""</span><span>"""+f"{float(fps):g} fps"+(" · fritt nodantal" if free else f" · färgbevarande {int(extra[0]) if extra else 0}% · ljushetsvikt {luma}%")+"""</span><a href="mesh.mp4">Färgyta</a>
 <a href="wire.mp4">Med kanter</a><a href="compare.mp4">Jämförelse</a><a href="track.csv">Mätdata</a></header>
 <section><article>Indata · """+f"{w} × {h}"+"""<img id="source" alt="Indata"></article>
 <article>Färgyta · """+f"{2*w} × {2*h}"+"""<img id="mesh" alt="Färgyta"></article>
@@ -43,11 +47,12 @@ const go=k=>{
  slider.value=k
  k=+slider.value
  const key=String(k).padStart(4,'0'),r=rows[k]
+ if(r.nodes)el('population').textContent=r.nodes+' noder'
  for(const id of ['source','mesh','wire'])el(id).src=id+'/'+key+'.png'
  el('download').href='qua/'+key+'.qua'
  el('time').value=key+' / '+slider.max+'   ·   '+("""+str(float(start))+"""+k/"""+str(float(fps))+""").toFixed(3)+' s'
- el('edits').textContent='RMSE '+[r.prev_rmse,r.advected_rmse,r.final_rmse].map(x=>(+x).toFixed(2)).join(' → ')+'     ·     '+r.crossings+' kinetiska flippar     ·     '+r.diagonals+' diagonalbyten     ·     '+r.transfers+' nodbyten     ·     '+r.passes+' pass'
- if(+r.moved_nodes)el('edits').textContent+=' · '+r.unchanged_moved+' av '+r.moved_nodes+' flyttade noder behöll exakt samma hörnfärger'
+ el('edits').textContent='RMSE '+[r.prev_rmse,r.advected_rmse,r.final_rmse].map(x=>(+x).toFixed(2)).join(' → ')+'     ·     '+r.crossings+' kinetiska flippar     ·     '+r.diagonals+' diagonalbyten     ·     '+(r.nodes?'':r.transfers+' nodbyten     ·     ')+r.passes+' pass'
+ if(!r.nodes && +r.moved_nodes)el('edits').textContent+=' · '+r.unchanged_moved+' av '+r.moved_nodes+' flyttade noder behöll exakt samma hörnfärger'
  if(+r.extra_nodes)el('edits').textContent+=' · '+r.kept_after_prune+' av '+r.extra_nodes+' tillfälliga noder kvar efter decimering'
  if(r.rgb_rmse)el('edits').textContent+=' · RGB '+Number(r.rgb_rmse).toFixed(2)+' · ljushet '+Number(r.luma_rmse).toFixed(2)
  if(+r.transport_moves)el('edits').textContent+=' · '+r.transport_moves+' kontrastförflyttningar'

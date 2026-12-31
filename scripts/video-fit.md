@@ -6,7 +6,23 @@ Välj en egen video med **Browse** eller använd `data/yellelk.mp4` med **Exampl
 
 **Fit video** skriver till en ny katalog i `data/video-studio/`. Diskbehovet kan bli stort eftersom vi sparar PNG-serier och en mesh för varje ruta. Avbrutna jobb kan lämna delresultat. **Sample**, **Mesh** och **Edges** visar samma ruta i olika representationer. **Show splits** ritar en ring vid varje delning och ett streck till den första nya positionen. Efterföljande gradientsteg kan flytta noden ytterligare. Markeringar är enbart en del av inspektionsvyn. **Gallery** öppnar körningens fristående `index.html`.
 
-## Ljushet och rörelse
+## Fritt nodantal i studion
+
+**Free** är förval. **Initial nodes** gäller bara den första rutan. Därefter kan antalet både växa och krympa. Studion använder DIS, punktmodellen E, fri Consec och **Test against data** (Prov mot data) utan normalvillkor. **Fixed** återgår till den äldre spåraren med nodbyten och separata experimentinställningar.
+
+**Growth per frame** styr hur många noder som får tillkomma före hygien och decimering.
+
+- **Automatic** ger 4–24 platser beroende på nodernas sammanlagda förflyttning. Tudelning får högst hälften, Refract högst en fjärdedel. Trigondelning kan använda alla återstående platser.
+- **Set limits** ger tre oberoende gränser. Noll stänger av respektive operation.
+- **Unlimited** tar bort kvoterna. De geometriska villkoren kvarstår, liksom spärrar mot överlappande ingrepp. Testa ett kort klipp först. Diskuppskattningen utgår från startantalet.
+
+Refract delar konturkanter längre än **Edge length** före transport. **Color + motion** godtar antingen färgkontur eller ett RMS-språng i hastighet över **Motion jump**. Ett tomt **Color jump** följer meshens vanliga konturmarkering. Ett tal jämförs direkt med det större färgavståndet i kantens båda ändar. Decimeringens egna färg- och rörelsetrösklar är oberoende av Refract. **Node splitting** skiljer rörelsesektorer som dras isär. **Sensitive** använder grundvillkoret och **Normal** kräver dessutom minst 2,6 i poäng efter dämpning nära randen.
+
+Efter transport kan **Triangle splits** införa noder i trigoner som överskrider någon vald felgräns. Decimeringen provar i sin tur hur mycket det *totala kvadratfelet ökar* efter en sammanslagning. Båda toleranserna anges som motsvarande fel för en enda pixel. **Decimation → Off** stänger av decimeringen. Hygien av korta kanter (0,35 px) körs separat även då.
+
+I resultatet visar **Show splits** Refract i cyan, tudelning i rosa och trigondelning i gult. **Node counts** ger antalet noder per ruta. **Decimation CSV** skiljer korta sammanslagningar från decimering. För fri spårning innehåller andra raden i `params.txt` argument 28–47 till `fit-video.sh` i ordningen `free policy maxTears maxEdges maxFaces contours length jump interior rgb speed rule lossRGB lossMotion splitScore colorJump mergeJump mergeMean mergeSpeed mergeAngle`.
+
+## Ljushet och rörelse (Fixed)
 
 Under **Tracking experiments** finns tre val som gäller från och med den andra rutan. Alla är avstängda i grundläget. Första meshens optimering, det optiska flödet och renderingen är samma i alla varianter.
 
@@ -609,13 +625,36 @@ eller saknad granne, 16 för liten eller ogiltig ersättningstrigon.
 En orsak som uppträder när steget halverats behöver inte vara den som
 stoppade det första försöket. Loggen gäller före gradientkorrigeringen.
 
+### Förval för fortsatta videoförsök
+
+**Prov mot data** (`observed`) utan normalvillkor är förvalet vid
+fritt nodantal, konturbaserade födslar och E med nollrumsanpassning.
+Kortkantssammanslagning är fortsatt separat. `star` (Medel + normaler)
+och `paired` (Språng för båda) finns kvar för uttryckliga jämförelser.
+De följande historiska studierna anger sina lägen explicit.
+
+Efter studien av kinetisk Refract kan en ny standardkörning göras med
+
+```sh
+export STUDY_ROOT=$(mktemp -d "$PWD/data/run-XXXXXXXX")
+bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --default
+unset STUDY_ROOT
+```
+
+Utan STUDY_ROOT används `data/consec-study`. Om standardkörningen
+redan finns skapar spåraren en ny underkatalog och skriver ut sökvägen.
+Använd då den utskrivna sökvägen som STUDY_ROOT vid rendering.
+Vid direkt körning av spåraren kan VIDEO_RULE väljas explicit.
+VIDEO_DECIMATE behålls för äldre kontroller.
+
 ### Fri Consec och aktivitetsfilter
 
 Efter studien av kinetisk Refract, kör följande från repots rot med nya
 utdatakataloger. Baslinjen mixed hämtas från föregående studie.
 
 ```sh
-bash scripts/video-consec-study.sh
+MODES="area transport full open active" bash scripts/video-consec-study.sh
 python3 scripts/video-layers-render.py --consec
 python3 scripts/video-edge-view.py --consec
 ```
@@ -683,3 +722,141 @@ förekomst räknas en gång per bildruta. På ruta 75–149 sjönk antalet
 från 2928 till 3. Långa stickor gick från 6019 till 5165, korta med
 samma sid-/höjdförhållande från 7573 till 7516. Kantlängd styr
 kortkantshygienen i båda försöken oberoende av kontur.
+
+### Konturbaserad decimering efter bildanpassningen
+
+Kör efter nollrumsstudien, med samma startmesh och fria nodantal.
+Behåll de tidigare katalogerna. För nya jump och normal körs följande.
+
+```sh
+MODES="jump normal" bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --decimate
+for variant in jump normal; do
+    (cd "data/consec-study/yellbighorn/$variant" && ../../../../.wasm-build/fit/video-nullspace-audit > horn.csv)
+done
+python3 scripts/video-edge-view.py --consec
+g++ -std=c++17 -O3 -fopenmp -Iwasm/src -Iwasm/include scripts/video-decimate-test.cpp .wasm-build/fit/*.o -o .wasm-build/fit/video-decimate-test
+for clip in yellbighorn yellelk; do
+    (cd "data/consec-study/$clip/normal" && ../../../../.wasm-build/fit/video-decimate-test)
+done
+```
+
+Öppna `data/consec-study/index.html#decimate`. Varje bildruta efter
+startbilden får ett svep över inre noder. Före och efter svepet slås
+korta kanter ihop till dess att inga fler tillåtna finns inom 0,35 px.
+De sammanslagningarna är oberoende av konturer. Randnoder ingår inte som
+kandidater. Consec tar noden till närmaste granne och hanterar flipparna.
+
+Båda tilläggen kräver att Femtons can_merge_star godkänner hörnfärger
+och färgytans normaler. Alla incidenta kanter måste dessutom sakna
+färgkontur i båda riktningarna. Rörelsen anpassas på nytt från det
+aktuella flödet på kandidatens nuvarande trigoner. VIDEO_DECIMATE=jump
+skyddar språng över 0,75 px per bildruta både vid noden och som RMS
+över hela kanten. VIDEO_DECIMATE=normal lägger till ett test av
+normalerna för v_x och v_y var för sig. En bildrutas förflyttning ger
+höjden i pixlar. Varje kants två enhetsnormaler medelvärdesbildas och
+normaliseras. Deras areaviktade medel ger referensriktningen, med
+samma cosinuströskel som för färg. Dessa två val är experimentella.
+
+decimation.csv skiljer på kortkantssammanslagningar, färggodkända
+kandidater, respektive rörelseveto och utförda decimeringar. En nod kan
+prövas igen nästa ruta. Visaren kontrollerar nodbalansen mot births.csv
+och counts.txt. Hornmåtten använder samma fasta bildutsnitt som ovan.
+
+### Trigondelning efter punktanpassning
+
+Språng (jump) är referensen. Kör efter decimeringsstudien i nya kataloger.
+
+```sh
+MODES="speed colorlimit relaxed rgb flow both combined flowfine bothfine combinedfine" bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --interior
+python3 scripts/video-layers-render.py --fine
+python3 scripts/video-layers-render.py --combinedfine
+for variant in speed colorlimit relaxed rgb flow both combined flowfine bothfine combinedfine; do
+    (cd "data/consec-study/yellbighorn/$variant" && ../../../../.wasm-build/fit/video-nullspace-audit > horn.csv)
+done
+python3 scripts/video-edge-view.py --interior
+g++ -std=c++17 -O3 -fopenmp -Iwasm/src -Iwasm/include scripts/video-residual-test.cpp .wasm-build/fit/*.o -o .wasm-build/fit/video-residual-test
+for clip in yellbighorn yellelk; do
+    (cd "data/consec-study/$clip/jump" && ../../../../.wasm-build/fit/video-residual-test)
+done
+```
+
+Öppna `data/consec-study/interior.html`. speed höjer bara
+VIDEO_MERGE_SPEED från 0,75 till 1,5 px per bildruta. colorlimit
+(VIDEO_RELAX_COLOR) höjer Merge ΔE från 3 till 5, gränsen för
+färgkontur från 3 till 6 och färgens normalvinkel till 10° från
+acos(0,996), cirka 5,1°. Referensen för vinkeln är stjärnans
+areaviktade medelnormal för respektive kanal. relaxed kombinerar dessa
+två ändringar. De gäller bara under decimeringen. Rörelsenormaler
+används inte i Språng. Kortkantshygienen behåller 0,35 px.
+
+De äldre tidiga trigondelningarna använde skillnader i flöde på en fast
+skala. Här mäts i stället felet mot målbilden och det bakåtriktade
+DIS-fältet efter första korrigeringspasset i varje övergång. Båda använder
+samma pixelcentrum som E. För n observationer blir färgfelet RMSE över
+3n komponenter i skalan 0–255. Rörelsefelet är roten ur medelvärdet av
+vektorfelets kvadrerade längd. Trigoner utan observationer får noll poäng.
+
+VIDEO_INTERIOR kan vara rgb, flow eller both. För varje aktivt attribut
+med fel e och gräns L är poängen n gånger max(0, (e/L)² − 1). Den högsta
+av de två poängen styr rangordningen. L är 12 för RGB och 0,75 px per
+bildruta för rörelse. flowfine och bothfine sänker VIDEO_INTERIOR_SPEED
+till 0,20. combined förenar relaxed med both vid 0,75. combinedfine gör samma sak vid 0,20.
+
+Tudelning och Refract har förtur. De återstående platserna i bildrutans
+budget går till positiva poäng, högst en ny nod per ursprunglig trigon.
+Femtons split delar i tyngdpunkten, ärver förälderns attribut och följs
+av omedelbar anpassning av de tre trigonerna. Senare pass och hygien
+får ändra resultatet. Modellen rangordnar befintligt fel utan att
+förutsäga hur stor förbättring själva delningen ger. interior.csv
+registrerar positionen vid födseln, felen och poängen. Rörelsekurvan
+i visaren mäter hur väl den slutliga meshen återger DIS i varje ruta.
+
+### Gemensam decimeringsregel för färg och rörelse
+
+Referensen är combinedfine från trigondelningsstudien. Endast regeln
+för decimering byts. Kortkantssammanslagning sker separat. Alla
+kandidater är inre noder och målet är närmaste granne.
+
+```sh
+MODES="star paired crease observed guarded" bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --rules
+python3 scripts/video-layers-render.py --observed
+for v in star paired crease observed guarded; do
+    (cd "data/consec-study/yellbighorn/$v" && ../../../../.wasm-build/fit/video-nullspace-audit > horn.csv)
+done
+python3 scripts/video-edge-view.py --rules
+```
+
+Öppna `data/consec-study/rules.html`. I alla fem försök har både
+färg och rörelse veto. Rörelsen anpassas till målbildens bakåtriktade
+DIS-fält före svepet. De tre första reglerna behöver därefter bara
+hörnattribut och positioner. Consec överför dem vid sammanslagning.
+
+* star kräver att varje hörn vid noden ligger nära det areaviktade
+  medelvärdet i respektive metrik (5 färgenheter och 1,5 px/ruta).
+  Vikten är summan av trigonens och föregående trigons area.
+  Normalvillkoret gäller båda attributen. Inget separat kantveto ingår.
+* paired testar språng vid noden och RMS längs varje incident kant,
+  högst 6 färgenheter respektive 1,5 px/ruta. För färg interpoleras
+  skillnaderna mellan hörn i Femtons färgmetrik linjärt. Detta är en
+  approximation till att mäta den RGB-interpolerade färgen längs kanten
+  i en icke-linjär metrik.
+* crease är paired med normalvillkor för båda fälten.
+* observed prövar verklig sammanslagning med Consec. Samma pixelcentrum
+  ska tillhöra de berörda trigonerna före och efter. Båda ytorna passas
+  om med samma startvärdesprincip och punktmodell E. Ökningen av summan
+  kvadrerade fel får vara högst 3 × 12² för RGB i skalan 0–255 och
+  0,20² för rörelsevektorer i px/ruta. Det är en total tolerans per
+  ingrepp, motsvarande en observation vid trigondelningens felgräns.
+  Ett tomt observationsunderlag ger noll kostnad. Provets topologi
+  återställs och en godkänd sammanslagning upprepas med identitetslogg.
+* guarded är observed med normalvillkor för båda fälten.
+
+Normalvillkoret avser varje komponent separat. De två normalerna
+vid varje kant medelvärdesbildas och normaliseras. Varje sådan
+riktning måste ligga inom 10° från deras areaviktade medelriktning.
+Färgens höjdskala följer Femton. Rörelsehöjden är en bildrutas
+förflyttning. Visarens rörelsefel mäter överensstämmelse med DIS,
+som är en skattning av bildrörelsen.

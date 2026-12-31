@@ -17,7 +17,7 @@ output,small{font-variant-numeric:tabular-nums}p,small,footer{color:#b4c3c6}smal
 <body>
 <nav><h1><b>Femton</b> / Kinetisk Refract</h1>
 <select id="clip" aria-label="Klipp"><option value="yellbighorn">Yellbighorn</option><option value="yellelk">Yellelk</option></select>
-<button id="nullspace" hidden>Nollrum</button><button id="replace">Ersätt trigondelning</button><button id="isolate">Isolera konturtyp</button><button id="activity" hidden>Aktivitetsfilter</button>
+<button id="decimate" hidden>Decimering</button><button id="nullspace" hidden>Nollrum</button><button id="replace">Ersätt trigondelning</button><button id="isolate">Isolera konturtyp</button><button id="activity" hidden>Aktivitetsfilter</button>
 <label><input id="wire" type="checkbox"> Kanter</label>
 <label><input id="dots" type="checkbox"> Delningar</label>
 <label><input id="stop" type="checkbox"> Stoppade noder</label>
@@ -34,9 +34,11 @@ output,small{font-variant-numeric:tabular-nums}p,small,footer{color:#b4c3c6}smal
 <footer>Klicka i bilden för gemensam zoom eller på grafen för att hoppa. Stega med piltangenterna.</footer>
 <p id="method">F är färgkontur och K är rörelsekontur. F + K delar kanter som uppfyller minst ett av villkoren. Extra K använder dessutom återstående platser för rörelsekanter. F + K med trigondelning är den tidigare körningen med delning inuti trigoner. Där saknas logg över stoppade noder och enskilda kanttyper.</p>
 <p id="info">Alla körningar använder känslig tudelning och fritt nodantal. Refract delar i mitten av kanter längre än 8 px. Delningar visas före transport. Markeringarna omfattar inte tudelningar av noder. En stoppad nod fick ett rörelseförslag på minst 0,1 px och stod helt stilla under transporten. Efterföljande bildanpassning kan flytta noden. Stickor har längsta sida över 8 px och höjd under en tjugondel av den sidan.</p>
-<script src="measurements.js?v=3"></script>
+<script src="measurements.js?v=4"></script>
 <script>
 const $=s=>document.querySelector(s),t=$('#time'),labels={source:'Källa',free:'F + K med trigondelning',mixed:'F + K',extra:'F + K med extra K',motion:'Enbart K',color:'Enbart F'}
+const rules=!!study.yellelk.observed
+const interior=!!study.yellelk.combined
 const consec=!!study.yellelk.full
 if(consec){
  document.title='Femton · Consec'
@@ -58,6 +60,65 @@ if(study.yellelk.nullspace){
  $('#nullspace').onclick=()=>choose(['source','open','nullspace'])
  $('#method').textContent+=' E + nollrum utgår från Fri även vid DDT. Efter punktanpassningen väljs de hörnfärger som bäst återger pixelkvadraternas färg över trigonens yta med oförändrade värden vid pixelcentrumen.'
 }
+if(study.yellelk.normal){
+ labels.jump='Decimering · språng'
+ labels.normal='Decimering · språng + normaler'
+ $('#decimate').hidden=false
+ $('#decimate').onclick=()=>choose(['nullspace','jump','normal'])
+ for(const [k,v] of Object.entries({removed:'Decimerade noder',short:'Korta kanter sammanslagna',motionVeto:'Veto · hastighetssprång',normalVeto:'Veto · rörelsenormaler'}))$('#metric').add(new Option(v,k))
+ $('#method').textContent+=' Decimering jämför E + nollrum med två tillägg. Båda skyddar färgkonturer, färgytans normaler och hastighetssprång. Den sista skyddar även rörelseytans normaler. Alla tre slår samman korta kanter upp till 0,35 px oavsett kontur.'
+}
+if(interior){
+ document.title='Femton · Trigondelning'
+ $('h1').innerHTML='<b>Femton</b> / Trigondelning'
+ for(const k of Object.keys(labels))delete labels[k]
+ Object.assign(labels,{source:'Källa',jump:'Språng',speed:'Högre rörelsetolerans',colorlimit:'Högre färgtolerans',relaxed:'Båda toleranser höjda',rgb:'Delning · färg',flow:'Delning · rörelse',both:'Delning · färg eller rörelse',combined:'Delning + höjda toleranser',flowfine:'Rörelse · 0,20 px',bothfine:'Färg eller rörelse · 0,20 px'})
+ $('#activity').hidden=false
+ if(study.yellelk.combinedfine){
+  labels.combinedfine='Höjda toleranser · 0,20 px'
+  const extra=document.createElement('button')
+  extra.textContent='Kombination · 0,20 px'
+  extra.onclick=()=>choose(['jump','combined','combinedfine'])
+  $('#activity').after(extra)
+ }
+ $('#activity').textContent='Känsligare rörelse'
+ $('#activity').onclick=()=>choose(['jump','flowfine','bothfine'])
+ $('#replace').textContent='Trigondelning'
+ $('#isolate').textContent='Färg och rörelse'
+ $('#legacy').textContent='Ring = Refract · Fyrkant = trigondelning'
+ $('#stop').parentElement.hidden=true
+ $('#legacy').nextElementSibling.hidden=true
+ for(const id of ['decimate','nullspace'])$('#'+id).hidden=false
+ $('#decimate').textContent='Toleranser'
+ $('#decimate').onclick=()=>choose(['jump','speed','colorlimit'])
+ $('#nullspace').textContent='Kombination'
+ $('#nullspace').onclick=()=>choose(['jump','relaxed','combined'])
+ $('#method').textContent='Språng är baslinjen. Samtliga använder punktmodell E med nollrum, Refract, tudelning och fritt nodantal. I försöken med högre rörelsetolerans höjs gränsen från 0,75 till 1,5 px per bildruta. Den högre färgtoleransen höjer Merge ΔE från 3 till 5, gränsen för färgkontur från 3 till 6 och färgens normalvinkel från 5,1° till 10°. Gränserna gäller bara under decimeringen.'
+ $('#info').textContent='Trigondelning sker i tyngdpunkten efter första anpassningen. Trösklarna är 12 RGB-steg i RMSE och 0,75 px per bildruta i RMS för vektorfelet mot DIS. I försöken med känsligare rörelse sänks gränsen för trigondelning till 0,20 px. Varje trigon får poäng efter hur mycket det kvadrerade felet överskrider gränsen relativt gränsens kvadrat, multiplicerat med antalet observationer. Högsta poängen av färg och rörelse avgör. Fyrkanter visas vid födelsepositionen, före eventuell ytterligare rörelse och hygien. Ringar visar kantdelningar före transport.'
+ $('#metric option[value=blocked]').remove()
+ for(const [k,v] of Object.entries({motion:'Rörelsefel mot DIS (px/ruta)',inner:'Trigondelningar',removed:'Decimerade noder',short:'Korta kanter sammanslagna',motionVeto:'Veto · hastighetssprång'}))$('#metric').add(new Option(v,k))
+}
+if(rules){
+ document.title='Femton · Gemensam decimering'
+ $('h1').innerHTML='<b>Femton</b> / Decimering'
+ for(const k of Object.keys(labels))delete labels[k]
+ Object.assign(labels,{source:'Källa',combinedfine:'Tidigare · olika regler',star:'Medel + normaler',paired:'Språng för båda',crease:'Språng + normaler',observed:'Prov mot data',guarded:'Prov + normaler'})
+ $('#replace').textContent='Språng'
+ $('#isolate').textContent='Prov mot data'
+ $('#activity').hidden=false
+ $('#activity').textContent='Meshens attribut'
+ $('#activity').onclick=()=>choose(['star','paired','crease'])
+ $('#decimate').hidden=false
+ $('#decimate').textContent='Källa och två regler'
+ $('#decimate').onclick=()=>choose(['source','paired','observed'])
+ $('#legacy').textContent='Ring = Refract · Fyrkant = trigondelning'
+ $('#legacy').nextElementSibling.hidden=true
+ $('#stop').parentElement.hidden=true
+ $('#metric option[value=blocked]').remove()
+ for(const [k,v] of Object.entries({motion:'Rörelsefel mot DIS (px/ruta)',inner:'Trigondelningar',removed:'Decimerade noder',short:'Korta kanter sammanslagna',motionVeto:'Veto · rörelse',normalVeto:'Veto · normaler'}))$('#metric').add(new Option(v,k))
+ $('#method').textContent='Alla börjar med samma mesh och använder E med nollrum, höjda toleranser och trigondelning vid 12 RGB-steg eller 0,20 px rörelsefel. Medel jämför hörn med stjärnans areaviktade medel. Språng jämför sidorna vid noden och längs varje kant. Båda tillämpar samma princip separat på färg och rörelse.'
+ $('#info').textContent='Prov mot data prövar en sammanslagning med Consec, anpassar om de berörda trigonerna och jämför ökningen i kvadratfel vid samma pixelcentrum. Toleransen motsvarar ett pixelprov med 12 RGB-stegs fel och ett med 0,20 px vektorfel. Varje fält har veto. Normalvillkoret begränsar vinkeln mot medelnormalen till 10° per komponent. Korta kanter upp till 0,35 px behandlas separat.'
+}
 let clip,d,version=0,playing=false,session=0,z=1,x=0,y=0
 const colors=['#e3e7ed','#caff80','#65cfff']
 const panels=colors.map((color,j)=>{
@@ -78,10 +139,10 @@ const chart=$('#graph')
 function graph(n){
  const W=chart.width=chart.clientWidth*2,H=chart.height=236,c=chart.getContext('2d'),metric=$('#metric').value
  const lines=panels.map(({s})=>s.value==='source'||(s.value==='free'&&metric==='blocked')?[]:d[s.value].map(r=>Array.isArray(r[metric])?r[metric].length:(r[metric]??null)))
- const max=Math.max(1,...lines.flat())
+ const max=Math.max(metric==='motion' ? .001 : 1,...lines.flat())
  const X=i=>84+(W-100)*i/(d.n-1),Y=v=>H-24-(v/max)*(H-48)
  c.font='23px system-ui';c.fillStyle='#bdcace'
- for(const v of [max,max/2,0]){c.fillText(v>=100?v.toFixed(0):v.toFixed(1),5,Y(v)+7);c.fillRect(84,Y(v),W-100,1)}
+ for(const v of [max,max/2,0]){c.fillText(v>=100?v.toFixed(0):v.toFixed(metric==='motion'?3:1),5,Y(v)+7);c.fillRect(84,Y(v),W-100,1)}
  lines.forEach((s,j)=>{c.strokeStyle=colors[j];c.lineWidth=3;c.beginPath();s.forEach((v,i)=>{if(v!=null)c.lineTo(X(i),Y(v))});c.stroke()})
  c.fillStyle='#fff';c.fillRect(X(n),0,2,H)
  $('#legend').innerHTML=panels.map(({s},i)=>'<span style="color:'+colors[i]+'">'+labels[s.value]+' · '+(lines[i][n]??'–')+'</span>').join('')
@@ -124,7 +185,7 @@ async function draw(){
     c.beginPath();c.arc(u,v,4/z,0,2*Math.PI);c.fill();c.stroke()
     if(e){c.beginPath();c.arc(u,v,6/z,0,2*Math.PI);c.strokeStyle='#fff';c.stroke();c.strokeStyle='#101719'}
    }
-   for(const [u,v] of r.inner){c.fillStyle='white';c.fillRect(u-3/z,v-3/z,6/z,6/z);c.strokeRect(u-3/z,v-3/z,6/z,6/z)}
+   for(const [u,v,k] of r.inner){c.fillStyle=['white','#ffdc54','#65cfff','#caff80'][k||0];c.fillRect(u-3/z,v-3/z,6/z,6/z);c.strokeRect(u-3/z,v-3/z,6/z,6/z)}
   }
  })
  graph(n)
@@ -145,7 +206,7 @@ $('#play').onclick=async()=>{
 function setup(){
  clip=$('#clip').value;d=study[clip];
  $('#metric').querySelectorAll('[value^="horn_"]').forEach(o=>o.remove())
- if(d.nullspace?.[0].horn_region!=null){
+ if((d.nullspace||d.combinedfine)?.[0].horn_region!=null){
   for(const [k,v] of Object.entries({colored:'Färgstarka trigoner',region:'Alla trigoner',empty:'Utan pixelcentrum',under:'0–2 pixelcentrum',needles:'Stickor över 8 px',short_thin:'Stickor upp till 8 px'}))$('#metric').add(new Option('Horn · '+v,'horn_'+k))
  }
  t.max=d.n-1;z=1;x=y=0
@@ -155,9 +216,9 @@ function setup(){
 }
 function choose(keys){panels.forEach((p,i)=>p.s.value=keys[i]);go(t.value)}
 $('#clip').onchange=setup
-$('#replace').onclick=()=>choose(consec?['mixed','area','open']:['free','mixed','extra'])
-$('#activity').onclick=()=>choose(['full','open','active'])
-$('#isolate').onclick=()=>choose(consec?['area','transport','full']:['color','mixed','motion'])
+$('#replace').onclick=()=>choose(rules?['combinedfine','paired','crease']:interior?['jump','both','combined']:consec?['mixed','area','open']:['free','mixed','extra'])
+if(consec)$('#activity').onclick=()=>choose(['full','open','active'])
+$('#isolate').onclick=()=>choose(rules?['combinedfine','observed','guarded']:interior?['jump','rgb','flow']:consec?['area','transport','full']:['color','mixed','motion'])
 $('#prev').onclick=()=>go(+t.value-1);$('#next').onclick=()=>go(+t.value+1)
 $('#reset').onclick=()=>{z=1;x=y=0;go(t.value)}
 for(const k of ['wire','dots','stop','frozen','metric'])$('#'+k).onchange=()=>go(t.value)
@@ -169,5 +230,14 @@ document.onkeydown=e=>{
  if(e.key===' '){e.preventDefault();$('#play').click()}
 }
 if(location.hash==='#yellelk')$('#clip').value='yellelk'
-setup();$(location.hash==='#nullspace' && study.yellelk.nullspace?'#nullspace':'#replace').click()
+setup()
+const preset=location.hash
+if(interior||rules){
+ $('#metric').value='nodes'
+ if(rules && !preset)choose(['source','combinedfine','observed'])
+ else $(rules && preset==='#data'?'#isolate':'#replace').click()
+}else if(preset==='#decimate' && study.yellelk.normal){
+ $('#metric').value='nodes'
+ $('#decimate').click()
+}else $(preset==='#nullspace' && study.yellelk.nullspace?'#nullspace':'#replace').click()
 </script></body></html>
