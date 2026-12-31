@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="sv"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · Kinetisk tudelning</title>
+<style>
+*{box-sizing:border-box}body{margin:12px auto;width:97%;max-width:2100px;background:#131719;color:#edf2f2;font:14px/1.45 system-ui}
+nav,section,header,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav,section{margin-bottom:8px}h1{font-size:18px;margin:0 auto 0 0}
+a,b{color:#caff80}button,select{background:#242d30;color:inherit;border:1px solid #495758;border-radius:6px;padding:6px 9px;cursor:pointer}
+button:hover,a:hover{color:white;border-color:#caff80}
+input{accent-color:#caff80}input[type=range]{flex:1;min-width:120px}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;max-width:min(100%,calc((100vh - 211px)*var(--aspect)));margin:auto}
+main.wide{max-width:100%}main.row{grid-template-columns:repeat(3,minmax(0,1fr));max-width:100%}
+main.row article:first-child{display:none}main.focus{grid-template-columns:100%;max-width:min(100%,calc((100vh - 150px)*var(--aspect)))}
+main.focus article:not(.chosen){display:none}
+canvas{display:block;width:100%;cursor:zoom-in}main.focus canvas{cursor:zoom-out}
+header{margin-bottom:3px;column-gap:8px;font-size:13px}strong{margin-right:auto}
+output,small{font-variant-numeric:tabular-nums}small,p,footer{color:#b4c3c6}
+footer{justify-content:center;margin:10px}p{margin:6px auto;max-width:960px}output{min-width:150px}
+.gold{color:#ffdc54}.cyan{color:#6be4ff}#chart{height:36px;cursor:crosshair;margin:0 0 7px}
+@media(max-width:850px){main,main.row{grid-template-columns:100%;max-width:100%}header{font-size:12px}}
+</style></head>
+<body>
+<nav><h1><b>Femton</b> / Kinetisk tudelning</h1>
+<select id="clip" aria-label="Källa"><option value="yellelk">Yellelk</option><option value="yellbighorn">Yellbighorn</option></select>
+<select id="layout" aria-label="Layout"><option value="">Fyra bilder</option><option value="row">Tre bredvid varandra</option><option value="wide">Stora bilder</option></select>
+<button id="reset" title="Rulla över en bild för att zooma i alla vyer">1×</button>
+<label><input id="wire" type="checkbox"> Kanter</label>
+<label class="gold"><input id="tear" type="checkbox"> Tudelning</label>
+<label class="cyan"><input id="flow" type="checkbox"> Refract</label>
+<a id="movie">Jämförelse MP4</a></nav>
+<section><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button>
+<output></output><input id="time" type="range" min="0" value="0" aria-label="Bildruta">
+<select id="rate" aria-label="Hastighet"><option>30</option><option selected>15</option><option>5</option><option>1</option></select> fps
+<button id="jump"></button></section>
+<canvas id="chart" title="Klicka för att hoppa."></canvas>
+<main></main>
+<footer><select id="metric" aria-label="Graf"><option value="tear">Tudelningar per ruta</option><option value="short">Inre kanter kortare än 1 px</option></select><span id="control" hidden>━ Utan tudelning</span><span class="gold">━ Grundregel</span><span class="cyan">━ Känslig</span> Klicka i grafen för att hoppa · Klicka på en bild för helvy · Rulla över bilden för gemensam zoom · ← → och mellanslag</footer>
+<p id="info"></p>
+<p>Alla tre försöken har samma startmesh, DIS-flöde, punktmodell E, Consec och Refract längs färg- och rörelsekontur över 8 px inom en fast nodbudget. Grundregeln kräver 2,60 poäng. Känslig behåller kraven på hastighetsskillnad och öppning men tar bort poänggränsen.</p>
+<p>Gula prickar markerar nya noder från tudelning, blå ringar från Refract. Positionerna gäller efter transporten, före bildanpassningen. RGB är bildrutans RMSE. Grafens färger skiljer försöken åt. Välj korta kanter under bilderna för att följa hur mycket geometri som samlas på subpixelskala. Mätningen börjar efter första transporten.</p>
+<script src="sequences-full.js"></script>
+<script>
+const $=s=>document.querySelector(s), main=$('main'),time=$('#time')
+const modes=['source','off','normal','sensitive'],labels=['Källa','Utan tudelning','Grundregel','Känslig']
+const panels=modes.map((mode,i)=>{
+ const el=document.createElement('article')
+ el.innerHTML='<header><strong>'+labels[i]+'</strong><small></small>'+(i?'<a href="#">.qua</a><a href="#">MP4</a>':'')+'</header><canvas></canvas>'
+ main.append(el)
+ const canvas=el.querySelector('canvas')
+ canvas.onclick=()=>{const focused=main.classList.contains('focus');main.className=focused?$('#layout').value:'focus';panels.forEach(p=>p.el.classList.toggle('chosen',p.el===el))}
+ canvas.onwheel=e=>{
+  e.preventDefault()
+  const rect=canvas.getBoundingClientRect()
+  const u=(e.clientX-rect.left)/rect.width,v=(e.clientY-rect.top)/rect.height
+  const next=Math.min(8,Math.max(1,zoom*(e.deltaY<0?1.25:.8)))
+  const shift=(start,x)=>Math.max(0,Math.min(1-1/next,start+x*(1/zoom-1/next)))
+  left=shift(left,u);topY=shift(topY,v);zoom=next
+  draw()
+ }
+ return {el,canvas,c:canvas.getContext('2d'),mode}
+})
+let zoom=1,left=0,topY=0
+$('#reset').onclick=()=>{zoom=1;left=topY=0;draw()}
+let data,clip,version=0,playing=false,session=0
+function stop(){session++;playing=false;$('#play').textContent='Spela'}
+function chart(n){
+ const a=$('#chart'),c=a.getContext('2d')
+ a.width=a.clientWidth*2;a.height=72
+ const short=$('#metric').value==='short'
+ const measure=f=>short?(f.short||0):f.tear.length
+ const max=Math.max(1,...data.sensitive.map(measure),...data.normal.map(measure),...data.off.map(measure))
+ $('#control').hidden=!short
+ c.fillStyle='#1f272a';c.fillRect(0,0,a.width,72)
+ for(const [k,col] of [['off','#dbdbdb'],['normal','#ffdc54'],['sensitive','#6be4ff']]){
+  if(k==='off'&&!short)continue
+  c.beginPath();c.strokeStyle=col;c.lineWidth=2;c.globalAlpha=.8
+  data[k].forEach((r,i)=>c.lineTo(i*a.width/(data.n-1),69-65*measure(r)/max));c.stroke()
+ }
+ c.globalAlpha=1;c.fillStyle='white';c.fillRect(n*(a.width-3)/(data.n-1),0,3,72)
+}
+async function load(path){const img=new Image();img.src=path;await img.decode();return img}
+async function draw(){
+ const id=++version,n=+time.value,s=String(n).padStart(4,'0'),w=data.w,h=data.h
+ const images=await Promise.all(panels.map(async({mode})=>{
+  if(mode==='source')return [await load(clip+'/source/'+s+'.png')]
+  const base=clip+'/'+mode+'/'
+  return Promise.all([load(base+'mesh/'+s+'.png'),$('#wire').checked?load(base+'wire/'+s+'.png'):null])
+ }))
+ if(id!==version)return
+ $('output').textContent=s+' / '+(data.n-1)+' · '+(n/30).toFixed(3)+' s'
+ chart(n)
+ panels.forEach(({el,canvas,c,mode},i)=>{
+  canvas.width=w*2;canvas.height=h*2
+  c.setTransform(zoom,0,0,zoom,-2*w*zoom*left,-2*h*zoom*topY)
+  for(const image of images[i])if(image)c.drawImage(image,0,0,w*2,h*2)
+  if(!i)return
+  $('#reset').textContent=zoom.toFixed(1)+'× ↺'
+  const f=data[mode][n]
+  for(const key of ['flow','tear'])if($('#'+key).checked)for(const [x,y] of f[key]){
+   c.beginPath();c.arc(x*2,y*2,(key==='flow'?9:6)/zoom,0,2*Math.PI)
+   c.strokeStyle='#101416';c.lineWidth=6/zoom;c.stroke()
+   if(key==='flow'){c.strokeStyle='#6be4ff';c.lineWidth=3/zoom;c.stroke()}
+   else{c.fillStyle='#ffdc54';c.fill()}
+  }
+  el.querySelector('small').textContent=($('#metric').value==='short'?(f.short??'–')+' korta kanter':f.tear.length+' deln. · '+f.flow.length+' Refract')+' · RGB '+f.rgb.toFixed(2)
+  const links=el.querySelectorAll('a')
+  links[0].href=clip+'/'+mode+'/qua/'+s+'.qua';links[0].download=clip+'-'+mode+'-'+s+'.qua'
+  links[1].href=clip+'/'+mode+'/mesh.mp4'
+ })
+}
+function seek(n){stop();time.value=n;draw()}
+function setup(){
+ zoom=1;left=topY=0
+ clip=$('#clip').value;data=series[clip];time.max=data.n-1
+ main.style.setProperty('--aspect',data.w/data.h)
+ $('#movie').href=clip+'/compare.mp4'
+ const jump=clip==='yellelk'?248:data.sensitive.reduce((best,f,i)=>f.tear.length>data.sensitive[best].tear.length?i:best,0)
+ $('#jump').textContent=clip==='yellelk'?'Hjorten · 8,267 s':'Flest känsliga delningar'
+ $('#jump').onclick=()=>seek(jump)
+ $('#info').textContent=data.w+' × '+data.h+' px · '+data.n+' bildrutor · 30 fps · 1 500 noder. Totalt '+['normal','sensitive'].map(k=>data[k].reduce((s,f)=>s+f.tear.length,0)).join(' respektive ')+' tudelningar med grundregeln och känslig regel.'
+ seek(0)
+}
+$('#play').onclick=async()=>{
+ if(playing)return stop()
+ const token=++session;playing=true;$('#play').textContent='Pausa'
+ if(+time.value===data.n-1)time.value=0
+ while(token===session){
+  const start=performance.now()
+  await draw()
+  if(token!==session)return
+  if(+time.value===data.n-1)return stop()
+  await new Promise(r=>setTimeout(r,Math.max(0,1000/+$('#rate').value-performance.now()+start)))
+  if(token===session)time.value++
+ }
+}
+$('#metric').onchange=draw
+$('#clip').onchange=setup
+$('#layout').onchange=e=>main.className=e.target.value
+$('#prev').onclick=()=>seek(+time.value-1)
+$('#next').onclick=()=>seek(+time.value+1)
+time.oninput=()=>seek(time.value)
+for(const key of ['tear','flow','wire'])$('#'+key).onchange=draw
+$('#chart').onclick=e=>seek(Math.round(e.offsetX/e.target.clientWidth*(data.n-1)))
+document.onkeydown=e=>{
+ if(e.target.matches('select'))return
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();seek(+time.value+(e.key==='ArrowRight'?1:-1))}
+ if(e.key===' '){e.preventDefault();$('#play').click()}
+}
+if(Object.hasOwn(series,location.hash.slice(1)))$('#clip').value=location.hash.slice(1)
+setup()
+</script></body></html>

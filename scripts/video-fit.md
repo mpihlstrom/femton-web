@@ -453,3 +453,233 @@ medelvärde och color_lines antalet line()-kanter vid noden före delningen.
 I `stats.csv` ingår även Refract i splits. Antalet händelser säger inget
 ensamt om hur många klyftor som överlever. Visaren interpolerar vx inom
 varje trigon från dess tre hörn. Färgytan kommer från den vanliga renderaren.
+
+### Hela sekvenser med kinetisk tudelning
+
+Kör från repots rot med lediga utdatakataloger `data/video-layers` och
+`data/video-sequences`. Behåll den första katalogen eftersom den andra
+länkar till de gemensamma ingångsdata som beräknas där.
+
+```bash
+bash scripts/video-layers-input.sh
+bash scripts/video-layers-run.sh
+python3 scripts/video-layers-render.py
+python3 scripts/video-layers-view.py
+```
+
+Öppna `data/video-sequences/index.html`. Varje klipp har en jämförelsefilm
+och separata `mesh.mp4`, `mesh/`, `wire/` och `qua/` för varje variant.
+Bilderna renderas från återöppnade .qua-filer. PNG-visaren stegar synkront
+och kan gå långsammare än valt tempo vid hög avkodningslast.
+Videofilerna är stumma och går i 30 fps.
+
+Yellelk använder en mittkvadrat i 512 × 512. Yellbighorn använder hela
+480 × 270. Samtliga får 1 500 noder, samma startmesh inom klippet och
+samma framåt- och bakåtflöde från DIS. Efter start används punktmodell E,
+Consec och viktad diagonaloptimering. Hastigheter skattas om vid varje
+bildpar. Under transporten använder båda halvorna av en delad nod och
+nya Refract-noder vinkelmedel. Övriga noder använder det samplade flödet.
+
+Försöksläget aktiveras av `VIDEO_LAYER_SCORE` med `VIDEO_PURE=1`,
+rörelsekontur, fast nodantal och fyrdubblad tidig budget. Kontrollens
+noddelning är avstängd. De övriga använder 2,60 respektive 0 som lägsta
+poäng för rörelsesektorerna efter dämpning nära randen
+(`VIDEO_TEAR_BORDER=1`). Inget färgbidrag ingår i poängen. Nya klyftor
+använder jämviktsarv för hastighet och Flow-regeln för färg.
+Ingen startdelning tvingas fram.
+
+Tudelning får upp till hälften av de tidiga bytena. Refract får upp till
+en fjärdedel längs kanter längre än 8 px med quasi_line() eller
+rörelsediskrepans över 0,75. Återstående platser kan användas för delning
+inuti trigoner. Senare bildstyrda byten har sin vanliga regel. Om ingen
+av de sex billigaste stjärnorna kan decimeras söker försöksläget vidare
+till första genomförbara kandidat. Varje lyckad introduktion kostar
+en borttagen nod. I births.csv betecknar tear en tudelning, flow en
+Refract-delning och temporal en delning inne i en trigon.
+
+### Kontroll av korta kanter i Yellbighorn
+
+Efter sekvensstudien körs `bash scripts/video-hygiene-study.sh`,
+`python3 scripts/video-layers-render.py --hygiene` och
+`python3 scripts/video-hygiene-view.py`. Jämförelsen finns i
+`data/video-sequences/yellbighorn/hygiene/index.html`.
+Den återanvänder de första 150 rutorna och känslig tudelning. Efter
+bildanpassningen får varje inre nod försöka gå samman med en inre granne
+högst 0,35 px bort utan konturveto, förutsatt att stjärnan förblir giltig.
+Nodantalet återställs med interpolerade mittpunkter på kanter över 8 px
+med prioritet för quasi_line(). Dessa extra byten heter hygiene i births.csv.
+Sekvensstudiens ursprungliga sex referenser använder VIDEO_SKIP_HYGIENE=1.
+
+### Lokal intervention vid hjortens bakdel
+
+Kör `bash scripts/video-elk-branch.sh` efter sekvensstudien och sedan
+`python3 scripts/video-elk-view.py`. Öppna `data/elk-branch/index.html`.
+Visaren kontrollerar att alla exporter från ruta 0 till och med 230 är
+byteidentiska med den arkiverade känsliga körningen. Vi kör om samma
+historik med samma DIS-observationer för att bevara även internt tillstånd.
+
+Från ruta 231 jämförs fem fortsättningar. Originalparet har tidigare
+kantval och saknar separat hygien. Det andra paret använder sektorkanter
+och hygien. En femte körning med tidigare kantval och hygien isolerar
+kantvalets effekt. Inom varje par avvisar den ena körningen förslag på
+tudelning i området 140 ≤ x < 190 och 230 ≤ y < 300 före transport
+under ruta 231–248. Området är valt från tidigare observerade delningar.
+Lediga platser kan användas av andra förslag. Därmed mäts hela följden
+av att avstå från lokala tudelningar, inklusive omfördelning av noder.
+Det lokala RGB-felet jämför den nedsamplade mesh-renderingen med
+källbilden inom samma rektangel.
+
+Sektorkantvalet följer den närmaste kanten i vinkel per halvlinje bland
+utgående line()-kanter och språng i hörnhastighet över 0,75 px per steg.
+Kanten måste ha positiv projektion på halvlinjen. Saknas en sådan gräns
+på ena sidan uteblir tudelningen. Färgsektorns inflytande mäts fortfarande
+mot den ideala separationslinjen. Det tidigare kantvalet finns kvar för
+videoreferenser via VIDEO_LEGACY_CUT=1.
+Ett andra, i efterhand valt mätområde 185 ≤ x < 215 med samma y-intervall
+täcker den yttre siluetten vid ruta 248. Rektanglarna överlappar med 5 px.
+Varken avståndet till siluetten eller dess temporala koherens mäts direkt.
+
+### Fritt nodantal och spårning av tudelningar
+
+Efter sekvensstudien körs följande från repots rot med ledig katalog
+`data/population`.
+
+```bash
+bash scripts/video-population.sh
+python3 scripts/video-layers-render.py --population
+python3 scripts/video-population.py
+```
+
+Öppna `data/population/index.html`. Yellbighorn följs i 150 rutor från
+början och Yellelk i 92 rutor från den tidigare kontrollens ruta 200.
+Startmeshen är gemensam inom varje klipp. Känslig tudelning, närmaste
+geometriska kant, jämviktsarv, 8 px Refract och DIS med punktmodell E
+används i alla tre körningarna. I VIDEO_POPULATION=fixed kopplas
+födelser till sammanslagningar och de sena bildstyrda bytena är kvar.
+I contour återstår födelser genom tudelning och Refract. I free får
+även trigoner delas inuti. Båda fria lägena stänger av cheapStar och
+recycle och återför inga noder efter hygienen. Gränsen för antalet
+tidiga ingrepp per ruta är oförändrad. Korta kanter från inre noder
+på högst 0,35 px slås samman med Consec tills ett helt svep är utan
+sammanslagningar. Ingen förkontroll kräver att stjärnan går att
+sammanfoga utan flippar. counts.txt anger förväntat nodantal per
+export och kontrolleras även när meshen laddas för rendering.
+
+pairs.csv följer varje delning före och efter transport samt efter
+optimering. lineage.csv anger gemensam kant, antal färg- och
+rörelsesektorer på vardera sidan och eventuell förlust av P eller Q.
+P är den logiska ursprungsnoden. Om en ny delning sker följer vi
+fortsättningen av den befintliga noden. Om P eller Q slås samman
+med en annan nod som källa upphör mätningen. En senare sammanslagning
+där en av dem är destination följs även om Consec byter objekt i minnet.
+
+Relativ fart är normen av differensen mellan förflyttningsvektorerna
+under själva transporten. En sticka har längsta sida över 8 px och
+förhållande mellan längsta sida och tillhörande höjd över 20.
+Andelen stickor med en tät parkant summeras över alla bildrutor
+efter starten. Bara en direkt gemensam kant under 1 px mellan två
+fortfarande spårade halvor räknas. Måttet fångar inte indirekta
+effekter på närliggande trigoner. Jämförelsen vid ålder 30 använder
+bara par vars födelser ligger minst 30 steg före sista rutan.
+
+### Kinetisk Refract och stoppad transport
+
+Kör `bash scripts/video-edge-study.sh`, `python3 scripts/video-layers-render.py --edges`
+och `python3 scripts/video-edge-view.py` efter populationsstudien. Öppna
+`data/kinetic-refract/index.html`. Visaren använder den tidigare varianten
+free med trigondelning som referens och kontrollerar att samtliga exporter
+i mixed är byteidentiska med tidigare contour.
+
+Alla nya försök har fritt nodantal och ersätter aldrig en nod på annan plats.
+Refract väljer mittpunkter på kanter längre än 8 px. F kräver quasi_line()
+och K kräver att hastighetssprångets kvadratiska medelvärde, uttryckt som
+RMS längs kanten, överstiger 0,75 px per steg. I mixed räcker F eller K.
+I motion krävs K och i color krävs F. I color prioriteras längd, annars
+längd gånger 0,35 plus det vid 4 klippta hastighetssprånget inom parentes,
+alltså `length * (0.35 + min(jump, 4))`. Två villkor kan uppfyllas samtidigt.
+Extra behåller mixed och tillåter därefter fler K-delningar inom den
+återstående tidiga budgeten. edges.csv loggar positionen före transport,
+klassificeringen och om den extra kvoten använts.
+
+blocked.csv registrerar en rad per inre nod och bildruta med minst 0,1 px
+föreslagen transport och noll nettoförflyttning under transporten. Fältet
+reasons samlar avvisningsorsaker med bitvis OR över alla försök. 1 anger
+bildrand, 2 dubbelarea i [0,1], 4 fler än en korsning, 8 olämplig kontakt
+eller saknad granne, 16 för liten eller ogiltig ersättningstrigon.
+En orsak som uppträder när steget halverats behöver inte vara den som
+stoppade det första försöket. Loggen gäller före gradientkorrigeringen.
+
+### Fri Consec och aktivitetsfilter
+
+Efter studien av kinetisk Refract, kör följande från repots rot med nya
+utdatakataloger. Baslinjen mixed hämtas från föregående studie.
+
+```sh
+bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --consec
+python3 scripts/video-edge-view.py --consec
+```
+
+Öppna `data/consec-study/index.html`. Yellbighorn omfattar 150 rutor
+från start och Yellelk 92 från ruta 200 vid 30 fps. Alla använder
+punktmodell E, fritt nodantal och F + K med 8 px utan trigondelning.
+
+VIDEO_CONSEC styr den nativa studien. Tom sträng ger den äldre kontrollen.
+Ändringarna nedan är kumulativa.
+
+* area tar bort areamarginalen på 0,5 px² och indraget vid bildranden.
+* transport låter Consec utföra hela flipkedjor under transporten.
+* full utför även provsteg under anpassningen med Consec. Kostnaden
+  mäts på berörda trigoner och ett förkastat steg återställs.
+* open kräver positiv orientering vid DDT i stället för 1,5 px².
+  Detta är förvalet vid VIDEO_PURE med VIDEO_POPULATION=contour.
+* active kör open med changedOnly. Ett ändrat RGB-värde vid ett
+  pixelcentrum i någon incident trigon räcker för aktiv nod. Filtrerade
+  noder saknar transportförslag och ingår därför inte i stoppade noder.
+
+En sticka har längsta sida över 8 px och höjd under 5 procent av sidan.
+Visaren markerar samma tre hörnpositioner oberoende av ordning från och med
+tionde observationen i följd. Positionerna jämförs före avrundning för
+visning. Måttet följer varken identiteter eller stickor som rör sig.
+Från tionde flödesrutan är medelantalet sådana stillastående stickor per
+ruta i mixed, open och active 214,9 / 38,4 / 41,4 för Yellbighorn och
+184,1 / 19,5 / 89,7 för Yellelk. De fria körningarna kan få olika nodantal.
+
+### Punktmodell E med ytanpassning i nollrummet
+
+Efter Consec-studien körs följande från repots rot med nya utdatakataloger.
+
+```sh
+MODES=nullspace bash scripts/video-consec-study.sh
+python3 scripts/video-layers-render.py --nullspace
+for tool in video-nullspace-test video-nullspace-audit; do
+    g++ -std=c++17 -O3 -fopenmp -Iwasm/src -Iwasm/include "scripts/$tool.cpp" .wasm-build/fit/*.o -o ".wasm-build/fit/$tool"
+done
+.wasm-build/fit/video-nullspace-test
+for variant in open nullspace; do
+    (cd "data/consec-study/yellbighorn/$variant" && ../../../../.wasm-build/fit/video-nullspace-audit > horn.csv)
+done
+python3 scripts/video-edge-view.py --consec
+```
+
+Öppna `data/consec-study/index.html#nullspace`. Båda varianterna börjar
+med samma initial.qua. VIDEO_NULLSPACE=1 kompletterar RGB från ruta noll,
+vid provsteg, vid färganpassning och efter sammanslagningar. Hastigheterna
+behåller sin tidigare modell. Aktivitetsfiltret är avstängt.
+
+Punktanpassningens faktiska förutsägelser hålls fasta. För varje kanal
+minimeras det integrerade kvadratfelet mot pixelkvadraterna inom [0,1]³.
+Utan pixelcentrum används hela ytlösningen. Med ett centrum återstår
+ett plan klippt av kuben, med flera kollineära centrum ett linjesegment.
+Tre icke-kollineära centrum låser alla tre hörnvärden. Före lagring
+kontrolleras oförändrade punktvärden inom 1e-9. Export till .qua kan
+fortfarande kvantisera färg.
+
+Hornmåtten räknar trigoner vars tyngdpunkt är i den fasta rektangeln
+x=115–305 och y=75–250 från övre vänstra hörnet. Färgstark betyder att
+skillnaden mellan största och minsta RGB-kanal överstiger 80 av 255 i
+minst ett hörn. Detta är en indikator för just det här motivet. Varje
+förekomst räknas en gång per bildruta. På ruta 75–149 sjönk antalet
+från 2928 till 3. Långa stickor gick från 6019 till 5165, korta med
+samma sid-/höjdförhållande från 7573 till 7516. Kantlängd styr
+kortkantshygienen i båda försöken oberoende av kontur.

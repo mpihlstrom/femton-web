@@ -202,6 +202,9 @@ Preserved triangle DEF = e->t = (D=a, E=c, F=d); crossing vertex C = j->prv->n =
 Resulting triangles: e->t = (C, E, F) and j->t = (F, D, C). */
 void Core::iflip(Edge* i) { //in-flip ("new flip")
     Edge *e = i->snxt(), *j = e->j;
+#ifndef __EMSCRIPTEN__
+    if (beforeKineticFlip) beforeKineticFlip(e);
+#endif
     invalidate_quad_contours(e);
 
     double acw = e->w, caw = e->j->w, daw = e->prv->w, bcw = j->prv->w;
@@ -282,6 +285,9 @@ Preserved triangle DEF = j->t = (D=c, E=a, F=b); crossing vertex C = e->prv->n =
 Resulting triangles: e->t = (E, F, C) and j->t = (D, C, F). */
 void Core::oflip(Edge* e, double tau) { //out-flip ("old flip")
     Edge* j = e->j;
+#ifndef __EMSCRIPTEN__
+    if (beforeKineticFlip) beforeKineticFlip(e);
+#endif
     invalidate_quad_contours(e);
 
     double acw = e->w, caw = j->w, abw = j->nxt->w, cdw = e->nxt->w;

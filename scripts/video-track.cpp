@@ -18,6 +18,12 @@ using observations::Patch;
 using observations::residual;
 using Clock = std::chrono::steady_clock;
 int target;
+const bool populationStudy = std::getenv("VIDEO_POPULATION") != nullptr;
+const bool freeNodes = populationStudy && std::string(std::getenv("VIDEO_POPULATION")) != "fixed";
+const bool contourBirths = freeNodes && std::string(std::getenv("VIDEO_POPULATION")) == "contour";
+const std::string edgeStudy = std::getenv("VIDEO_EDGE_STUDY") ? std::getenv("VIDEO_EDGE_STUDY") : "";
+std::ofstream motionAudit, edgeAudit;
+int auditFrame;
 bool unified = false, sampleTransport = false;
 int moves, crossings, diags, pairs, shortened;
 struct DiagonalStats {
@@ -46,23 +52,39 @@ double loss() {
 // A node moving transversely through BC enters CBD. Test both replacement
 // faces and the remaining star before calling Consec. Ambiguous events
 // (vertex hits, multiple faces, grazes) cause step subdivision.
-bool admissible(Node *n, Vec2 q, int &events) {
-    events = 0;
-    if (q.x <= .05 || q.y <= .05 || q.x >= W - .05 || q.y >= H - .05)
+#include "video-kinetic.h"
+enum Refusal { Border=1, Area=2, Multiple=4, Contact=8, Replacement=16 };
+bool admissible(Node *n, Vec2 q, int &events, int *reasons = nullptr) {
+    auto reject = [reasons](int why) {
+        if (reasons) *reasons |= why;
         return false;
+    };
+    events = 0;
+    const double inset = kinetic::mode.empty() ? .05 : 0.;
+    // Tiny and exactly collinear faces have to agree with the integer
+    // orientation test in Consec, even after rounding to the lattice.
+    auto signedArea = [](Vec2 a, Vec2 b, Vec2 c) -> double {
+        if (kinetic::mode.empty()) return cross({a,b,c});
+        return Vec2i::area(grid(a),grid(b),grid(c))/(unit*unit);
+    };
+    const double minimum = kinetic::mode.empty() ? 1. : 0.;
+    if (q.x <= inset || q.y <= inset || q.x >= W - inset || q.y >= H - inset)
+        return reject(Border);
     Vec2 a = pos(n);
     for (auto e : *n) {
         Vec2 b = pos(e->nxt->n), c = pos(e->prv->n);
-        double det = cross({q, b, c});
-        if (det > 1.)
+        double det = signedArea(q,b,c);
+        if (det > minimum)
             continue;
         Edge *other = e->nxt->j;
-        if (det >= 0 || ++events > 1 || !other || other->t->invalid() || cross({a, b, q}) <= 1e-6 ||
+        if (det >= 0) return reject(Area);
+        if (++events > 1) return reject(Multiple);
+        if (!other || other->t->invalid() || cross({a, b, q}) <= 1e-6 ||
             cross({a, q, c}) <= 1e-6)
-            return false;
+            return reject(Contact);
         Vec2 d = pos(other->prv->n);
-        if (cross({b, d, q}) <= 1. || cross({d, c, q}) <= 1.)
-            return false;
+        if (signedArea(b,d,q) <= minimum || signedArea(d,c,q) <= minimum)
+            return reject(Replacement);
     }
     return true;
 }
@@ -118,6 +140,7 @@ void advect() {
     struct Track {
         Node *n;
         Vec2 start, offset;
+        int rejected = 0;
     };
     std::vector<Track> tracks;
     int steps = 1;
@@ -125,13 +148,30 @@ void advect() {
         if (n->type_() == Node::Floating) {
             Vec2 a = pos(n);
             Vec2 d = displacement(n);
+            if (activity::enabled && !activity::star(n)) ++kinetic::inactive;
             steps = std::max(steps, int(std::ceil(length(d) / 1.5)));
             tracks.push_back({n, a, d});
         }
+    if (kinetic::direct) {
+        kinetic::indexPositions();
+        Core::beforeKineticFlip = kinetic::countFlip;
+    }
     // Interleave nodes so their neighbors travel with them.
     for (int k = 1; k <= steps; k++)
-        for (auto t : tracks) {
+        for (auto &t : tracks) {
             Vec2 a = pos(t.n), d = t.start + t.offset * (double(k) / steps) - a;
+            if (kinetic::direct) {
+                auto from = t.n->cp;
+                auto dest = kinetic::destination(t.n,grid(a+d));
+                if (from==dest) continue;
+                kinetic::flips = 0;
+                if (com->move_consec(*t.n,dest)==Core::EqPos)
+                    throw std::runtime_error("unexpected contact during transport");
+                kinetic::updatePosition(from,dest);
+                crossings += kinetic::flips;
+                if (kinetic::flips>1) ++kinetic::chains;
+                continue;
+            }
             if (length(d) > 1.5)
                 d *= 1.5 / length(d);
             for (int tries = 0; tries < 8; ++tries, d *= .5) {
@@ -139,7 +179,7 @@ void advect() {
                 if (dest == t.n->cp)
                     break;
                 int events;
-                if (!admissible(t.n, pixel(dest), events)) {
+                if (!admissible(t.n, pixel(dest), events, &t.rejected)) {
                     ++shortened;
                     continue;
                 }
@@ -149,8 +189,14 @@ void advect() {
                 break;
             }
         }
-    for (auto t : tracks)
-        flowDistance += length(pos(t.n) - t.start);
+    Core::beforeKineticFlip = nullptr;
+    for (const auto &t : tracks) {
+        double moved = length(pos(t.n) - t.start);
+        flowDistance += moved;
+        if (motionAudit.is_open() && length(t.offset) >= .1 && moved == 0)
+            motionAudit << auditFrame << ',' << t.start.x << ',' << H-t.start.y << ','
+                        << length(t.offset) << ',' << t.rejected << '\n';
+    }
 }
 
 // Pick a single set of old nodes per frame. Each owns several independent
@@ -281,6 +327,7 @@ void reportColors(std::ostream &out) {
 }
 
 #include "video-pure.h"
+#include "video-nullspace.h"
 
 struct Score {
     double delta, pay;
@@ -314,6 +361,7 @@ Score trialScore(const Patch &old, Patch &trial, double blend) {
         for (auto &f : trial) {
             auto prev = f.color;
             metric::optimize(f);
+            if (nullspace::enabled) nullspace::refine(f);
             if (blend < 1 && !pure::enabled) {
                 f.apply(-1);
                 for (int i = 0; i < 3; i++)
@@ -378,6 +426,7 @@ double colors(double step, bool select = false) {
                 f.apply(1);
             } else {
                 f.optimize();
+                if (nullspace::enabled) nullspace::refine(f);
             }
             f.commit();
         }
@@ -537,10 +586,13 @@ bool allowCrossing = false;
 int correctionFlips, transportFlips, transportMoves;
 double transportGain;
 
+#include "video-consec.h"
+
 // Predict the same transversal mid-flip as Core::oflip. On crossing BC
 // the moving vertex gets the far face's interpolated color at contact.
 bool tryStep(Node *n, Vec2 d, int &flips, bool joint = false) {
     if (!activity::star(n)) return false;
+    if (kinetic::full) return kinetic::optimize(n,d,flips,joint);
     Patch star;
     for (auto e : *n)
         star.push_back(current(e));
@@ -605,6 +657,7 @@ bool tryStep(Node *n, Vec2 d, int &flips, bool joint = false) {
 }
 
 void correct(double radius, bool joint = false) {
+    if (kinetic::full) kinetic::indexPositions();
     if (pure::enabled) {
         // With point observations a refitted plane may have no positional
         // derivative. Use identical finite proposals in both experiments.
@@ -726,7 +779,10 @@ void diagonals(bool motionOnly, double motionFloor) {
         if (touched.count(e->t) || touched.count(j->t))
             continue;
         Vec2 a = pos(e->n), b = pos(j->n), c = pos(e->prv->n), d = pos(j->prv->n);
-        if (cross({a, d, c}) < 3 || cross({b, c, d}) < 3)
+        if (kinetic::positiveDiagonals ?
+                Vec2i::area(e->n->cp,j->prv->n->cp,e->prv->n->cp)<=0 ||
+                Vec2i::area(j->n->cp,e->prv->n->cp,j->prv->n->cp)<=0 :
+                cross({a, d, c}) < 3 || cross({b, c, d}) < 3)
             continue;
         if (++tried > (velocity::active ? 420 : 145) || diags >= (velocity::active ? 60 : 18))
             break;
@@ -833,7 +889,9 @@ Edge *cheapStar(const std::unordered_set<Node *> *blocked = nullptr, bool legacy
     Edge *chosen = nullptr;
     int tried = 0;
     for (auto [rank, n] : order) {
-        if (++tried > 6)
+        // Tiny stars created by tears can occupy the whole shortlist.
+        // Keep the original ranking but look for the first feasible fallback.
+        if (++tried > 6 && (chosen || !std::getenv("VIDEO_LAYER_SCORE")))
             break;
         for (auto e : *n) {
             auto dst = e->nxt->n;
@@ -990,6 +1048,7 @@ struct Forecast {
 
 #include "video-split.h"
 #include "video-temporal.h"
+#include "video-hygiene.h"
 
 // Approximate transported pixel loss inside a patch. Combine both sides
 // before squaring. At its outer boundary use the covered fraction only.
@@ -1398,6 +1457,31 @@ int main(int argc, char **argv) {
     Root::init_mpzs();
     view = new Camera();
     VideoParams params;
+    if (!edgeStudy.empty()) {
+        if (!contourBirths || (edgeStudy!="color" && edgeStudy!="motion" &&
+            edgeStudy!="mixed" && edgeStudy!="extra"))
+            throw std::runtime_error("invalid edge study");
+        edgeAudit.open("edges.csv");
+        edgeAudit << "frame,x,y,color,motion,extra,length,jump\n";
+        motionAudit.open("blocked.csv");
+        motionAudit << "frame,x,y,wanted,reasons\n" << std::setprecision(12);
+    }
+    std::ofstream kineticLog;
+    if (!kinetic::mode.empty()) {
+        if ((!kinetic::direct && kinetic::mode!="area") || !contourBirths ||
+            !std::getenv("VIDEO_PURE") || !params.unified || params.correction)
+            throw std::runtime_error("Consec study requires pure E, contour births and no extra correction");
+        kineticLog.open("kinetic.csv");
+        kineticLog << "frame,chains,contacts,inactive\n";
+    }
+    std::ofstream populations;
+    if (populationStudy) {
+        if (!params.nodeSplit || params.expansion || !std::getenv("VIDEO_LAYER_SCORE"))
+            throw std::runtime_error("population study requires motion splits and no temporary budget");
+        populations.open("counts.txt");
+        splitAudit::details.open("lineage.csv");
+        splitAudit::details << "frame,id,birth,px,py,qx,qy,adjacent,pc,pm,qc,qm,needle,exit,phase\n";
+    }
     W = params.width;
     H = params.height;
     target = params.nodes;
@@ -1420,7 +1504,7 @@ int main(int argc, char **argv) {
     std::ofstream births("births.csv");
     births << "frame,x,y,dest_x,dest_y,jump_rgb,angle_deg,strength,birth_rgb_rms,method,predicted_bend,"
               "predicted_gain,collapse_cost,actual_bend,actual_gain,kept_after_prune\n";
-    if (params.nodeSplit && std::getenv("VIDEO_SPLIT_AUDIT")) {
+    if (params.nodeSplit && (populationStudy || std::getenv("VIDEO_SPLIT_AUDIT"))) {
         splitAudit::out.open("pairs.csv");
         splitAudit::out << "pair,birth,frame,phase,px,py,qx,qy,gap\n" << std::setprecision(12);
     }
@@ -1451,7 +1535,7 @@ int main(int argc, char **argv) {
     pure::enabled = std::getenv("VIDEO_PURE") != nullptr;
     if (pure::enabled) {
         if (!velocity::active || unified != velocity::points || retention || params.expansion ||
-            params.correction || params.changedOnly || params.luma || params.coherence)
+            params.correction || (params.changedOnly && !kinetic::positiveDiagonals) || params.luma || params.coherence)
             throw std::runtime_error("unsupported pure comparison settings");
         sampleTransport = true;
     }
@@ -1465,6 +1549,8 @@ int main(int argc, char **argv) {
         velocity::direct::search = method != "zero";
         sampleTransport = false;
     }
+    if (nullspace::enabled && (!pure::enabled || !unified || velocity::coherence))
+        throw std::runtime_error("nullspace requires pure E without coherence");
     observations::model = pure::enabled && unified ? observations::Center : observations::Average;
     com = State::load_from("initial.qua");
     if (!com)
@@ -1491,6 +1577,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < W * H; i++)
             for (int k = 0; k < 3; k++)
                 image[i][k] = data[i * 3 + k] / 255.;
+        kinetic::chains = kinetic::contacts = kinetic::inactive = 0;
         moves = crossings = diags = pairs = shortened = 0;
         diagonalStats = {};
         flowDistance = diagCost = transferCost = 0;
@@ -1510,10 +1597,10 @@ int main(int argc, char **argv) {
                 !in.read((char *)velocity::backward.data(), flow.size() * sizeof(flow[0])))
                 throw std::runtime_error("reverse flow");
             if (!velocity::direct::enabled) velocity::prepareHistory();
-            splitAudit::frame = frame;
+            auditFrame = splitAudit::frame = frame;
             torn.clear();
             velocity::fitSource();
-            if (params.nodeSplit && velocity::points && !velocity::direct::enabled)
+            if ((params.nodeSplit || std::getenv("VIDEO_LAYER_SCORE")) && velocity::points && !velocity::direct::enabled)
                 for (auto t:com->ts)
                     velocity::assign(&t->a,velocity::fit(current(&t->a)));
             if (velocity::coherence)
@@ -1522,6 +1609,7 @@ int main(int argc, char **argv) {
                 batch = temporal::prepare(params.expansion, params.nodeSplit);
             else if (params.refract)
                 batch = prepareRefract(params.refract, params.expansion, sharedBudget);
+            if (freeNodes) target += int(batch.size());
             if (params.expansion)
                 extra = int(batch.size());
             splitAudit::observe("before");
@@ -1579,7 +1667,7 @@ int main(int argc, char **argv) {
                     if (retention)
                         colors(1, true);
                     diagonals(params.motionOnly, params.motionFloor);
-                    recycle(frame, births, params.refract == 0,
+                    if (!freeNodes) recycle(frame, births, params.refract == 0,
                             params.expansion && !sharedBudget ? 0 :
                                 (params.expansion ? pairs : (pairs + params.density - 1) / params.density),
                             params.refract);
@@ -1593,6 +1681,19 @@ int main(int argc, char **argv) {
                     break;
             }
         }
+        splitAudit::phase = "hygiene";
+        if (frame && std::getenv("VIDEO_LAYER_SCORE") && !std::getenv("VIDEO_SKIP_HYGIENE") &&
+            (!std::getenv("VIDEO_ELK_BRANCH") || frame > 230) && hygiene::sweep(frame, births))
+        {
+            colors(0);
+            if (nullspace::enabled) {
+                for (auto t : com->ts) {
+                    auto f = current(&t->a);
+                    nullspace::refine(f);
+                    f.commit();
+                }
+            }
+        }
         if (frame && velocity::active)
             velocity::record(field, frame);
         if (velocity::coherence) {
@@ -1603,8 +1704,14 @@ int main(int argc, char **argv) {
         }
         if (velocity::active)
             velocity::previousError = residual;
-        splitAudit::observe("final");
         save(frame);
+        if (kineticLog.is_open()) kineticLog << frame << "," << kinetic::chains << "," << kinetic::contacts << "," << kinetic::inactive << std::endl;
+        if (populationStudy) {
+            populations << target << std::endl;
+            splitAudit::measure();
+        }
+        splitAudit::observe("final");
+        splitAudit::phase = "budget";
         std::cout << frame << "," << flowDistance << "," << shortened << "," << crossings << "," << moves
                   << "," << diags << "," << pairs << "," << passes << "," << rmse(before) << "," << rmse(ad)
                   << "," << rmse(loss()) << "," << rmse(diagCost) << "," << rmse(transferCost) << ","
@@ -1633,4 +1740,5 @@ int main(int argc, char **argv) {
                   << diagonalStats.tested << "," << diagonalStats.enabled << ","
                   << diagonalStats.imageWorse << "," << diagonalStats.vetoed << std::endl;
     }
+    return 0;
 }

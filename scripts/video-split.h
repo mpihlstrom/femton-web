@@ -88,13 +88,36 @@ Proposal propose(Node *n, Evidence rule = Evidence::Motion) {
         }
     return best;
 }
-Cut cut(Node *n, Vec2 r) {
+// Pick each end independently. A positive projection is necessary for
+// the bridge triangle to have the right orientation. Keep colour influence
+// tied to the ideal ray, even when the nearest sector edge is farther away.
+bool motionBoundary(Edge *e) {
+    return length(e->motion - e->sprv()->motion) > .75;
+}
+Cut cut(Node *n, Vec2 r, bool sectorEdges = true) {
     for (auto h : *n) {
         Vec2 a = ray(h), b = ray(h->snxt());
         if ((a ^ r) < 0 || (r ^ b) < 0)
             continue;
         double l = angle(a, r), u = angle(r, b);
         Cut out = l <= u ? Cut{h, true} : Cut{h->snxt(), false};
+        if (sectorEdges) {
+            Edge *chosen = nullptr;
+            double best = M_PI;
+            for (auto k : *n) {
+                if (!k->line() && !motionBoundary(k)) continue;
+                Vec2 dir = ray(k);
+                if ((dir & r) <= 0.) continue;
+                double diff = angle(dir,r);
+                if (diff < best || (diff == best && k == out.edge)) {
+                    chosen = k;
+                    best = diff;
+                }
+            }
+            if (!chosen) return {};
+            if (chosen != out.edge)
+                out = {chosen, (ray(chosen) ^ r) > 0.};
+        }
         Edge *e = h;
         while (!e->line()) {
             e = e->sprv();
@@ -111,9 +134,9 @@ Cut cut(Node *n, Vec2 r) {
 }
 enum class ColorRule { Sector, MeanI, Continue, Flow };
 Node *apply(const Proposal &p, bool mix, double gap = .42, bool equilibrium = false,
-            ColorRule colorRule = ColorRule::Sector) {
+            ColorRule colorRule = ColorRule::Sector, bool sectorEdges = true) {
     Vec2 normal(p.direction.y, -p.direction.x);
-    Cut a = cut(p.node, normal), b = cut(p.node, normal * (-1.));
+    Cut a = cut(p.node, normal, sectorEdges), b = cut(p.node, normal * (-1.), sectorEdges);
     if (!a.edge || !b.edge)
         return nullptr;
     // Read both traces before rewiring. The two cuts may inherit the

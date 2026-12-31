@@ -36,8 +36,9 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
     int budget = expansion ? expansion : std::clamp(2 + int(distance / 290), 2, 12) / 2;
     if (!expansion)
         budget *= velocity::density;
+    const bool grow = expansion || freeNodes;
     std::vector<Site> sites;
-    for (auto t : com->ts) {
+    if (!contourBirths) for (auto t : com->ts) {
         auto p = corners(t);
         if (cross(p) < 24 || !activity::triangle(t))
             continue;
@@ -90,22 +91,33 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
             return v.x >= 150 && v.x < 240 && H-v.y >= 220 && H-v.y < 330;
         });
     }
+    const char *layers = std::getenv("VIDEO_LAYER_SCORE");
+    const double threshold = layers ? std::stod(layers) : 0.;
+    const bool study = std::getenv("VIDEO_ELK_BRANCH");
+    const bool branch = study && splitAudit::frame > 230;
+    const bool sectorEdges = (!study || branch) && !std::getenv("VIDEO_LEGACY_CUT");
     for (auto proposal:proposals) {
+        if (proposal.score < threshold) continue;
         if (int(result.size()) >= (budget+1)/2) break;
         auto p=proposal.node;
         if (blocked.count(p) || p->invalid() || !activity::star(p)) continue;
+        if (branch && splitAudit::frame <= 248 && std::getenv("VIDEO_ELK_SUPPRESS")) {
+            Vec2 v = pos(p);
+            if (v.x >= 140 && v.x < 190 && H-v.y >= 230 && H-v.y < 300) continue;
+        }
         auto protect=blocked;
         protect.insert(p);
         for (auto h:*p) protect.insert(h->nxt->n);
-        Edge *remove=expansion ? nullptr : cheapStar(&protect);
-        if (!expansion && !remove) break;
+        Edge *remove=grow ? nullptr : cheapStar(&protect);
+        if (!grow && !remove) break;
         Patch old,merged;
         double cost=0;
         if (remove) {
             collapseTrial(remove,old,merged,true);
             cost=trialScore(old,merged,0).pay;
         }
-        auto fresh=tear::apply(proposal,nodeSplit==2);
+        auto fresh = layers ? tear::apply(proposal,true,.42,true,tear::ColorRule::Flow,sectorEdges)
+                            : tear::apply(proposal,nodeSplit==2,.42,false,tear::ColorRule::Sector,sectorEdges);
         if (!fresh) continue;
         if (splitAudit::out.is_open())
             splitAudit::live.push_back({p, fresh, splitAudit::frame, ++splitAudit::index});
@@ -124,6 +136,64 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
         }
         result.push_back({fresh,nullptr,nullptr,pos(fresh),{},0,0,cost,true});
     }
+    // Reserve up to a quarter of the early budget for long contour edges.
+    // Existing sites remain safe because touched faces are blocked below.
+    if (layers) {
+        struct Candidate { double score; Edge *edge; bool color; double length, jump; };
+        std::vector<Candidate> edges;
+        for (auto t : com->ts) {
+            if (t->invalid()) continue;
+            for (auto e : *t) {
+                if (!e->first_half() || jpadding(e)) continue;
+                double len = length(tear::ray(e));
+                if (len <= 8.) continue;
+                Vec2 a=e->motion-e->j->nxt->motion, b=e->nxt->motion-e->j->motion;
+                double jump=std::sqrt((a.dot()+(a&b)+b.dot())/3.);
+                bool color = e->quasi_line(), motion = jump > .75;
+                if (edgeStudy=="color" ? color : edgeStudy=="motion" ? motion : color || motion)
+                    edges.push_back({edgeStudy=="color" ? len : len*(.35+std::min(jump,4.)),e,color,len,jump});
+            }
+        }
+        std::stable_sort(edges.begin(),edges.end(),[](auto a,auto b){return a.score>b.score;});
+        int slots=(budget+3)/4;
+        for (auto [rank,e,color,len,jump]:edges) {
+            if (int(result.size())>=budget || (slots<=0 && edgeStudy!="extra")) break;
+            if (slots<=0 && jump<=.75) continue;
+            if (e->t->invalid() || e->j->t->invalid()) continue;
+            Node *a=e->n, *b=e->nxt->n, *c=e->prv->n, *d=e->j->prv->n;
+            if (blocked.count(a)||blocked.count(b)||blocked.count(c)||blocked.count(d)) continue;
+            auto protect=blocked;
+            protect.insert({a,b,c,d});
+            auto remove=freeNodes ? nullptr : cheapStar(&protect);
+            if (!freeNodes && !remove) break;
+            Patch old,merged;
+            double cost=0;
+            if (remove) {
+                collapseTrial(remove,old,merged,true);
+                cost=trialScore(old,merged,0).pay;
+            }
+            auto fresh=com->split_edge(e,.5);
+            if (!fresh) continue;
+            if (edgeAudit.is_open())
+                edgeAudit << auditFrame << ',' << pos(fresh).x << ',' << H-pos(fresh).y
+                          << ',' << color << ',' << (jump>.75) << ',' << (slots<=0)
+                          << ',' << len << ',' << jump << '\n';
+            --slots;
+            newborn.insert(fresh);
+            torn.insert(fresh);
+            blocked=std::move(protect);
+            blocked.insert(fresh);
+            if (remove) {
+                for (auto h:*remove->n) blocked.insert(h->nxt->n);
+                blocked.insert(remove->n);
+                collapseNode(remove);
+                for (auto &f:merged) f.commit();
+                ++pairs;
+                transferCost+=cost;
+            }
+            result.push_back({fresh,a,b,pos(fresh),{},0,0,cost});
+        }
+    }
     for (auto &s : sites) {
         if (int(result.size()) >= budget)
             break;
@@ -133,8 +203,8 @@ std::vector<Forecast> prepare(int expansion, int nodeSplit) {
         auto protect = blocked;
         for (auto e : *t)
             protect.insert(e->n);
-        Edge *remove = expansion ? nullptr : cheapStar(&protect);
-        if (!expansion && !remove)
+        Edge *remove = grow ? nullptr : cheapStar(&protect);
+        if (!grow && !remove)
             break;
         Patch old, merged;
         double cost = 0;

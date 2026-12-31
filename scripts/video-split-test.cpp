@@ -32,6 +32,22 @@ void test(char kind, bool mix, tear::ColorRule rule = tear::ColorRule::Sector) {
         a.link(&t[(i + 7) % 8]->c);
         a.w = a.c.r != a.sprv()->c.r;
     }
+    if (kind == 'M') {
+        // Only the upper colour sector and lower motion sector delimit
+        // this cut. The spokes at 0 and 180 degrees are support edges.
+        for (int i = 0; i < 8; ++i) t[i]->a.w = i == 1 || i == 2;
+        Vec2 r(1,.15);
+        assert(tear::cut(p,r,false).edge == &t[0]->a);
+        assert(tear::cut(p,r).edge == &t[1]->a);
+        assert(tear::cut(p,r * -1.).edge == &t[6]->a);
+        assert(!tear::cut(p,Vec2(-1,0)).edge);
+        // No colour boundaries: both cuts use motion alone.
+        for (auto h : *p) h->w = 0;
+        assert(tear::cut(p,r).edge == &t[2]->a);
+        assert(tear::cut(p,r * -1.).edge == &t[6]->a);
+        delete com;
+        return;
+    }
     auto proposal = tear::propose(p);
     assert(proposal.score > 0 && std::abs(proposal.direction.x) == 1);
     for (auto h : *p)
@@ -76,6 +92,7 @@ void test(char kind, bool mix, tear::ColorRule rule = tear::ColorRule::Sector) {
 }
 } // namespace
 int main() {
+    test('M',false);
     for (char c : std::string("TIX"))
         for (bool mix : {false, true})
             test(c, mix);

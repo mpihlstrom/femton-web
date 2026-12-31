@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="sv"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · Hjorten vid husvagnen</title>
+<style>
+*{box-sizing:border-box}body{margin:2vw;background:#131719;color:#eef3f3;font:15px/1.5 system-ui}
+b,a{color:#caff80}button,select{background:#242d30;color:inherit;border:1px solid #495758;border-radius:6px;padding:7px;cursor:pointer}
+button:hover{border-color:#caff80}nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+input{accent-color:#caff80}input[type=range]{flex:1;min-width:120px}h1{font-size:21px;margin:0 auto 0 0}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}canvas{width:100%;display:block}
+header{margin-bottom:6px}p,small{color:#b4c3c6}output{min-width:130px}summary{cursor:pointer}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style></head>
+<body>
+<nav><h1><b>Femton</b> / Hjorten vid husvagnen</h1>
+<select id="pair" aria-label="Jämförelse">
+<option>Lokalt stopp · ursprunglig körning</option>
+<option>Lokalt stopp · sektorkanter med hygien</option>
+<option>Kantval med samma hygien</option>
+<option>Enbart hygien</option>
+</select>
+<select id="zoom" aria-label="Utsnitt"><option>Bakdelen</option><option>Hjorten</option><option>Hela bilden</option></select></nav>
+<section><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button>
+<output></output><input type="range" min="230" max="263" value="248" id="time" aria-label="Bildruta">
+<button id="jump">8,267 s</button>
+<label><input type="checkbox" id="box"> Områden</label>
+<label><input type="checkbox" id="dots"> Tudelningar</label>
+<label><input type="checkbox" id="wire"> Kanter</label></section>
+<main></main>
+<p id="note"></p>
+<details open><summary>Så läser du jämförelsen</summary>
+<p>Alla körningar följer den känsliga Yellelk-sekvensen genom ruta 230. Lokalt stopp avvisar förslag om tudelning i den streckade rektangeln under rutorna 231–248. Övriga operationer fortsätter. Från ruta 249 är tudelning åter tillåten överallt.</p>
+<p>Gula prickar visar platsen före transport för genomförda tudelningar. Markeringen ligger därför ibland lite vid sidan om nodens slutposition. Den turkosa rektangeln visar mätområdet vid siluetten. Båda områdena är fasta i bildkoordinater och överlappar med fem pixlar.</p>
+<p>Med hygien kan inre kanter på högst 0,35 px slås samman efter bildanpassningen. Sektorkanter väljs bland färg- och rörelsegränser på var sin sida av noden. Använd piltangenterna för att stega.</p></details>
+<script src="events.js"></script>
+<script>
+const $=s=>document.querySelector(s),t=$('#time')
+const pairs=[['original','originalMuted'],['sectors','sectorsMuted'],['hygiene','sectors'],['original','hygiene']]
+const labels=[['Fri tudelning','Lokalt stopp'],['Fri tudelning','Lokalt stopp'],['Närmaste kant','Närmaste sektorkant'],['Ursprunglig körning','Med hygien']]
+const panels=Array.from({length:3},()=>{
+ const a=document.createElement('article')
+ a.innerHTML='<header></header><canvas width="840" height="840"></canvas><small></small>'
+ $('main').append(a)
+ return {a,c:a.querySelector('canvas').getContext('2d')}
+})
+async function load(url){const img=new Image();img.src=url;await img.decode();return img}
+let version=0,playing=false,session=0
+async function draw(){
+ const id=++version,i=+t.value,p=$('#pair').selectedIndex,key=String(i).padStart(4,'0'),f=key+'.png'
+ const modes=['source',...pairs[p]]
+ const imgs=await Promise.all(modes.map((k,j)=>j?Promise.all([load(k+'/mesh/'+f),$('#wire').checked?load(k+'/wire/'+f):null]):Promise.all([load('original/source/'+f)])))
+ if(id!==version)return
+ const [x,y,size]=[[89,190,154],[0,130,320],[0,0,512]][$('#zoom').selectedIndex],z=840/size
+ $('output').textContent=i+' / 263 · '+(i/30).toFixed(3)+' s'
+ panels.forEach(({a,c},j)=>{
+  const mode=modes[j]
+  a.querySelector('header').textContent=j?labels[p][j-1]:'Källa'
+  c.setTransform(z,0,0,z,-z*x,-z*y)
+  for(const image of imgs[j])if(image)c.drawImage(image,0,0,512,512)
+  if($('#box').checked){
+   c.strokeStyle=p<2&&i>230&&i<=248?'#ffde70':'#f0f0f0';c.lineWidth=2/z;c.setLineDash([6/z,5/z]);c.strokeRect(140,230,50,70);c.setLineDash([]);c.strokeStyle="#62ebfa";c.strokeRect(185,230,30,70)
+  }
+  if(!j)return
+  const local=events[mode][i].filter(([u,v])=>u>=140&&u<190&&v>=230&&v<300)
+  if($('#dots').checked)for(const [u,v] of events[mode][i]){
+   c.beginPath();c.arc(u,v,7/z,0,Math.PI*2);c.fillStyle='#ffdc54';c.fill();c.lineWidth=2/z;c.strokeStyle='#101719';c.stroke()
+  }
+  a.querySelector('small').innerHTML=local.length+' lokala av '+events[mode][i].length+' tudelningar · <a download href="'+mode+'/qua/'+key+'.qua">Hämta .qua</a>'
+ })
+ $('#note').textContent=i===230?'Gemensam startmesh':p<2?(i<=248?'Lokalt stopp i höger bild.':'Stoppet är hävt. Kvarvarande skillnader kommer från tidigare ingrepp.'):(p===2?'Endast valet av sprickans kanter skiljer reglerna åt.':'Samma kantval. I höger bild är hygienen aktiverad.')
+}
+function stop(){session++;playing=false;$('#play').textContent='Spela'}
+function go(n){stop();t.value=n;draw()}
+$('#play').onclick=async()=>{
+ if(playing)return stop()
+ const token=++session;playing=true;$('#play').textContent='Pausa'
+ if(+t.value===263)t.value=230
+ while(token===session){
+  await draw()
+  if(token!==session)return
+  if(+t.value===263)return stop()
+  await new Promise(r=>setTimeout(r,160))
+  if(token===session)t.value++
+ }
+}
+$('#prev').onclick=()=>go(+t.value-1);$('#next').onclick=()=>go(+t.value+1);$('#jump').onclick=()=>go(248)
+document.oninput=()=>go(t.value)
+document.onkeydown=e=>{
+ if(e.target.matches('select'))return
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(+t.value+(e.key==='ArrowRight'?1:-1))}
+}
+draw()
+</script></body></html>

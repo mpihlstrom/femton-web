@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="sv"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Femton · Fritt nodantal</title>
+<style>
+*{box-sizing:border-box}body{margin:16px auto;width:96%;max-width:1780px;background:#131719;color:#edf2f2;font:14px/1.5 system-ui}
+nav,section,header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
+h1{font-size:20px;margin:0 auto 0 0}a,b{color:#caff80}button,select{background:#242d30;color:inherit;border:1px solid #495758;border-radius:6px;padding:7px;cursor:pointer}
+button:hover,a:hover,button.active{color:#caff80;border-color:#caff80}input{accent-color:#caff80}input[type=range]{flex:1;min-width:120px}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}main.source{grid-template-columns:repeat(4,minmax(0,1fr))}
+canvas{display:block;width:100%;background:#1b2225}main canvas{cursor:crosshair}header{font-size:14px}strong{margin-right:auto}
+output,small,#stats{font-variant-numeric:tabular-nums}p,small,footer{color:#b4c3c6}small{display:block;margin:6px 0;font-size:13px}
+#graph{height:142px;cursor:crosshair}#timecode{min-width:150px}#inspect{display:grid;grid-template-columns:1.55fr 1fr;gap:18px}
+#inspect canvas{max-height:49vh;object-fit:contain}#inspect h3{margin:5px 0 0}
+#stats{line-height:1.85}#legend{margin-left:auto}#legend span{margin-left:14px}
+[hidden]{display:none!important}.p{color:#ffdc54}.q{color:#6be4ff}details{margin-top:12px}summary{cursor:pointer;color:#caff80}
+@media(max-width:850px){main,main.source,#inspect{grid-template-columns:1fr}}
+</style></head>
+<body>
+<nav><h1><b>Femton</b> / Fritt nodantal</h1>
+<select id="clip" aria-label="Klipp"><option value="yellbighorn">Yellbighorn</option><option value="yellelk">Yellelk</option></select>
+<button id="compare">Nodantal</button><button id="follow">Följ ett nodpar</button>
+<label><input id="wire" type="checkbox"> Kanter</label>
+<label id="showSrc"><input id="source" type="checkbox"> Visa källa</label></nav>
+<section><button id="play">Spela</button><button id="prev">←</button><button id="next">→</button>
+<output id="timecode"></output><input id="time" type="range" min="0" aria-label="Bildruta">
+<select id="rate" aria-label="Hastighet"><option>30</option><option>15</option><option selected>6</option><option>2</option></select> fps
+<button id="jump"></button></section>
+<main></main>
+<div id="pairInfo" hidden>
+<section><select id="mode" aria-label="Försök"><option value="fixed">Fast</option><option value="contour" selected>Fri · kontur</option><option value="free">Fri · även trigondelning</option></select>
+<select id="filter" aria-label="Urval"><option value="near">Under 1 px i minst 31 rutor</option><option value="needle">Intill en sticka</option><option value="apart">Mer än 8 px isär</option><option value="join">Går ihop igen</option><option value="lost">Ena halvan försvinner</option><option value="all">Alla par</option></select>
+<select id="pair" aria-label="Nodpar"></select><button id="birth">Till födelsen</button><button id="later">+30 rutor</button>
+<label><input id="track" type="checkbox" checked> Följ paret</label></section>
+<section id="examples">Yellbighorn · Fri kontur <button data-example="642">#642 · stillastående</button><button data-example="192">#192 · sen öppning</button><button data-example="470">#470 · gradvis öppning</button></section>
+<div id="inspect"><canvas id="detail"></canvas><div><h3><span class="p">P · ursprunglig</span> &nbsp; <span class="q">Q · ny</span></h3><div id="stats"></div>
+<p>Spåren visar de senaste 20 slutpositionerna. Relativ fart avser skillnaden mellan de två förflyttningsvektorerna under transporten. Avstånd, sektorer och grannskap mäts efter bildanpassning och hygien.</p></div></div>
+</div>
+<section><select id="metric" aria-label="Mätvärde"><option value="nodes">Noder</option><option value="needles">Stickor</option><option value="touch">Stickor med tät parkant</option><option value="rgb">RGB-RMSE</option></select>
+<select id="pairMetric" aria-label="Parmått" hidden><option>Avstånd i px</option><option>Relativ fart i px/ruta</option></select>
+<div id="legend"></div></section>
+<canvas id="graph"></canvas>
+<footer>Klicka på grafen för att hoppa. Klicka i en mesh för att följa närmaste levande nodpar. Stega med piltangenterna.</footer>
+<details open><summary>Så läser du försöket</summary>
+<p>Alla tre startar med samma 1 500 noder inom klippet. Fast kompenserar födelser med sammanslagningar och återför förlorade noder. Fri · kontur har bara Refract och kinetisk tudelning som födelser. Den tredje varianten tillåter också nya noder inuti trigoner med rörelsevariation. Båda fria varianterna saknar sena bildstyrda nodbyten. Antalet tidiga ingrepp per ruta är fortfarande begränsat i alla tre.</p>
+<p>Samtliga använder 8 px Refract, känslig tudelning, närmaste geometriska kant och Consec för sammanslagning vid högst 0,35 px. En sticka har en sida längre än 8 px och höjd mot den sidan lägre än en tjugondel av längden. En tät parkant förenar två levande halvor av samma tudelning på mindre än 1 px avstånd. Grafen börjar i ruta två för stickor.</p>
+<p>Yellbighorn börjar från första bilden. Yellelk börjar vid ruta 200 från den tidigare körningen utan tudelning. Par-id gäller bara inom det valda försöket. Vid en ny tudelning följs den ursprungliga nodens fortsättning. När en halva slås ihop med en annan nod upphör spårningen av paret.</p></details>
+<script src="study.js"></script>
+<script>
+const $=s=>document.querySelector(s),t=$('#time'),modes=['fixed','contour','free'],labels=['Fast','Fri · kontur','Fri · även trigondelning'],colors=['#e3e7ed','#caff80','#65cfff']
+const chart=$('#graph'),gap=r=>Math.hypot(r[0]-r[2],r[1]-r[3])
+let clip,d,focus=false,version=0,playing=false,session=0
+const panels=['source',...modes].map((mode,j)=>{
+ const a=document.createElement('article')
+ a.innerHTML='<header><strong>'+(j?labels[j-1]:'Källa')+'</strong>'+(j?'<a download>.qua</a><a>MP4</a>':'')+'</header><canvas></canvas><small></small>'
+ $('main').append(a)
+ const canvas=a.querySelector('canvas')
+ if(j)canvas.onclick=e=>{
+  const rect=canvas.getBoundingClientRect(),x=(e.clientX-rect.left)*d.w/rect.width,y=(e.clientY-rect.top)*d.h/rect.height
+  let best=Infinity,id
+  for(const [k,p] of Object.entries(d[mode].pairs)){
+   const r=p.trace[+t.value-p.start];if(!r)continue
+   const dist=Math.min(Math.hypot(x-r[0],y-r[1]),Math.hypot(x-r[2],y-r[3]))
+   if(dist<best){best=dist;id=k}
+  }
+  if(id){$('#mode').value=mode;$('#filter').value='all';list(id);switchView(true)}
+ }
+ return {a,canvas,mode}
+})
+const selected=()=>d[$('#mode').value].pairs[$('#pair').value]
+function list(id){
+ const filter=$('#filter').value
+ const candidates=Object.entries(d[$('#mode').value].pairs).filter(([k,p])=>{
+  const a=p.trace
+  switch(filter){
+   case 'near':return a.length>30&&a.slice(0,31).every(r=>gap(r)<1)
+   case 'needle':return a.some(r=>r[9])
+   case 'apart':return a.some(r=>gap(r)>8)
+   case 'join':return p.why==='joined'
+   case 'lost':return p.why==='P'||p.why==='Q'
+   default:return true
+  }
+ })
+ if(!candidates.length){$('#filter').value='all';return list(id)}
+ $('#pair').innerHTML=candidates.map(([k,p])=>'<option value="'+k+'">#'+k+' · ruta '+(p.start+d.offset)+' · '+p.trace.length+' rutor</option>').join('')
+ if(id)$('#pair').value=id
+ else if(clip==='yellbighorn'&&$('#mode').value==='contour'&&filter==='near')$('#pair').value='192'
+}
+function switchView(value){
+ focus=value
+ $('main').hidden=$('#metric').hidden=$('#showSrc').hidden=value
+ $('#pairInfo').hidden=$('#pairMetric').hidden=!value
+ $('#follow').classList.toggle('active',value);$('#compare').classList.toggle('active',!value)
+ go(+t.value)
+}
+function graph(n){
+ const W=chart.width=chart.clientWidth*2,H=chart.height=284,c=chart.getContext('2d')
+ const metric=$('#metric').value,p=selected()
+ const lines=focus?[Array.from({length:d.n},(_,i)=>{const r=p.trace[i-p.start];return r?($('#pairMetric').selectedIndex?r[10]:gap(r)):null})]:
+ modes.map(k=>d[k][metric].map((v,i)=>!i&&['needles','touch'].includes(metric)?null:v))
+ const all=lines.flat().filter(v=>v!=null),min=focus?0:Math.min(...all),max=Math.max(min+.01,...all)
+ const x=i=>84+(W-100)*i/(d.n-1),y=v=>H-24-(v-min)*(H-48)/(max-min)
+ c.font='23px system-ui';c.fillStyle='#bdcace'
+ for(const v of [max,(max+min)/2,min]){
+  c.fillText(v>=100?v.toFixed(0):v.toFixed(2),5,y(v)+7)
+  c.fillRect(84,y(v),W-100,1)
+ }
+ lines.forEach((s,j)=>{
+  c.strokeStyle=focus?'#ffdc54':colors[j];c.lineWidth=3;c.beginPath()
+  s.forEach((v,i)=>{if(v!=null)c.lineTo(x(i),y(v))});c.stroke()
+ })
+ if(focus){c.fillStyle='#caff80';c.fillRect(x(p.start),0,3,H);if(p.why){c.fillStyle='#ff9478';c.fillRect(x(p.end),0,3,H)}}
+ c.fillStyle='#fff';c.fillRect(x(n),0,2,H)
+ $('#legend').innerHTML=focus?'Grön · födelse &nbsp; Korall · sammanslagning':labels.map((l,i)=>'<span style="color:'+colors[i]+'">'+l+' · '+(lines[i][n]??'–')+'</span>').join('')
+}
+async function load(path){const img=new Image();img.src=path;await img.decode();return img}
+async function draw(){
+ const id=++version,n=+t.value,key=String(n).padStart(4,'0'),f=key+'.png'
+ panels[0].a.hidden=!$('#source').checked
+ $('main').classList.toggle('source',$('#source').checked)
+ const views=focus?[{mode:$('#mode').value,canvas:$('#detail')}]:panels.filter(p=>!p.a.hidden)
+ const images=await Promise.all(views.map(({mode})=>{
+  const base=clip+'/'+mode+'/'
+  return mode==='source'?Promise.all([load(base+f)]):Promise.all([load(base+'mesh/'+f),$('#wire').checked?load(base+'wire/'+f):null])
+ }))
+ if(version!==id)return
+ $('#timecode').textContent='Ruta '+(n+d.offset)+' · '+((n+d.offset)/30).toFixed(3)+' s'
+ views.forEach(({a,mode,canvas},i)=>{
+  canvas.width=d.w*2;canvas.height=d.h*2
+  const c=canvas.getContext('2d')
+  const p=selected(),r=p.trace[n-p.start],anchor=r||p.trace.at(n<p.start?0:-1)||p.initial
+  const z=focus&&$('#track').checked?5:1
+  const start=(u,w)=>Math.max(0,Math.min(w-w/z,u-w/z/2))
+  c.setTransform(2*z,0,0,2*z,-2*z*start((anchor[0]+anchor[2])/2,d.w),-2*z*start((anchor[1]+anchor[3])/2,d.h))
+  for(const image of images[i])if(image)c.drawImage(image,0,0,d.w,d.h)
+  if(mode==='source')return
+  const s=d[mode]
+  if(!focus){
+   const links=a.querySelectorAll('a');links[0].href=clip+'/'+mode+'/qua/'+key+'.qua';links[1].href=clip+'/'+mode+'/mesh.mp4'
+   a.querySelector('small').innerHTML='<b>'+s.nodes[n]+' noder</b> · '+(n?s.needles[n]:'–')+' stickor · RGB '+s.rgb[n].toFixed(2)
+   return
+  }
+  const exit=p.why?({joined:'P och Q gick ihop',P:'P slogs ihop med annan nod',Q:'Q slogs ihop med annan nod'}[p.why]+' i ruta '+(p.end+d.offset)+' · '+(p.phase==='budget'?'nodbudget':'hygien')):'Båda kvar vid klippets slut'
+  let status=n<p.start?'Ännu inte delad':n>=p.end?'Paret finns inte längre':''
+  if(r)status='<b>'+gap(r).toFixed(2)+' px</b> · '+(r[4]?'gemensam kant':'ej grannar')+(r[9]?' · sticka':'')+'<br>Relativ fart '+r[10].toFixed(2)+' px/ruta<br>Färgsektorer P / Q &nbsp; '+r[5]+' / '+r[7]+'<br>Rörelsesektorer P / Q &nbsp; '+r[6]+' / '+r[8]
+  $('#stats').innerHTML='Född i ruta '+(p.start+d.offset)+' · första öppning '+gap(p.initial).toFixed(2)+' px<br>'+status+'<br>'+exit
+  if(r||n===p.start){
+   const loc=r||p.initial
+   for(const j of [0,2]){
+    c.strokeStyle=c.fillStyle=j?'#6be4ff':'#ffdc54';c.lineWidth=1.4/z;c.beginPath()
+    for(const v of p.trace.slice(Math.max(0,n-p.start-19),n-p.start+1))c.lineTo(v[j],v[j+1])
+    c.stroke()
+    c.beginPath();c.arc(loc[j],loc[j+1],(j?3:6)/z,0,Math.PI*2)
+    c.save();c.lineWidth=3/z;c.strokeStyle='#101719';c.stroke();c.restore()
+    if(j)c.fill();else c.stroke()
+   }
+  }
+ })
+ graph(n)
+}
+function stop(){session++;playing=false;$('#play').textContent='Spela'}
+function go(n){stop();t.value=n;draw()}
+$('#play').onclick=async()=>{
+ if(playing)return stop()
+ const token=++session;playing=true;$('#play').textContent='Pausa'
+ if(+t.value===d.n-1)t.value=0
+ while(token===session){
+  const start=performance.now();await draw();if(token!==session)return
+  if(+t.value===d.n-1)return stop()
+  await new Promise(r=>setTimeout(r,Math.max(0,1000/+$('#rate').value-performance.now()+start)))
+  if(token===session)t.value++
+ }
+}
+function setup(){
+ clip=$('#clip').value;d=study[clip];t.max=d.n-1;list()
+ $('#jump').textContent=d.offset?'8,267 s':'4,000 s'
+ $('#jump').onclick=()=>go(d.offset?48:120)
+ go(focus?selected().start:d.offset?48:120)
+}
+$('#clip').onchange=setup
+$('#compare').onclick=()=>switchView(false)
+$('#follow').onclick=()=>{switchView(true);go(selected().start)}
+$('#birth').onclick=()=>go(selected().start)
+$('#later').onclick=()=>go(selected().start+30)
+$('#prev').onclick=()=>go(+t.value-1);$('#next').onclick=()=>go(+t.value+1)
+for(const k of ['mode','filter'])$('#'+k).onchange=()=>{list();go(selected().start)}
+$('#pair').onchange=()=>go(selected().start)
+for(const k of ['wire','track','source','metric','pairMetric'])$('#'+k).onchange=()=>go(t.value)
+t.oninput=()=>go(t.value)
+chart.onclick=e=>go(Math.round((2*e.offsetX-84)/(chart.width-100)*(d.n-1)))
+document.onkeydown=e=>{
+ if(e.target.matches('select'))return
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(+t.value+(e.key==='ArrowRight'?1:-1))}
+ if(e.key===' '){e.preventDefault();$('#play').click()}
+}
+function example(k){
+ $('#clip').value='yellbighorn';$('#mode').value='contour';$('#filter').value='near';$('#wire').checked=true
+ setup();list(k);switchView(true);go(selected().start)
+}
+for(const btn of document.querySelectorAll('[data-example]'))btn.onclick=()=>example(btn.dataset.example)
+if(location.hash==='#yellelk')$('#clip').value='yellelk'
+setup();switchView(false)
+if(['#192','#642','#470'].includes(location.hash))example(location.hash.slice(1))
+</script></body></html>

@@ -75,6 +75,10 @@ struct Core {
 
     static bool remove_star(Node* n);
     static double crossing_lambda(Edge const* e_DE, Node const* C, int8_t c_sx, int8_t c_sy, double tau = -1.0);
+#ifndef __EMSCRIPTEN__
+    // Native fitting can journal the actual affected quads for trial moves.
+    inline static thread_local void (*beforeKineticFlip)(Edge*) = nullptr;
+#endif
     static void iflip(Edge* e);
     static void oflip(Edge* e, double tau = -1.0);
     static void dflip(Edge* e, bool keep_larger = false, double tau = 1.0);

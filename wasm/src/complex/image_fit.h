@@ -109,7 +109,7 @@ RGB solve(RGB b) {
     return b;
 }
 
-Fit fit(const Points &p, bool gradients = false) {
+Fit fit(const Points &p, bool gradients = false, RGB *normalizedRhs = nullptr) {
     double det = cross(p);
     if (!(det > 0))
         throw std::runtime_error("inverted triangle");
@@ -133,6 +133,7 @@ Fit fit(const Points &p, bool gradients = false) {
         RGB b = rhs[k];
         for (double &x : b)
             x /= mass;
+        if (normalizedRhs) normalizedRhs[k] = b;
         RGB c = solve(b);
         double sum = c[0] + c[1] + c[2];
         Vec2 dc = g[0] * c[0] + g[1] * c[1] + g[2] * c[2];
